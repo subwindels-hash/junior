@@ -65,6 +65,21 @@ class EnvCheckTest extends TestCase
         $this->assertSame('', getenv('VP_ENCRYPTION_KEY'));
         $this->assertTrue($r['effective_encryption_key_minimum_length']);
     }
+    public function testWhitespaceProcessSecretCanBeFilledByThePatchedLoader() {
+        putenv("VP_ENCRYPTION_KEY= \t ");
+        $r = $this->inspect('VP_ENCRYPTION_KEY='.str_repeat('f', 64));
+        $this->assertTrue($r['blank_secret_fallback_supported']);
+        $this->assertFalse($r['empty_process_setting_blocks_file']);
+        $this->assertTrue($r['effective_encryption_key_present']);
+        $this->assertTrue($r['effective_encryption_key_minimum_length']);
+        $this->assertSame(" \t ", getenv('VP_ENCRYPTION_KEY'));
+    }
+    public function testWhitespacePortableAliasDoesNotHideCanonicalFileKey() {
+        putenv('VP_ENCRYPTION_KEY=   ');
+        $r = $this->inspect('ENCRYPTION_KEY='.str_repeat('f', 64));
+        $this->assertTrue($r['effective_encryption_key_present']);
+        $this->assertTrue($r['effective_encryption_key_minimum_length']);
+    }
     public function testNonemptyProcessValueRemainsTheSourceInsteadOfFileValue() {
         putenv('VP_ENCRYPTION_KEY=short-process-secret');
         $r = $this->inspect('VP_ENCRYPTION_KEY='.str_repeat('f', 64));

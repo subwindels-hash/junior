@@ -25,6 +25,7 @@ class PanelEnvCheck
             'process_encryption_setting_present' => false,
             'empty_process_setting_blocks_file' => false,
             'empty_secret_fallback_supported' => false,
+            'blank_secret_fallback_supported' => false,
             'conflicting_encryption_aliases' => false,
             'next_steps' => array(),
         );
@@ -61,16 +62,20 @@ class PanelEnvCheck
             if (!class_exists('Env', false)) require_once $root.'/application/core/Env.php';
             $fills_empty = defined('Env::FILLS_EMPTY_BOOTSTRAP_SECRETS') && Env::FILLS_EMPTY_BOOTSTRAP_SECRETS;
             $report['empty_secret_fallback_supported'] = $fills_empty;
+            $fills_blank = defined('Env::FILLS_BLANK_BOOTSTRAP_SECRETS') && Env::FILLS_BLANK_BOOTSTRAP_SECRETS;
+            $report['blank_secret_fallback_supported'] = $fills_blank;
             $names = array('VP_ENCRYPTION_KEY', 'ENCRYPTION_KEY');
             $effective = array();
             foreach ($names as $name) {
                 $process = Env::raw($name);
                 $report['process_encryption_setting_present'] = $report['process_encryption_setting_present'] || $process !== null;
                 // Mirror the installed loader, including its empty-secret fix.
-                $fill = $fills_empty && $process === '' && ($parsed[$name] ?? '') !== '';
+                $blank = $process !== null && trim((string)$process) === '';
+                $fill = (($fills_empty && $process === '') || ($fills_blank && $blank))
+                    && trim((string)($parsed[$name] ?? '')) !== '';
                 $effective[$name] = $process !== null && !$fill ? $process : ($parsed[$name] ?? null);
-                if ($process === '' && trim((string)($parsed[$name] ?? '')) !== '') {
-                    $report['empty_process_setting_blocks_file'] = !$fills_empty;
+                if ($blank && trim((string)($parsed[$name] ?? '')) !== '') {
+                    $report['empty_process_setting_blocks_file'] = !$fill;
                 }
             }
             $file_key = self::portableFirst($parsed);
@@ -89,7 +94,7 @@ class PanelEnvCheck
         if ($report['utf8_bom'] || $report['unsupported_encoding']) $steps[] = 'Save .env as UTF-8 without BOM, not UTF-16, then retry.';
         if ($report['escaped_setting_names']) $steps[] = 'Remove backslashes from setting names: use VP_ENCRYPTION_KEY, not VP\\_ENCRYPTION\\_KEY. Do not copy Markdown code fences.';
         if ($report['duplicate_encryption_setting']) $steps[] = 'Remove duplicate definitions of the same encryption setting. A later empty definition can replace the value you entered.';
-        if ($report['empty_process_setting_blocks_file']) $steps[] = 'An empty hosting process variable blocks a populated .env setting. Ask the host to remove that empty variable from the PHP environment, then restart PHP if required. Do not change the encryption key.';
+        if ($report['empty_process_setting_blocks_file']) $steps[] = 'An empty or whitespace-only hosting process variable blocks a populated .env setting. Ask the host to remove that empty variable from the PHP environment, then restart PHP if required. Do not change the encryption key.';
         if ($report['conflicting_encryption_aliases']) $steps[] = 'VP_ENCRYPTION_KEY and ENCRYPTION_KEY disagree. Retain the correct existing key and remove the conflicting alias; do not generate another key.';
         if ($report['loader_available'] && !$report['effective_encryption_key_present']) $steps[] = 'No non-empty encryption key resolves using the installed loader policy. Check the file, spelling and process overrides above. For an existing database restore its original key.';
         elseif ($report['effective_encryption_key_present'] && !$report['effective_encryption_key_minimum_length']) $steps[] = 'The resolved encryption key is shorter than the required 32 characters. Restore the full original key; do not truncate or replace an existing key.';
@@ -100,9 +105,12 @@ class PanelEnvCheck
 
     private static function portableFirst(array $values)
     {
-        // Env::get checks VP_ first, falling back only for an exactly empty value.
+        // Mirror the installed Env::get policy, including blank-secret fallback.
         foreach (array('VP_ENCRYPTION_KEY', 'ENCRYPTION_KEY') as $name) {
-            if (isset($values[$name]) && $values[$name] !== '') return trim((string)$values[$name]);
+            if (!isset($values[$name]) || $values[$name] === '') continue;
+            $value = trim((string)$values[$name]);
+            if ($value === '' && defined('Env::FILLS_BLANK_BOOTSTRAP_SECRETS') && Env::FILLS_BLANK_BOOTSTRAP_SECRETS) continue;
+            return $value;
         }
         return '';
     }

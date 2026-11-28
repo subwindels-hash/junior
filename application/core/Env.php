@@ -21,8 +21,8 @@
  *
  * **Real environment wins.** Variables already present in the process
  * environment are not overwritten by `.env`, so a container's injected
- * secrets keep beating a stale file that got copied into an image. Empty
- * encryption/auth/setup variables are the narrow exception: a populated file
+ * secrets keep beating a stale file that got copied into an image. Empty or
+ * whitespace-only encryption/auth/setup variables are the narrow exception: a populated file
  * value may fill them, matching the empty-is-unset secret lookup contract.
  *
  * **`VP_*` is the portable spelling.** A migration between hosts should only
@@ -36,12 +36,22 @@ class Env
 {
     /** Read-only diagnostics can distinguish old and fixed loader behaviour. */
     const FILLS_EMPTY_BOOTSTRAP_SECRETS = true;
+    const FILLS_BLANK_BOOTSTRAP_SECRETS = true;
+    const LOADER_REVISION = 'env-loader-2';
 
     /** Absolute path of the deployment root (the directory holding index.php). */
     private static $root = null;
 
     /** True once bootstrap() has run; a second call is a no-op. */
     private static $booted = false;
+
+    /** Only status flags, never file contents, paths, credentials or lengths. */
+    private static $load_report = array(
+        'env_file' => 'not_checked',
+        'file_encryption_key_present' => false,
+        'unsupported_encoding' => false,
+        'escaped_setting_names' => false,
+    );
 
     /**
      * Portable name => canonical name.
@@ -145,9 +155,26 @@ class Env
         self::$root = rtrim($root, DIRECTORY_SEPARATOR);
 
         $file = $env_file !== null ? $env_file : self::$root . DIRECTORY_SEPARATOR . '.env';
-        if (is_readable($file)) {
-            foreach (self::parse(file_get_contents($file)) as $key => $value) {
-                self::put($key, $value, false);
+        self::$load_report = array(
+            'env_file' => !is_file($file) ? 'missing' : 'unreadable',
+            'file_encryption_key_present' => false,
+            'unsupported_encoding' => false,
+            'escaped_setting_names' => false,
+        );
+        if (is_file($file) && is_readable($file)) {
+            // A permission/race failure must not print a server path in PHP's
+            // warning output. The boot refusal below exposes only status flags.
+            $contents = @file_get_contents($file);
+            self::$load_report['env_file'] = $contents === false ? 'read_failed' : 'readable';
+            if ($contents !== false) {
+                self::$load_report['unsupported_encoding'] = strpos($contents, "\0") !== false
+                    || substr($contents, 0, 2) === "\xff\xfe" || substr($contents, 0, 2) === "\xfe\xff";
+                self::$load_report['escaped_setting_names'] = (bool)preg_match('/^[^=\r\n]*\\\\_[^=\r\n]*=/m', $contents);
+                $parsed = self::parse($contents);
+                foreach (array('VP_ENCRYPTION_KEY', 'ENCRYPTION_KEY') as $name) {
+                    if (trim((string)($parsed[$name] ?? '')) !== '') self::$load_report['file_encryption_key_present'] = true;
+                }
+                foreach ($parsed as $key => $value) self::put($key, $value, false);
             }
         }
 
@@ -183,7 +210,7 @@ class Env
     {
         foreach (array('VP_' . $name, $name) as $key) {
             $value = self::raw($key);
-            if ($value !== null && $value !== '') {
+            if ($value !== null && $value !== '' && !self::blank_bootstrap_secret($key, $value)) {
                 return $value;
             }
         }
@@ -227,14 +254,12 @@ class Env
     public static function put($name, $value, $overwrite = true)
     {
         $current = self::raw($name);
-        // Some shared hosts inject empty secret variables into PHP/FastCGI.
+        // Some shared hosts inject blank secret variables into PHP/FastCGI.
         // They must not hide a populated .env value or block its VP_ alias.
         // Limit this exception to bootstrap secrets: an intentionally empty
         // database password or other process setting keeps its old precedence.
-        $fill_empty_secret = $current === '' && (string)$value !== '' && in_array($name, array(
-            'VP_ENCRYPTION_KEY', 'ENCRYPTION_KEY', 'VP_AUTH_SECRET', 'APP_KEY',
-            'VP_SETUP_TOKEN', 'SETUP_TOKEN',
-        ), true);
+        $fill_empty_secret = $current !== null && self::blank_bootstrap_secret($name, $current)
+            && trim((string)$value) !== '';
         if (!$overwrite && $current !== null && !$fill_empty_secret) {
             return;
         }
@@ -242,6 +267,17 @@ class Env
         putenv($name . '=' . $value);
         $_ENV[$name] = $value;
         $_SERVER[$name] = $value;
+    }
+
+    /** Whitespace-only bootstrap secrets cannot be used by production either.
+     * Do not apply trim/empty fallback to passwords or other ordinary settings.
+     */
+    private static function blank_bootstrap_secret($name, $value)
+    {
+        return in_array($name, array(
+            'VP_ENCRYPTION_KEY', 'ENCRYPTION_KEY', 'VP_AUTH_SECRET', 'APP_KEY',
+            'VP_SETUP_TOKEN', 'SETUP_TOKEN',
+        ), true) && trim((string)$value) === '';
     }
 
     /** Raw single-name lookup with no alias handling. NULL when unset. */
@@ -335,7 +371,7 @@ class Env
                 continue;
             }
             $value = self::raw($key);
-            if ($value === null || $value === '') {
+            if ($value === null || $value === '' || self::blank_bootstrap_secret($key, $value)) {
                 continue;
             }
             $targets = isset(self::$aliases[$key]) ? self::$aliases[$key] : array(substr($key, 3));
@@ -574,6 +610,27 @@ class Env
         }
     }
 
+    /** Safe to display on a boot refusal: no secrets, lengths or server paths.
+     * This describes the actual bootstrap, not a different diagnostic request.
+     */
+    public static function configuration_status()
+    {
+        return array_merge(array('loader_revision' => self::LOADER_REVISION,
+            'bootstrap_ran' => self::$booted), self::$load_report,
+            array('effective_encryption_key_present' => trim((string)self::get('ENCRYPTION_KEY', '')) !== ''));
+    }
+
+    public static function configuration_guidance()
+    {
+        $r = self::configuration_status();
+        if ($r['env_file'] === 'missing') return 'PHP did not find .env beside this running index.php. Check the domain document root and enable Show Hidden Files in cPanel. The filename must be exactly .env, not .env.txt.';
+        if (in_array($r['env_file'], array('unreadable', 'read_failed'), true)) return 'PHP could not read .env. Ask hosting support to check file ownership and PHP read access. Do not use permissions 0777.';
+        if ($r['unsupported_encoding']) return 'Save .env as plain UTF-8, not UTF-16. Do not change your existing secret values.';
+        if ($r['escaped_setting_names']) return 'Remove backslashes from setting names and remove Markdown code fences. Use VP_ENCRYPTION_KEY with ordinary underscores.';
+        if (!$r['effective_encryption_key_present']) return 'The running loader has no non-empty encryption key. Check for a blank or duplicate key definition and hosting environment overrides. Keep the existing encryption key; do not generate a replacement for an existing database.';
+        return 'An encryption key resolves in this PHP request. Check the configuration error above. This is not a database or full application health check.';
+    }
+
     /**
      * Render a configuration failure as a page an operator can act on.
      *
@@ -589,6 +646,8 @@ class Env
             header('HTTP/1.1 503 Service Unavailable', true, 503);
             header('Content-Type: text/html; charset=UTF-8');
             header('Retry-After: 60');
+            header('Cache-Control: no-store, private');
+            header('X-Content-Type-Options: nosniff');
         }
         $message = htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
         $detail = '';
@@ -612,6 +671,10 @@ class Env
             . ' <code>VP_DB_PASS</code> — the database you created in cPanel → MySQL Databases</li>'
             . '<li><code>VP_ENCRYPTION_KEY</code>, <code>VP_AUTH_SECRET</code> — keep the values'
             . ' from your previous server when migrating</li></ul>'
+            . '<h2>Configuration loading status</h2><pre id="env-loading-status">'
+            . htmlspecialchars(json_encode(self::configuration_status(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8')
+            . '</pre><p>' . htmlspecialchars(self::configuration_guidance(), ENT_QUOTES, 'UTF-8') . '</p>'
+            . '<p>This status contains no secret values. Share this status, not your .env file.</p>'
             . $detail;
         exit(1);
     }
