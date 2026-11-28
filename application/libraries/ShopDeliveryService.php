@@ -179,7 +179,7 @@ class ShopDeliveryService {
 
             $title    = (string) $listing->title;
             $order_no = (string) $order->public_id;
-            $site     = function_exists('marvy_site_name') ? marvy_site_name() : 'Active Digital Hub';
+            $site     = function_exists('marvy_site_name') ? marvy_site_name() : 'Windels Social Panel';
             $downloads = site_url('dashboard/downloads');
 
             $this->ci->load->library('InboxService');

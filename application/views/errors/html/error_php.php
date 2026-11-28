@@ -11,7 +11,7 @@ $message = 'The request could not be completed. Please try again, or contact sup
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title><?php echo htmlspecialchars($heading); ?> · Active Digital Hub</title>
+<title><?php echo htmlspecialchars($heading); ?> · Windels Social Panel</title>
 <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
 <style>
 *{box-sizing:border-box}
@@ -46,7 +46,7 @@ pre{text-align:left;background:#0f172a;color:#e2e8f0;border-radius:.75rem;paddin
   <div class="wrap">
     <a class="brand" href="/">
       <img src="/assets/brand/logo-icon.svg" alt="" width="34" height="34">
-      Active Digital Hub
+      Windels Social Panel
     </a>
     <div><span class="code">500</span></div>
     <h1><?php echo htmlspecialchars($heading); ?></h1>
@@ -60,7 +60,7 @@ pre{text-align:left;background:#0f172a;color:#e2e8f0;border-radius:.75rem;paddin
     </div>
   </div>
   <footer class="ws-err-footer">
-    <p>&copy; <?php echo date('Y'); ?> Active Digital Hub ·
+    <p>&copy; <?php echo date('Y'); ?> Windels Social Panel ·
       <a href="/terms">Terms</a> ·
       <a href="/privacy">Privacy</a> ·
       <a href="/refund-policy">Refunds</a> ·

@@ -930,7 +930,7 @@ class CatalogueTest extends TestCase
 
         // Render admin/catalogue/vtu index, edit and _form views under USD base.
         if (!function_exists('site_url')) {
-            eval('function site_url($p = ""){ return "https://activedigitalhub.com/".ltrim((string)$p, "/"); }');
+            eval('function site_url($p = ""){ return "https://windelssocialpanel.com/".ltrim((string)$p, "/"); }');
         }
         $grid = $app->catalogueservice->grid('vtu', array(), 50, 0);
         $options = $app->catalogueservice->options('vtu');

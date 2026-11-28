@@ -1,5 +1,5 @@
 /**
- * Active Digital Hub — Tailwind config (design tokens, Session 04)
+ * Windels Social Panel — Tailwind config (design tokens, Session 04)
  *
  * The blue brand palette lives here as the source of truth for the Tailwind BUILD
  * (`npm run build:css` -> assets/css/tailwind.css, git-ignored). The same tokens

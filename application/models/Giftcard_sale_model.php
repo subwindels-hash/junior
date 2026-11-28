@@ -6,7 +6,7 @@ class Giftcard_sale_model extends MY_Model {
     // Explicit safe projection: controllers never receive the bearer code or its fingerprint.
     const PUBLIC_FIELDS = 'id, public_id, user_id, provider_id, provider_reference, card_name, terms_text, card_form, image_count,
         face_value, quoted_rate, margin_percent, estimated_payout, provider_amount,
-        credited_amount, currency, status, quote_expires_at, last_checked_at, created_at, updated_at';
+        credited_amount, currency, status, payout_method, payout_bank_account_id, quote_expires_at, last_checked_at, created_at, updated_at';
 
     public function public_row($public_id, $user_id = null) {
         $this->db->select(self::PUBLIC_FIELDS)->where('public_id', $public_id);

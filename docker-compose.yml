@@ -1,4 +1,4 @@
-# Active Digital Hub — DEVELOPMENT stack.
+# Windels Social Panel — DEVELOPMENT stack.
 #
 # One command from a fresh clone:
 #   cp .env.example .env && docker compose up -d --build

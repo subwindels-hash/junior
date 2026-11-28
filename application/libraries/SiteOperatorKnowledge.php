@@ -15,7 +15,7 @@ class SiteOperatorKnowledge {
 
     public static function site_name() {
         if (function_exists('marvy_site_name')) return marvy_site_name();
-        return 'Active Digital Hub';
+        return 'Windels Social Panel';
     }
 
     public static function tagline() {

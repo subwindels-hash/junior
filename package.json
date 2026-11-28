@@ -1,8 +1,8 @@
 {
-  "name": "active-digital-hub-assets",
+  "name": "windels-social-panel-assets",
   "version": "0.4.0",
   "private": true,
-  "description": "Active Digital Hub — frontend asset build (Tailwind CLI). PHP views render with assets/css/design-system.css even without a build.",
+  "description": "Windels Social Panel — frontend asset build (Tailwind CLI). PHP views render with assets/css/design-system.css even without a build.",
   "scripts": {
     "build:css": "tailwindcss -i ./assets/css/app.css -o ./assets/css/tailwind.css --minify",
     "watch:css": "tailwindcss -i ./assets/css/app.css -o ./assets/css/tailwind.css --watch",

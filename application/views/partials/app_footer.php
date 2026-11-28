@@ -7,7 +7,7 @@
  * inside the panel without going back to the marketing site. Same links, less
  * furniture.
  */
-$site_name = function_exists('marvy_site_name') ? marvy_site_name() : 'Active Digital Hub';
+$site_name = function_exists('marvy_site_name') ? marvy_site_name() : 'Windels Social Panel';
 // Feature flags gate the footer exactly as they gate the sidebar: a link to a
 // module an operator switched off would 404 the customer.
 $links = array(array('services', 'Services'));
@@ -22,7 +22,12 @@ $links[] = array('refund-policy', 'Refunds');
 ?>
 <footer class="ws-app-footer">
   <div class="row justify-between" style="gap:1rem;flex-wrap:wrap;align-items:center">
-    <p class="muted text-sm mb-0">&copy; <?=date('Y')?> <?=htmlspecialchars($site_name)?>. Prepaid wallet — balances are spent on the panel, not withdrawn.</p>
+    <div>
+      <p class="muted text-sm mb-0">&copy; <?=date('Y')?> <?=htmlspecialchars($site_name)?>. Prepaid wallet — balances are spent on the panel, not withdrawn.</p>
+      <p class="muted text-xs mb-0 ws-footer-credit">Proudly designed by
+        <a href="https://wa.me/2348032603032" target="_blank" rel="noopener noreferrer"
+           aria-label="Chat with WINDELS INNOVATION LTD. on WhatsApp (+234 803 260 3032)"><strong>WINDELS INNOVATION LTD.</strong></a></p>
+    </div>
     <nav class="row text-sm" style="gap:.85rem;flex-wrap:wrap" aria-label="Footer">
       <?php foreach ($links as $l): ?>
         <a href="<?=site_url($l[0])?>"><?=htmlspecialchars($l[1])?></a>

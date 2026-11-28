@@ -1,4 +1,4 @@
--- Active Digital Hub: existing-install upgrade from version 044/045 to 046.
+-- Windels Social Panel: existing-install upgrade from version 044/045 to 046.
 -- BACK UP FIRST. For new installations use marvysocials.sql instead.
 -- Pause requests/workers during upgrade. Run this in the selected database.
 -- Older databases MUST run their missing migrations up to 044 first.

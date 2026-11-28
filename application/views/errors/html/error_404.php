@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Page not found · Active Digital Hub</title>
+<title>Page not found · Windels Social Panel</title>
 <style>
 body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0f172a;background:#fff;line-height:1.6}
 .wrap{max-width:36rem;margin:12vh auto;padding:0 1.25rem;text-align:center}
@@ -31,17 +31,17 @@ a{color:#1877f2}
     <a href="/login">Log in</a>
   </nav>
   <div class="wrap">
-    <a class="brand" href="/"><img src="/assets/brand/logo-icon.svg" alt="" width="42" height="42">Active Digital Hub</a>
+    <a class="brand" href="/"><img src="/assets/brand/logo-icon.svg" alt="" width="42" height="42">Windels Social Panel</a>
     <p>404</p>
     <h1><?php echo htmlspecialchars(isset($heading) ? $heading : 'Page not found'); ?></h1>
-    <p><?php echo isset($message) ? $message : 'That address is not a page on Active Digital Hub.'; ?></p>
+    <p><?php echo isset($message) ? $message : 'That address is not a page on Windels Social Panel.'; ?></p>
     <p>
       <a class="btn" href="/">Home</a>
       <a class="btn btn-secondary" href="/services">Services</a>
     </p>
   </div>
   <footer class="ws-err-footer">
-    <p>&copy; <?php echo date('Y'); ?> Active Digital Hub ·
+    <p>&copy; <?php echo date('Y'); ?> Windels Social Panel ·
       <a href="/terms">Terms</a> ·
       <a href="/privacy">Privacy</a> ·
       <a href="/refund-policy">Refunds</a> ·

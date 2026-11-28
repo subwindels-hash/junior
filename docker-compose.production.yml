@@ -1,4 +1,4 @@
-# Active Digital Hub — PRODUCTION stack.
+# Windels Social Panel — PRODUCTION stack.
 #
 #   docker compose -f docker-compose.production.yml up -d
 #

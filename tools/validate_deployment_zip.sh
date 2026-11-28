@@ -51,7 +51,7 @@ REQUIRED=(
   application/config/database.php
   database/marvysocials.sql
   database/upgrade-042-deposit-currency.sql
-  database/upgrade-branding-active-digital-hub.sql
+  database/upgrade-branding-windels-social-panel.sql
   system/core/CodeIgniter.php
   vendor/autoload.php
   vendor/codeigniter/framework/system/core/CodeIgniter.php
@@ -105,7 +105,7 @@ required = [
     "deploy-verify.php",
     "database/marvysocials.sql",
     "database/upgrade-042-deposit-currency.sql",
-    "database/upgrade-branding-active-digital-hub.sql",
+    "database/upgrade-branding-windels-social-panel.sql",
 ]
 # Unix symlink: S_IFLNK = 0o120000 in the upper 16 bits of external_attr.
 S_IFMT = 0o170000

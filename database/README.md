@@ -4,6 +4,8 @@
 | --- | --- |
 | **`marvysocials.sql`** | The **complete database for a new installation**: full schema plus required roles, permissions, settings, payment methods, catalogues, migration bookkeeping, and first-login accounts. It is derived from `application/migrations/*.php` and `application/seeds/Core_seeder.php` by `php tools/build_production_sql.php`; never edit it by hand. |
 | **`upgrade-042-deposit-currency.sql`** | A small, repeatable upgrade for an **existing installation** missing migration 042’s four payment settlement columns. It preserves users, balances, payments, settings, credentials, and all other live data. |
+| **`upgrade-046-prestmit.sql`** | Existing installs at 044/045 → 046 (Prestmit gift-card sales). |
+| **`upgrade-047-prestmit-payouts.sql`** | Existing installs at 046 → 047 (Prestmit bank payouts and treasury transfers). No-op at any other version; safe to rerun. |
 | **`schema_verification.php`** | Read-only comparison of a live database with `marvysocials.sql`: every table, column/type, index, and foreign key. The same checks run in the browser at `/deploy-verify.php`. |
 | `README.md` | This file. |
 

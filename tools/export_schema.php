@@ -91,7 +91,7 @@ function count_statements(array $sections)
 function render(array $sections)
 {
     $lines = array();
-    $lines[] = '-- Active Digital Hub — MySQL / MariaDB schema';
+    $lines[] = '-- Windels Social Panel — MySQL / MariaDB schema';
     $lines[] = '--';
     $lines[] = '-- GENERATED FILE — do not edit by hand.';
     $lines[] = '-- Source of truth: application/migrations/*.php';

@@ -77,6 +77,7 @@ $has = function ($permission) use ($permissions) {
       <?php endif; ?>
       <?php if ($p->api_type === 'PRESTMIT' && $has('providers.manage')): ?>
       <a class="btn btn-secondary btn-sm mt-3" href="<?=site_url('admin/providers/'.$p->public_id.'/treasury')?>">View treasury (read only)</a>
+      <a class="btn btn-secondary btn-sm mt-3" href="<?=site_url('admin/providers/'.$p->public_id.'/payouts')?>">Treasury transfers</a>
       <?php endif; ?>
       <?php if ($has('providers.manage')): ?>
       <div class="row mt-3" style="justify-content:flex-end;gap:.5rem">

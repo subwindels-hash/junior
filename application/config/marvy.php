@@ -6,15 +6,15 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 require_once APPPATH.'helpers/marvy_helper.php';
 
 /*
- * Active Digital Hub — Application config
+ * Windels Social Panel — Application config
  * No license keys (§81). Homepage switcher (§60).
  */
 $config['marvy'] = array(
-    'name' => 'Active Digital Hub',
+    'name' => 'Windels Social Panel',
     // Public-facing brand used by the marketing site, the shared header/footer
     // and the on-site assistant. Single source of truth for every rendered
     // brand string via marvy_site_name().
-    'public_name' => 'Active Digital Hub',
+    'public_name' => 'Windels Social Panel',
     'tagline' => 'Grow and manage your social presence',
     'public_tagline' => 'Social media growth services, VTU, virtual numbers, identity checks and gift cards from one prepaid dashboard',
     'support_email' => getenv('MAIL_FROM_ADDRESS') ?: 'support@marvysocials.com',
@@ -69,6 +69,11 @@ $config['giftcard_give_up_minutes'] = 60;
 $config['prestmit_sell_enabled'] = env_bool('PRESTMIT_SELL_ENABLED', false);
 $config['prestmit_sell_provider_id'] = (int)env_str('PRESTMIT_SELL_PROVIDER_ID', '0');
 $config['prestmit_sell_margin_percent'] = env_str('PRESTMIT_SELL_MARGIN_PERCENT', '5');
+// Money-moving Prestmit payouts (docs/module-prestmit-payouts.md). Both OFF by default.
+// Customer bank payouts of gift-card sale proceeds (uses the sell provider above).
+$config['prestmit_bank_payouts_enabled'] = env_bool('PRESTMIT_BANK_PAYOUTS_ENABLED', false);
+// Staff transfers of the business's partner balance to its own registered bank.
+$config['prestmit_treasury_payouts_enabled'] = env_bool('PRESTMIT_TREASURY_PAYOUTS_ENABLED', false);
 
 
 /* Where cron jobs keep their exclusive lock files (see JobRunner). */
