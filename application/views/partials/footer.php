@@ -106,7 +106,7 @@ $legal_line = LegalIdentity::line();
         <?php // Designer credit: the company name opens a WhatsApp chat (wa.me, international number without +). ?>
         <div class="ws-footer-credit text-xs mt-1">Proudly designed by
           <a href="https://wa.me/2348032603032" target="_blank" rel="noopener noreferrer"
-             aria-label="Chat with WINDELS INNOVATION LTD. on WhatsApp (+234 803 260 3032)"><strong>WINDELS INNOVATION LTD.</strong></a></div>
+             aria-label="Chat with WINDELS INNOVATIONS LIMITED on WhatsApp (+234 803 260 3032)"><strong>WINDELS INNOVATIONS LIMITED</strong></a>.</div>
       </div>
       <div class="ws-footer-links">
         <a href="<?=site_url('login')?>">Customer login</a>
