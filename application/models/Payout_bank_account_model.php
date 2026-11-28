@@ -21,6 +21,15 @@ class Payout_bank_account_model extends MY_Model {
         }
         return $out;
     }
+    /**
+     * The encrypted account number, for paying a referral payout by hand.
+     * Service-only: never pass the result to a view without decrypting it on
+     * a staff screen that needs the full number.
+     */
+    public function encrypted_number($id) {
+        $row = $this->db->select('account_number_encrypted')->where('id', (int)$id)->get($this->table)->row();
+        return $row ? (string)$row->account_number_encrypted : null;
+    }
     public function active_for_user($user_id) {
         return $this->db->select(self::PUBLIC_FIELDS)->where('user_id', (int)$user_id)->where('status', 'VERIFIED')
             ->order_by('created_at', 'DESC')->order_by('id', 'DESC')->limit(1)->get($this->table)->row();

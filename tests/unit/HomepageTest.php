@@ -20,11 +20,45 @@ class HomepageTest extends TestCase
         return file_get_contents(self::$root.'/application/views/homepages/'.$name.'/index.php');
     }
 
+    /**
+     * Visitors must be able to see every product area from the homepage, and
+     * the list must come from the shared knowledge source (the same one the
+     * Services page, the About page and the assistant use) so a new module is
+     * never forgotten on one page.
+     */
+    public function testHomepageAndAboutListEveryProductArea()
+    {
+        require_once self::$root.'/application/libraries/SiteOperatorKnowledge.php';
+        $ids = array_map(function ($a) { return $a['id']; }, SiteOperatorKnowledge::product_areas());
+        foreach (array('smm', 'vtu', 'numbers', 'identity', 'giftcards', 'giftcard-sell', 'marketplace', 'referrals', 'wallet', 'api') as $id) {
+            $this->assertContains($id, $ids, "product area missing: {$id}");
+        }
+        foreach (SiteOperatorKnowledge::product_areas() as $a) {
+            foreach (array('icon', 'short', 'name', 'summary', 'href', 'cta', 'audience', 'capabilities') as $k) {
+                $this->assertArrayHasKey($k, $a, "{$a['id']} lacks {$k}");
+            }
+        }
+
+        $home = $this->view('aurora');
+        $this->assertStringContainsString('id="what-we-do"', $home);
+        $this->assertStringContainsString('SiteOperatorKnowledge::product_areas()', $home);
+
+        $about = file_get_contents(self::$root.'/application/views/public/about.php');
+        $this->assertStringContainsString('SiteOperatorKnowledge::product_areas()', $about);
+        $this->assertStringContainsString('id="everything-we-do"', $about);
+
+        // The gift-card selling service gets its own FAQ, shown on the FAQ page
+        // even when the operator's FAQs come from the database.
+        $qs = array_map(function ($f) { return $f['q']; }, SiteOperatorKnowledge::feature_faqs());
+        $this->assertContains('Can I sell my gift card here?', $qs);
+        $this->assertStringContainsString('feature_faqs()', file_get_contents(self::$root.'/application/controllers/Home.php'));
+    }
+
     public function testAuroraImplementsWireframeSections()
     {
         $html = $this->view('aurora');
         foreach (array(
-            'Services on the panel', 'How it works',
+            'What we do', 'Social media services', 'How it works',
             'Browse by category', 'Frequently asked questions',
             'Why choose Windels Social Panel', 'Ready to get started?',
         ) as $section) {

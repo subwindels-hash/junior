@@ -29,11 +29,22 @@ class MailService {
      * @return bool
      */
     public function enqueue_template($to, $template_key, array $variables = array(), $to_name = null, $urgent = null) {
-        $row = $this->ci->db->where('template_key', $template_key)
-            ->where('is_active', 1)->get('email_templates')->row();
-        if (!$row) {
-            log_message('error', "mail: missing template {$template_key}");
+        $row = $this->ci->db->where('template_key', $template_key)->get('email_templates')->row();
+        if ($row && isset($row->is_active) && (int)$row->is_active !== 1) {
+            // The operator switched this email off on purpose.
             return false;
+        }
+        if (!$row) {
+            // Templates added after an install was seeded are not in its
+            // database (deployments never re-run the seeder over live data).
+            // Fall back to the shipped wording until staff create the row.
+            $builtin = self::builtin_templates();
+            if (!isset($builtin[$template_key])) {
+                log_message('error', "mail: missing template {$template_key}");
+                return false;
+            }
+            $row = (object)array('subject' => $builtin[$template_key][0],
+                'body_html' => $builtin[$template_key][1], 'body_text' => null);
         }
 
         $variables = array_merge($this->global_variables(), $variables);
@@ -808,6 +819,39 @@ class MailService {
         $res = $this->deliver($mail);
         $res['transport'] = $res['transport'] ?? $this->transport();
         return $res;
+    }
+
+    /**
+     * Shipped wording for emails added after the first release. Core_seeder
+     * writes these as editable rows on a fresh install; on an existing install
+     * enqueue_template() uses them until a row with the same key exists.
+     *
+     * @return array template_key => array(subject, body_html, variables)
+     */
+    public static function builtin_templates() {
+        $sale_vars = array('username', 'card', 'sale_id', 'amount', 'sales_url');
+        return array(
+            'giftcard.sale_credited' => array('Your gift card sale is paid: {{amount}}',
+                '<p>Hi {{username}},</p><p>Good news — your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete and <strong>{{amount}}</strong> has been added to your wallet.</p>'
+                .'<p>Wallet credit can be spent on any service on {{site_name}}; it cannot be withdrawn as cash.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>',
+                $sale_vars),
+            'giftcard.sale_bank_queued' => array('Your gift card sale is approved: {{amount}} to your bank',
+                '<p>Hi {{username}},</p><p>Your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete. <strong>{{amount}}</strong> will be sent to your bank account <strong>{{bank}}</strong>.</p>'
+                .'<p>Our team sends bank transfers after a final check — we will email you again when it has been sent.</p><p><a href="{{sales_url}}">Track your payout</a></p>',
+                array_merge($sale_vars, array('bank'))),
+            'giftcard.sale_rejected' => array('Your gift card sale was not accepted',
+                '<p>Hi {{username}},</p><p>Unfortunately your gift card sale <strong>{{sale_id}}</strong> ({{card}}) was not accepted, so no payment was made.</p>'
+                .'<p>Cards are usually rejected when the code is invalid, already used, or does not match the card type and value you chose. If you think this is a mistake, open a support ticket and quote <strong>{{sale_id}}</strong>.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>',
+                array('username', 'card', 'sale_id', 'sales_url')),
+            'giftcard.payout_paid' => array('Bank transfer sent: {{amount}}',
+                '<p>Hi {{username}},</p><p><strong>{{amount}}</strong> from your gift card sale <strong>{{sale_id}}</strong> has been sent to your bank account <strong>{{bank}}</strong>.</p>'
+                .'<p>Most banks show the credit within minutes. If it has not arrived within 24 hours, open a support ticket and quote <strong>{{sale_id}}</strong>.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>',
+                array('username', 'sale_id', 'amount', 'bank', 'sales_url')),
+            'giftcard.payout_returned' => array('Your bank transfer was returned',
+                '<p>Hi {{username}},</p><p>The bank transfer of <strong>{{amount}}</strong> for your gift card sale <strong>{{sale_id}}</strong> to <strong>{{bank}}</strong> was returned by the payment partner. Your money is safe.</p>'
+                .'<p>Our team is reviewing it and will send it again or pay it as wallet credit. Please check that your payout bank account is correct.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>',
+                array('username', 'sale_id', 'amount', 'bank', 'sales_url')),
+        );
     }
 
     /* -------------------------------------------------------------- */

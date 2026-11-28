@@ -23,6 +23,7 @@ class Giftcard_payouts extends Admin_Controller {
             'permissions' => $this->auth->permissions(), 'page' => $page,
             'listing' => $this->prestmitpayoutservice->customer_listing($page),
             'sending_enabled' => $this->prestmitpayoutservice->customer_enabled(),
+            'schema_ready' => $this->prestmitpayoutservice->schema_ready(),
         ));
     }
     public function send($public_id) {
@@ -58,6 +59,10 @@ class Giftcard_payouts extends Admin_Controller {
     private function guard($public_id, array $permissions) {
         if ($this->input->method(true) !== 'POST') show_404();
         foreach ($permissions as $permission) $this->require_perm($permission);
+        if (!$this->prestmitpayoutservice->schema_ready()) {
+            $this->session->set_flashdata('error', 'Bank payouts need the database upgrade (migration 047). Run php index.php migrate latest, or import database/upgrade-047-prestmit-payouts.sql in phpMyAdmin after a backup.');
+            redirect('admin/giftcards/payouts');
+        }
         $payout = $this->Prestmit_payout_model->by_public_id($public_id, 'CUSTOMER');
         if (!$payout) show_404();
         return $payout;

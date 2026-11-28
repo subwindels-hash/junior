@@ -95,9 +95,13 @@ class PayoutService {
                 'You already have a payout request awaiting review.');
         }
 
-        $destination = trim((string)($input['destination'] ?? ''));
-        if ($method === 'BANK_TRANSFER' && $destination === '') {
-            return $this->err('NO_DESTINATION', 'Enter the account the money should be sent to.');
+        $destination = null;
+        $destination_name = null;
+        if ($method === 'BANK_TRANSFER') {
+            $bank = $this->bank_destination($user, $input);
+            if (empty($bank['ok'])) return $bank;
+            $destination = $bank['destination'];
+            $destination_name = $bank['name'];
         }
 
         // Derived from the user and the amount within a short window, so a
@@ -115,8 +119,8 @@ class PayoutService {
             'amount'           => $amount,
             'currency'         => marvy_base_currency(),
             'method'           => $method,
-            'destination'      => $destination !== '' ? mb_substr($destination, 0, 255) : null,
-            'destination_name' => mb_substr(trim((string)($input['destination_name'] ?? '')), 0, 160) ?: null,
+            'destination'      => $destination !== null ? mb_substr($destination, 0, 255) : null,
+            'destination_name' => $destination_name !== null ? mb_substr($destination_name, 0, 160) : null,
             'status'           => self::STATUS_REQUESTED,
             'idempotency_key'  => $idem,
         ));
@@ -383,6 +387,102 @@ class PayoutService {
 
         return array('ok' => true, 'payout' => $this->ci->Payout_request_model->find_by_id($payout->id),
                      'converted' => true);
+    }
+
+    /**
+     * Where a cash payout goes.
+     *
+     * Free-text "bank and account number" boxes produced payouts to mistyped
+     * or someone else's account, which staff then paid by hand. So:
+     *
+     *  1. A customer with a bank account already verified for gift-card
+     *     payouts (the bank confirmed the holder's name) is paid there.
+     *  2. Where that verification is available but they have not used it, a
+     *     verified account is required — they add one on the Earnings page.
+     *  3. Only where no verification service is connected do we accept typed
+     *     details, and then only a bank name, a valid 10-digit NUBAN and the
+     *     account holder's name, labelled "not verified" for staff.
+     *
+     * The destination ends with the account number so the masked admin list
+     * (first 6 … last 4 characters) shows the last four digits.
+     *
+     * @return array{ok:bool, destination?:string, name?:string, verified?:bool}
+     */
+    public function bank_destination($user, array $input) {
+        $verification = $this->payout_accounts($user->id);
+        if ($verification && $verification['account']) {
+            $a = $verification['account'];
+            return array('ok' => true, 'verified' => true,
+                'destination' => $a['bank_name'].' '.$a['number'],
+                'name' => $a['verified_name'].' — name verified by the bank');
+        }
+        if ($verification && $verification['available']) {
+            return $this->err('NO_VERIFIED_ACCOUNT',
+                'Add and verify your bank account on the Earnings page first. We confirm the account name with your bank before any payout.');
+        }
+
+        $bank_name = trim(preg_replace('/\s+/u', ' ', (string)($input['bank_name'] ?? '')));
+        $number = preg_replace('/\s+/', '', (string)($input['account_number'] ?? ''));
+        // Older clients (and the JSON API) send one "destination" string such
+        // as "GTBank 0123456789": split it rather than store it unchecked.
+        if ($bank_name === '' && $number === '') {
+            $legacy = trim((string)($input['destination'] ?? ''));
+            if (preg_match('/^(.*?)[\s,:;#-]*([0-9]{10})\s*$/u', $legacy, $m)) {
+                $bank_name = trim($m[1]);
+                $number = $m[2];
+            } elseif ($legacy !== '') {
+                return $this->err('BAD_ACCOUNT', 'Enter your bank name and a 10-digit account number.');
+            }
+        }
+        $holder = trim(preg_replace('/\s+/u', ' ', (string)(trim((string)($input['account_name'] ?? '')) !== '' ? $input['account_name'] : ($input['destination_name'] ?? ''))));
+        if ($bank_name === '' && $number === '') {
+            return $this->err('NO_DESTINATION', 'Enter the account the money should be sent to.');
+        }
+        if (mb_strlen($bank_name) < 2 || mb_strlen($bank_name) > 80) {
+            return $this->err('BAD_BANK', 'Enter the name of your bank.');
+        }
+        if (!preg_match('/^[0-9]{10}$/D', $number)) {
+            return $this->err('BAD_ACCOUNT', 'Enter your 10-digit NUBAN account number.');
+        }
+        if (mb_strlen($holder) < 3 || mb_strlen($holder) > 120 || !preg_match('/\pL/u', $holder)) {
+            return $this->err('BAD_ACCOUNT_NAME', 'Enter the account name exactly as your bank shows it.');
+        }
+        return array('ok' => true, 'verified' => false,
+            'destination' => $bank_name.' '.$number,
+            'name' => $holder.' — not verified, confirm the name with the bank before paying');
+    }
+
+    /**
+     * The customer's verified payout account (shared with gift-card bank
+     * payouts) and whether verification can be offered at all.
+     *
+     * @return array{available:bool, account:?array}|null  null when the
+     *         feature is not installed (before migration 047)
+     */
+    public function payout_accounts($user_id) {
+        try {
+            $file = __DIR__.'/PrestmitPayoutService.php';
+            if (!file_exists($file)) return null;
+            $this->ci->load->library('PrestmitPayoutService');
+            $svc = $this->ci->prestmitpayoutservice;
+            if (!$svc->schema_ready()) return null;
+            $out = array('available' => $svc->customer_enabled() && marvy_base_currency() === 'NGN', 'account' => null);
+            $row = $svc->active_account((int)$user_id);
+            if ($row) {
+                $this->ci->load->library('EncryptionService');
+                $number = $this->ci->Payout_bank_account_model->encrypted_number($row->id);
+                $plain = $number !== null ? $this->ci->encryptionservice->open($number) : null;
+                if (is_string($plain) && preg_match('/^[0-9]{10}$/D', $plain)) {
+                    $out['account'] = array('id' => (int)$row->id, 'bank_name' => (string)$row->bank_name,
+                        'last4' => (string)$row->account_last4, 'verified_name' => (string)$row->verified_name,
+                        'number' => $plain);
+                }
+            }
+            return $out;
+        } catch (Throwable $e) {
+            log_message('error', 'payout account lookup failed: '.$e->getMessage());
+            return null;
+        }
     }
 
     private function normalise_amount($amount) {

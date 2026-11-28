@@ -157,8 +157,14 @@ class NotificationServiceTest extends TestCase
     public function testEveryEmailTemplateItReferencesIsSeeded()
     {
         $seeder = file_get_contents(self::$root.'/application/seeds/Core_seeder.php');
+        // Newer templates ship in MailService::builtin_templates(), which the
+        // seeder loops over (and which existing installs fall back to).
+        require_once self::$root.'/application/libraries/MailService.php';
+        $builtin = MailService::builtin_templates();
+        $this->assertStringContainsString('MailService::builtin_templates()', $seeder);
         foreach (NotificationService::EVENTS as $type => $meta) {
             if ($meta[1] === null) continue;
+            if (isset($builtin[$meta[1]])) continue;
             $this->assertStringContainsString("'".$meta[1]."'", $seeder,
                 'template '.$meta[1].' is referenced but never seeded');
         }

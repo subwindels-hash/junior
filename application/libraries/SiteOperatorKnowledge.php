@@ -20,7 +20,7 @@ class SiteOperatorKnowledge {
 
     public static function tagline() {
         if (function_exists('marvy_site_tagline')) return marvy_site_tagline();
-        return 'Prepaid commerce for social media, VTU, virtual numbers, identity, gift cards and digital goods';
+        return 'Prepaid commerce for social media, VTU, virtual numbers, identity, buying and selling gift cards, and digital goods';
     }
 
     public static function pages() {
@@ -28,8 +28,8 @@ class SiteOperatorKnowledge {
             array('path' => '', 'title' => 'Home', 'summary' => 'Public homepage for '.self::site_name().'.', 'keywords' => 'home start welcome'),
             array('path' => 'services', 'title' => 'Services', 'summary' => 'Browse SMM services and the other product areas the panel sells.', 'keywords' => 'services catalogue smm order'),
             array('path' => 'pricing', 'title' => 'Pricing', 'summary' => 'Prepaid wallet pricing, volume groups and custom rates.', 'keywords' => 'pricing price cost wallet deposit'),
-            array('path' => 'faq', 'title' => 'FAQ', 'summary' => 'Answers about accounts, orders, billing, security and the API.', 'keywords' => 'faq questions help'),
-            array('path' => 'about', 'title' => 'About', 'summary' => 'What '.self::site_name().' is and who it is for.', 'keywords' => 'about company who'),
+            array('path' => 'faq', 'title' => 'FAQ', 'summary' => 'Answers about accounts, orders, billing, VTU, numbers, selling gift cards, referrals, security and the API.', 'keywords' => 'faq questions help'),
+            array('path' => 'about', 'title' => 'About', 'summary' => 'Everything '.self::site_name().' does — every service, how the wallet and payouts work, and who it is for.', 'keywords' => 'about company who everything services what we do'),
             array('path' => 'contact', 'title' => 'Contact', 'summary' => 'Contact support or open a ticket if you are signed in.', 'keywords' => 'contact support email ticket'),
             array('path' => 'blog', 'title' => 'Blog', 'summary' => 'Guides and product updates published by staff.', 'keywords' => 'blog news guides'),
             array('path' => 'terms', 'title' => 'Terms of Service', 'summary' => 'Legal terms for using the platform.', 'keywords' => 'terms legal conditions'),
@@ -53,6 +53,8 @@ class SiteOperatorKnowledge {
         return array(
             array(
                 'id' => 'smm',
+                'icon' => 'chart',
+                'short' => 'Followers, likes, views and comments for Instagram, TikTok, YouTube, Facebook, X, Telegram and more.',
                 'name' => 'Social media services',
                 'audience' => 'Creators, agencies and resellers',
                 'href' => 'services',
@@ -68,6 +70,8 @@ class SiteOperatorKnowledge {
             ),
             array(
                 'id' => 'vtu',
+                'icon' => 'smartphone',
+                'short' => 'Airtime, data, DSTV / GOtv / StarTimes, electricity tokens and WAEC / NECO / JAMB pins.',
                 'name' => 'VTU and bills',
                 'audience' => 'Customers who need Nigerian airtime, data and bill payment',
                 'href' => 'dashboard/vtu',
@@ -82,6 +86,8 @@ class SiteOperatorKnowledge {
             ),
             array(
                 'id' => 'numbers',
+                'icon' => 'hash',
+                'short' => 'Rent a temporary number to receive an SMS or OTP for WhatsApp, Telegram, Google and more.',
                 'name' => 'Virtual numbers',
                 'audience' => 'Customers who need a temporary number for an SMS or OTP',
                 'href' => 'dashboard/numbers',
@@ -95,6 +101,8 @@ class SiteOperatorKnowledge {
             ),
             array(
                 'id' => 'identity',
+                'icon' => 'badge-check',
+                'short' => 'NIN and BVN verification for businesses, paid per lookup from your wallet.',
                 'name' => 'Identity verification',
                 'audience' => 'Businesses that need NIN or BVN confirmation',
                 'href' => 'dashboard/identity',
@@ -108,10 +116,12 @@ class SiteOperatorKnowledge {
             ),
             array(
                 'id' => 'giftcards',
-                'name' => 'Gift cards',
+                'icon' => 'gift-card',
+                'short' => 'Buy Amazon, Apple, Google Play, Steam, Netflix, Spotify, Xbox, PlayStation and more.',
+                'name' => 'Buy gift cards',
                 'audience' => 'Customers buying digital gift cards',
                 'href' => 'dashboard/giftcards',
-                'cta' => 'Open gift cards',
+                'cta' => 'Buy gift cards',
                 'summary' => 'Purchase gift cards (Amazon, Apple, Google Play, Steam, Netflix, Spotify, Xbox, PlayStation and others once priced). Codes are stored encrypted and revealed only to authorised viewers.',
                 'capabilities' => array(
                     'Brand catalogue with redeem instructions',
@@ -120,7 +130,25 @@ class SiteOperatorKnowledge {
                 ),
             ),
             array(
+                'id' => 'giftcard-sell',
+                'icon' => 'gift',
+                'short' => 'Turn an unused gift card into naira — paid to your wallet or straight to your bank account.',
+                'name' => 'Sell gift cards',
+                'audience' => 'Anyone holding a gift card they will not use',
+                'href' => 'dashboard/giftcards/sell',
+                'cta' => 'Sell a gift card',
+                'summary' => 'Sell an unused gift card for naira. Pick the card, enter its value and get a live quote before you submit anything. Staff review every card before it goes to our trading partner, and you are paid once the trade is confirmed — as wallet credit, or straight to your own verified Nigerian bank account where bank payouts are switched on.',
+                'capabilities' => array(
+                    'Live rates and an upfront quote; the final payout is never more than the quote',
+                    'E-codes (and photos of physical cards where enabled), stored encrypted and reviewed by staff',
+                    'Choose NGN wallet credit or a bank transfer to your own verified account (from ₦1,000)',
+                    'Track every sale and its payout from your dashboard',
+                ),
+            ),
+            array(
                 'id' => 'marketplace',
+                'icon' => 'shopping-bag',
+                'short' => 'Digital goods, gaming items, accounts and software keys sold by the platform, with escrow.',
                 'name' => 'Marketplace',
                 'audience' => 'Customers buying platform-owned digital listings',
                 'href' => 'dashboard/marketplace',
@@ -133,7 +161,39 @@ class SiteOperatorKnowledge {
                 ),
             ),
             array(
+                'id' => 'referrals',
+                'icon' => 'users',
+                'short' => 'Share your link and earn a commission every time the people you refer spend on the panel.',
+                'name' => 'Referrals and earnings',
+                'audience' => 'Customers, influencers and agencies who bring in new users',
+                'href' => 'dashboard/referrals',
+                'cta' => 'Get your referral link',
+                'summary' => 'Every account has a personal referral link. When someone signs up with it and spends on the panel, you earn a commission on their orders. Earnings clear after a short hold and can be turned into wallet credit, or paid out to your bank when cash payouts are open.',
+                'capabilities' => array(
+                    'Personal referral link and code in your dashboard',
+                    'Commission on referred customers\' spend, with a clear earnings history',
+                    'Convert earnings to wallet credit or request a bank payout when payouts are open',
+                ),
+            ),
+            array(
+                'id' => 'wallet',
+                'icon' => 'wallet',
+                'short' => 'One prepaid naira wallet for everything: fund it by bank transfer, card or a dedicated virtual account.',
+                'name' => 'Wallet and payments',
+                'audience' => 'Every customer',
+                'href' => 'pricing',
+                'cta' => 'See pricing',
+                'summary' => 'Everything on the panel is paid from one prepaid wallet. Fund it with a payment method the operator has enabled — bank transfer, card, or a dedicated virtual account where available. Every credit and debit is recorded in an audited ledger, and failed or partial orders are refunded to the wallet automatically.',
+                'capabilities' => array(
+                    'Bank transfer, card and dedicated virtual-account funding where enabled',
+                    'Prices locked at checkout; automatic refunds for failed and partial orders',
+                    'Full transaction history. The wallet is a spending balance and cannot be withdrawn',
+                ),
+            ),
+            array(
                 'id' => 'api',
+                'icon' => 'key',
+                'short' => 'Automate orders from your own website or app with scoped API keys.',
                 'name' => 'Reseller API',
                 'audience' => 'Resellers and agencies automating SMM orders',
                 'href' => 'api/docs',
@@ -152,7 +212,7 @@ class SiteOperatorKnowledge {
     public static function how_it_works() {
         return array(
             array('Create an account', 'Register with a username, email and password. A wallet in the panel base currency is created automatically. Email verification may be required before some actions.'),
-            array('Add funds', 'Deposit through a payment method the operator has enabled (manual bank transfer is available by default; card and regional gateways are enabled only after credentials are configured). The wallet is a spending balance — there are no customer withdrawals.'),
+            array('Add funds', 'Deposit through a payment method the operator has enabled (manual bank transfer is available by default; card and regional gateways are enabled only after credentials are configured). The wallet is a spending balance — deposits cannot be withdrawn.'),
             array('Place an order', 'Choose a service or product, confirm the frozen price, and pay from the wallet. The panel records a ledger entry and submits the order to the connected provider when one is configured.'),
             array('Track and follow up', 'Watch status in the dashboard. Request a refill or cancellation when the service supports it. Partial deliveries refund the undelivered quantity to the wallet. Open a ticket if you need a human.'),
         );
@@ -160,7 +220,7 @@ class SiteOperatorKnowledge {
 
     public static function advantages() {
         return array(
-            array('One wallet, several product lines', 'SMM, VTU, numbers, identity, gift cards and the marketplace share the same account, ledger and support tools.'),
+            array('One wallet, several product lines', 'SMM, VTU, virtual numbers, identity checks, buying and selling gift cards, the marketplace and referrals share the same account, ledger and support tools.'),
             array('Frozen checkout prices', 'The rate you accept is the rate you pay. User and price-group discounts are resolved before the order is committed.'),
             array('Audited ledger', 'Wallet balances move only through a double-entry ledger. Refunds, partials and staff adjustments leave an audit trail.'),
             array('Reseller-ready API', 'API keys, scopes, IP allowlists and published docs — the same order engine the dashboard uses.'),
@@ -250,9 +310,31 @@ class SiteOperatorKnowledge {
      * Categories match the product, not placeholder buckets.
      */
     public static function faqs() {
+        return array_merge(self::core_faqs(), self::feature_faqs());
+    }
+
+    /**
+     * Questions about the newer product areas. The FAQ page shows these even
+     * when the operator's own FAQs live in the database, unless a database
+     * FAQ already asks the same question.
+     */
+    public static function feature_faqs() {
+        $name = self::site_name();
+        return array(
+            array('category' => 'General', 'q' => 'What can I do on '.$name.'?', 'a' => 'Grow social media accounts (followers, likes, views, comments); buy airtime, data, cable TV, electricity and exam pins; rent virtual numbers for SMS/OTP codes; run NIN and BVN checks; buy gift cards; sell unused gift cards for naira; shop platform-owned digital goods in the marketplace; earn referral commission; and automate orders with the reseller API — all from one prepaid wallet.'),
+            array('category' => 'Gift cards', 'q' => 'Can I sell my gift card here?', 'a' => 'Yes. Sign in and open Gift cards → Sell. Choose the card, enter its value and you get a live quote first. Submit the code (or photos of a physical card where that is enabled); staff review it and send it to our trading partner. You are paid once the trade is confirmed. Cards that are rejected are not paid.'),
+            array('category' => 'Gift cards', 'q' => 'How am I paid when I sell a gift card?', 'a' => 'You choose when you quote: NGN wallet credit, or — where bank payouts are switched on — a transfer straight to your own verified Nigerian bank account (from ₦1,000, in whole naira). The final amount is based on the value our partner accepts and is never more than your quote.'),
+            array('category' => 'Gift cards', 'q' => 'Which gift cards can I buy?', 'a' => 'Brands such as Amazon, Apple, Google Play, Steam, Netflix, Spotify, Xbox and PlayStation, once they are priced in the catalogue. You pay from your wallet, and your code is stored encrypted and shown only to you.'),
+            array('category' => 'Referrals', 'q' => 'How does the referral programme work?', 'a' => 'Copy your referral link from Dashboard → Referrals and share it. When someone signs up with it and spends on the panel, you earn a commission on their orders. Earnings clear after a short hold; you can turn them into wallet credit, or request a bank payout when cash payouts are open.'),
+            array('category' => 'Services', 'q' => 'Can I buy airtime, data and pay bills?', 'a' => 'Yes. Dashboard → VTU sells MTN, Glo, Airtel and 9mobile airtime and data, DSTV / GOtv / StarTimes subscriptions, electricity tokens and WAEC / NECO / JAMB pins, paid from your wallet with a receipt for each purchase.'),
+            array('category' => 'Services', 'q' => 'What is a virtual number for?', 'a' => 'It lets you receive a one-time SMS or OTP (for example for WhatsApp, Telegram or Google) without using your own SIM. Rent a number in Dashboard → Numbers, wait for the code, then release it. If no code arrives you can cancel under the service rules.'),
+        );
+    }
+
+    private static function core_faqs() {
         return array(
             // General
-            array('category' => 'General', 'q' => 'What is '.self::site_name().'?', 'a' => self::site_name().' is a reseller platform for social-media services, Nigerian VTU and bills, virtual numbers, identity lookups, gift cards and a platform-owned marketplace. You add funds to a wallet and spend that balance inside the panel. It does not pay out wallet withdrawals.'),
+            array('category' => 'General', 'q' => 'What is '.self::site_name().'?', 'a' => self::site_name().' is a prepaid platform for social-media growth services, Nigerian VTU and bills, virtual numbers, NIN/BVN identity checks, buying and selling gift cards, a platform-owned marketplace, a referral programme and a reseller API. You add funds to a wallet and spend that balance inside the panel. The wallet itself cannot be withdrawn; gift-card sales can be paid to your bank when bank payouts are switched on.'),
             array('category' => 'General', 'q' => 'Who is it for?', 'a' => 'Creators placing occasional orders, agencies running many orders, and resellers who want an API. Staff use a separate admin area to run catalogue, providers, payments and support.'),
             array('category' => 'General', 'q' => 'Do I need a subscription?', 'a' => 'No. Accounts are free to open. You pay for the services and products you order from a prepaid wallet. There is no public monthly SaaS plan.'),
             array('category' => 'General', 'q' => 'Which currency is used?', 'a' => 'The base currency is the accounting currency for wallet settlement, orders and the ledger. The default display currency is what customers pay when adding funds through Manual / Bank Transfer or Fundsvera; the confirmed deposit is converted to its base-currency settlement amount at the rate locked when it was opened.'),
@@ -267,7 +349,7 @@ class SiteOperatorKnowledge {
             array('category' => 'Accounts', 'q' => 'Can I delete my account?', 'a' => 'Open a support ticket and ask staff to close the account. Closing stops further use; ledger history is retained as required to keep financial records consistent. See the Privacy Policy for retention.'),
 
             // Services
-            array('category' => 'Services', 'q' => 'What can I order?', 'a' => 'The live SMM catalogue is on /services. Signed-in customers can also use VTU, virtual numbers, identity checks, gift cards and the marketplace from the dashboard, when the operator has enabled and priced those products.'),
+            array('category' => 'Services', 'q' => 'What can I order?', 'a' => 'The live SMM catalogue is on /services. Signed-in customers can also buy airtime, data and bills (VTU), rent virtual numbers, run NIN/BVN checks, buy gift cards, sell unused gift cards for naira and shop the marketplace from the dashboard, when the operator has enabled and priced those products.'),
             array('category' => 'Services', 'q' => 'How fast are SMM orders delivered?', 'a' => 'Each service card shows an average start time. Most automated services begin within minutes once a provider is connected. Drip-feed orders follow the interval you choose. The panel does not guarantee a specific completion time.'),
             array('category' => 'Services', 'q' => 'What is a refill?', 'a' => 'Services marked Refill let you request a top-up from the order detail page if the delivered quantity later drops, within that service’s refill window.'),
             array('category' => 'Services', 'q' => 'What is a partial order?', 'a' => 'If a provider delivers only part of the quantity, the order is marked PARTIAL and the undelivered portion is refunded to your wallet when partial refunds are enabled.'),
@@ -282,7 +364,7 @@ class SiteOperatorKnowledge {
             array('category' => 'Pricing and billing', 'q' => 'How does pricing work?', 'a' => 'SMM services publish a rate, usually per 1,000 units. Your payable amount is quantity × resolved rate, frozen at checkout. VTU, numbers, identity, gift cards and marketplace items use their own product prices. There is no public flat monthly fee.'),
             array('category' => 'Pricing and billing', 'q' => 'What payment methods can I use?', 'a' => 'Manual / bank transfer is available by default. Stripe, PayPal, Paystack, Flutterwave, Razorpay and CoinPayments exist in the software and stay disabled until the operator adds live credentials. Never assume a gateway is active just because this documentation names it.'),
             array('category' => 'Pricing and billing', 'q' => 'What is the minimum deposit?', 'a' => 'The default minimum is ₦500 and the default maximum is ₦5,000,000. The operator can change both in settings.'),
-            array('category' => 'Pricing and billing', 'q' => 'Can I withdraw wallet funds?', 'a' => 'No. The wallet is a spending balance for purchases on this panel. Affiliate commissions are accounted separately and paid according to the affiliate settings, not as a customer cash-out of leftover deposit.'),
+            array('category' => 'Pricing and billing', 'q' => 'Can I withdraw wallet funds?', 'a' => 'Not deposits. Money you add is a spending balance for purchases on this panel. Money you earn is handled separately: gift cards you sell can be paid to your own bank account where bank payouts are switched on, and referral commissions are paid according to the referral settings (wallet credit, or a bank payout when cash payouts are open).'),
             array('category' => 'Pricing and billing', 'q' => 'How do volume discounts work?', 'a' => 'Staff can assign Silver, Gold or Reseller price groups, or a per-user override. Those rates apply automatically at checkout. They are not purchased as a plan.'),
             array('category' => 'Pricing and billing', 'q' => 'When do I get a refund?', 'a' => 'Undelivered quantities on partial SMM orders return to the wallet. Failed VTU, number, identity or gift-card purchases are refunded when the relevant engine marks them failed or abandoned. Discretionary refunds go through support. See the Refund Policy.'),
 

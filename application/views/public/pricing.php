@@ -11,7 +11,7 @@ $plans = SiteOperatorKnowledge::pricing_plans();
       <div>
         <p class="ws-kicker">Pricing</p>
         <h1>Prepaid wallet. Published rates. No fake plans.</h1>
-        <p class="ws-lede">Windels Social Panel does not sell a public monthly subscription. You add funds and pay the rate shown on each service or product. Volume groups exist, but staff assign them — they are not something you check out.</p>
+        <p class="ws-lede">Windels Social Panel does not sell a public monthly subscription. You add funds and pay the rate shown on each service or product — social media growth, VTU and bills, virtual numbers, identity checks, gift cards and marketplace items. Selling a gift card shows you a quote before you commit. Volume groups exist, but staff assign them — they are not something you check out.</p>
       </div>
       <div class="ws-hero-media">
         <img src="<?=base_url('assets/images/services/marketplace.jpg')?>" alt="Quiet digital storefront of glass product tiles — a visual for prepaid catalogue pricing, not a plan grid." width="800" height="600" fetchpriority="high">
@@ -67,7 +67,7 @@ $plans = SiteOperatorKnowledge::pricing_plans();
           <tr><td>Platform fee</td><td>None</td><td>None</td><td>By agreement</td></tr>
           <tr><td>SMM rates</td><td>Default group</td><td>Silver / Gold / Reseller</td><td>Negotiated catalogue</td></tr>
           <tr><td>Wallet</td><td>Required</td><td>Required</td><td>Required</td></tr>
-          <tr><td>Withdrawals</td><td>Not available</td><td>Not available</td><td>Not available</td></tr>
+          <tr><td>Withdrawing deposits</td><td>Not available</td><td>Not available</td><td>Not available</td></tr>
           <tr><td>Reseller API</td><td>Optional key</td><td>Optional key</td><td>Optional key</td></tr>
           <tr><td>How to start</td><td><a href="<?=site_url('register')?>">Register</a></td><td><a href="<?=site_url('contact')?>">Contact sales</a></td><td><a href="<?=site_url('contact')?>">Contact sales</a></td></tr>
         </tbody>
@@ -92,6 +92,14 @@ $plans = SiteOperatorKnowledge::pricing_plans();
         <h3 class="card-title">Cancellation</h3>
         <p>There is no subscription to cancel. You can stop adding funds at any time. Individual orders cancel only when the service supports it and the order is still in a cancellable state. Wallet leftovers are not paid out as cash — see the <a href="<?=site_url('refund-policy')?>">Refund Policy</a>.</p>
       </div>
+      <div class="card">
+        <h3 class="card-title">Selling gift cards</h3>
+        <p>When you sell a gift card you see a live quote before you submit anything. The quote is what you receive after our service fee — nothing else is deducted later, and the final payout is never more than the quote (it can be lower if our partner accepts a smaller card value). You choose NGN wallet credit or, where bank payouts are switched on, a transfer to your own verified Nigerian bank account from ₦1,000.</p>
+      </div>
+      <div class="card">
+        <h3 class="card-title">Referral earnings</h3>
+        <p>Inviting people is free. You earn a commission on what your referred customers spend, at the rate shown in Dashboard → Referrals. Earnings clear after a short hold and can be converted to wallet credit, or paid to your bank when cash payouts are open.</p>
+      </div>
     </div>
 
     <h2 class="mt-6">Pricing questions</h2>
@@ -102,7 +110,7 @@ $plans = SiteOperatorKnowledge::pricing_plans();
       </details>
       <details class="accordion-item">
         <summary>Where do I see a real number?</summary>
-        <div class="accordion-body">On each service card and at checkout. VTU, numbers, identity, gift cards and marketplace items show their own product prices once staff have set them.</div>
+        <div class="accordion-body">On each service card and at checkout. VTU, numbers, identity, gift cards and marketplace items show their own product prices once staff have set them. When you sell a gift card, the quote screen shows exactly what you will be paid.</div>
       </details>
       <details class="accordion-item">
         <summary>Can I get a cheaper rate?</summary>

@@ -20,6 +20,23 @@ class Earnings extends Auth_Controller {
     /** GET /dashboard/earnings */
     public function index() {
         $user = $this->current_user;
+        $payouts_enabled = $this->earningsservice->payouts_enabled();
+
+        // Bank payouts go to a bank-verified account when verification is
+        // available (shared with gift-card bank payouts). Never pass the full
+        // account number to the view.
+        $accounts = $payouts_enabled ? $this->payoutservice->payout_accounts($user->id) : null;
+        $account = null;
+        if ($accounts && $accounts['account']) {
+            $a = $accounts['account'];
+            $account = (object)array('bank_name' => $a['bank_name'], 'account_last4' => $a['last4'],
+                'verified_name' => $a['verified_name']);
+        }
+        $can_verify = $accounts && $accounts['available'];
+        $banks = null;
+        if ($can_verify && (!$account || $this->input->get('change_bank') === '1')) {
+            $banks = $this->prestmitpayoutservice->banks();
+        }
 
         $this->render('Earnings', 'dashboard/earnings/index', array(
             'balance'         => $this->earningsservice->balance($user->id),
@@ -28,7 +45,10 @@ class Earnings extends Auth_Controller {
             'payouts'         => $this->Payout_request_model->for_user($user->id, 5),
             'referral'        => $this->referralservice->dashboard_for($user),
             'min_payout'      => $this->earningsservice->min_payout(),
-            'payouts_enabled' => $this->earningsservice->payouts_enabled(),
+            'payouts_enabled' => $payouts_enabled,
+            'payout_account'  => $account,
+            'can_verify_bank' => $can_verify,
+            'banks'           => $banks,
         ));
     }
 
@@ -53,6 +73,10 @@ class Earnings extends Auth_Controller {
         $res = $this->payoutservice->request($this->current_user, array(
             'amount'           => $this->input->post('amount'),
             'method'           => $this->input->post('method', true),
+            'bank_name'        => $this->input->post('bank_name', true),
+            'account_number'   => $this->input->post('account_number', true),
+            'account_name'     => $this->input->post('account_name', true),
+            // Older form posts.
             'destination'      => $this->input->post('destination', true),
             'destination_name' => $this->input->post('destination_name', true),
         ));
@@ -66,6 +90,24 @@ class Earnings extends Auth_Controller {
                 'Payout requested. The amount is held while staff review it.');
         }
         redirect('dashboard/earnings');
+    }
+
+    /**
+     * POST /dashboard/earnings/bank — add or change the bank-verified payout
+     * account. The same account receives gift-card bank payouts.
+     */
+    public function bank() {
+        if ($this->input->method(true) !== 'POST') show_404();
+        $accounts = $this->payoutservice->payout_accounts($this->current_user->id);
+        if (!$accounts || !$accounts['available']) {
+            $this->session->set_flashdata('error', 'Bank account verification is not available right now.');
+            redirect('dashboard/earnings');
+        }
+        $res = $this->prestmitpayoutservice->save_account($this->current_user,
+            $this->input->post('bank_id', true), $this->input->post('account_number', true));
+        $this->session->set_flashdata(empty($res['ok']) ? 'error' : 'success', !empty($res['ok'])
+            ? 'Payout account verified as '.$res['account']->verified_name.'. Check the name matches your account.' : $res['error']);
+        redirect('dashboard/earnings#withdraw');
     }
 
     /** POST /dashboard/earnings/payouts/:id/cancel */

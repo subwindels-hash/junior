@@ -44,13 +44,17 @@ class PrestmitPayoutService {
         require_once __DIR__.'/PrestmitAdapter.php';
     }
 
+    /** Migration 047 has been applied (tables and giftcard_sales columns exist). */
+    public function schema_ready() {
+        return $this->ci->Giftcard_sale_model->payout_schema_ready();
+    }
     public function customer_enabled() {
-        return $this->ci->config->item('prestmit_bank_payouts_enabled') === true
+        return $this->schema_ready() && $this->ci->config->item('prestmit_bank_payouts_enabled') === true
             && $this->ci->config->item('prestmit_sell_enabled') === true
             && (int)$this->ci->config->item('prestmit_sell_provider_id') > 0;
     }
     public function treasury_enabled() {
-        return $this->ci->config->item('prestmit_treasury_payouts_enabled') === true;
+        return $this->schema_ready() && $this->ci->config->item('prestmit_treasury_payouts_enabled') === true;
     }
 
     /** Whole naira at or above the Prestmit minimum, or null. Truncates kobo. */
@@ -73,6 +77,7 @@ class PrestmitPayoutService {
     }
 
     public function active_account($user_id) {
+        if (!$this->schema_ready()) return null;
         return $this->ci->Payout_bank_account_model->active_for_user($user_id);
     }
 
@@ -382,11 +387,15 @@ class PrestmitPayoutService {
                     array('status' => $fields['status'], 'provider_status' => $fields['provider_status']));
         });
         if (!$ok) return $this->err('The payout status could not be saved. Please retry.');
+        if (in_array($fields['status'], array('PAID', 'RETURNED'), true)) $this->notify_customer($row->id, $fields['status']);
         return array('ok' => true, 'found' => true, 'status' => $fields['status']);
     }
 
     public function reconcile_open($limit = 25) {
         $processed = 0; $failed = 0;
+        // Before migration 047 there is nothing to reconcile, and querying the
+        // missing table must not break the gift-card settlement cron.
+        if (!$this->schema_ready()) return array('processed' => 0, 'failed' => 0);
         foreach ($this->ci->Prestmit_payout_model->open($limit) as $row) {
             try { $res = $this->reconcile($row->id); }
             catch (Throwable $e) { $res = array('ok' => false); }
@@ -410,7 +419,9 @@ class PrestmitPayoutService {
                     'manual_reference' => $reference, 'completed_at' => gmdate('Y-m-d H:i:s')))
                 && $this->audit($actor_id, 'prestmit.payout.manual_paid', $row->id, array('from' => $row->status));
         });
-        return $ok ? array('ok' => true) : $this->err('Only an open payout can be marked paid.');
+        if (!$ok) return $this->err('Only an open payout can be marked paid.');
+        $this->notify_customer($row->id, 'PAID');
+        return array('ok' => true);
     }
 
     /** Give the customer wallet credit instead. Only where no money can have left. */
@@ -432,6 +443,7 @@ class PrestmitPayoutService {
                 array('status' => 'WALLET_CREDITED', 'completed_at' => gmdate('Y-m-d H:i:s')))) throw new RuntimeException('update');
             $this->audit($actor_id, 'prestmit.payout.wallet_credited', $locked->id, array('amount' => $locked->amount));
             if (!$this->ci->db->trans_status() || !$this->ci->db->trans_commit()) throw new RuntimeException('commit');
+            $this->notify_customer($locked->id, 'WALLET_CREDITED');
             return array('ok' => true);
         } catch (Throwable $e) {
             $this->ci->db->trans_rollback();
@@ -478,6 +490,7 @@ class PrestmitPayoutService {
 
     /** Customer payout rows with their customer, sale and account for staff. */
     public function customer_listing($page = 1) {
+        if (!$this->schema_ready()) return array('rows' => array(), 'users' => array(), 'sales' => array(), 'accounts' => array(), 'total' => 0);
         $rows = $this->ci->Prestmit_payout_model->listing('CUSTOMER', $page);
         $user_ids = array(); $sale_ids = array(); $account_ids = array();
         foreach ($rows as $r) { $user_ids[] = (int)$r->user_id; $sale_ids[] = (int)$r->giftcard_sale_id; $account_ids[] = (int)$r->bank_account_id; }
@@ -537,4 +550,17 @@ class PrestmitPayoutService {
         return true;
     }
     private function err($message) { return array('ok' => false, 'error' => $message); }
+
+    /** Tell the seller about a committed customer-payout outcome. Never throws. */
+    private function notify_customer($payout_id, $outcome) {
+        try {
+            $row = $this->ci->Prestmit_payout_model->find($payout_id);
+            if (!$row || $row->kind !== 'CUSTOMER') return;
+            $sale = !empty($row->giftcard_sale_id) ? $this->ci->Giftcard_sale_model->private_row($row->giftcard_sale_id) : null;
+            if (!class_exists('GiftcardNotifier', false)) require_once __DIR__.'/GiftcardNotifier.php';
+            (new GiftcardNotifier())->payout($row, $outcome, $sale->public_id ?? null);
+        } catch (Throwable $e) {
+            log_message('error', 'gift-card payout notification failed: '.(int)$payout_id);
+        }
+    }
 }

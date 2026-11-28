@@ -33,7 +33,7 @@ class Home extends Public_Controller {
         $data = array(
             'active_homepage'=>$active,
             'title'=> $copy['homepage_hero_title'] ?: 'Grow and manage your social presence',
-            'meta_description'=> $copy['homepage_meta_description'] ?: 'Windels Social Panel is a prepaid panel for social media growth services, Nigerian VTU and bills, virtual numbers, identity checks and gift cards. Add funds, place an order, track it from one dashboard.',
+            'meta_description'=> $copy['homepage_meta_description'] ?: 'Windels Social Panel is a prepaid panel for social media growth, Nigerian airtime, data and bills, virtual numbers, NIN/BVN checks, buying and selling gift cards, a digital marketplace and referral earnings. Fund one wallet and track everything from one dashboard.',
             'canonical' => '',
             'hero_kicker' => $copy['homepage_hero_kicker'] ?: null,
             'hero_title'  => $copy['homepage_hero_title'] ?: null,
@@ -95,7 +95,7 @@ class Home extends Public_Controller {
         if (!is_file(VIEWPATH.$view.'.php')) $view = 'homepages/aurora/index';
         $this->load->view('layouts/public_theme', array('content_view'=>$view,'data'=>$data,
             'title' => $copy['homepage_hero_title'] ?: 'Grow and manage your social presence',
-            'page_description' => $copy['homepage_meta_description'] ?: 'Windels Social Panel is a prepaid panel for social media growth services, Nigerian VTU and bills, virtual numbers, identity checks and gift cards. Add funds, place an order, track it from one dashboard.',
+            'page_description' => $copy['homepage_meta_description'] ?: 'Windels Social Panel is a prepaid panel for social media growth, Nigerian airtime, data and bills, virtual numbers, NIN/BVN checks, buying and selling gift cards, a digital marketplace and referral earnings. Fund one wallet and track everything from one dashboard.',
         ));
     }
     private function active_homepage(){
@@ -119,7 +119,7 @@ class Home extends Public_Controller {
     }
     public function about(){
         $this->render_page('about', 'public/about', 'About',
-            'What Windels Social Panel is, who it is for, and what this site will not invent about the operator.');
+            'Everything Windels Social Panel does: social media growth, VTU and bills, virtual numbers, identity checks, buying and selling gift cards, the marketplace, referrals and the reseller API.');
     }
     public function faq(){
         $this->load->library('SiteOperatorKnowledge');
@@ -134,6 +134,18 @@ class Home extends Public_Controller {
         } catch (Throwable $e) {
             $faqs = array();
         }
+        if (!empty($faqs)) {
+            // The operator's FAQs live in the database, which an upgrade does
+            // not touch. Add the product-area questions (selling gift cards,
+            // referrals, VTU, numbers…) so visitors still learn everything the
+            // panel does — unless staff already answer the same question.
+            $asked = array();
+            foreach ($faqs as $f) $asked[strtolower(trim((string)$f->question))] = true;
+            foreach (SiteOperatorKnowledge::feature_faqs() as $row) {
+                if (isset($asked[strtolower(trim($row['q']))])) continue;
+                $faqs[] = (object)array('question' => $row['q'], 'answer' => $row['a'], 'category' => $row['category']);
+            }
+        }
         if (empty($faqs)) {
             foreach (SiteOperatorKnowledge::faqs() as $row) {
                 $faqs[] = (object)array(
@@ -145,7 +157,7 @@ class Home extends Public_Controller {
         }
         $this->load->view('layouts/public_theme', array('content_view'=>'public/faq','data'=>array(
             'title'=>'FAQ',
-            'meta_description'=>'Answers about Windels Social Panel accounts, wallet billing, services, security, the reseller API and the on-site assistant.',
+            'meta_description'=>'Answers about Windels Social Panel accounts, wallet billing, SMM and VTU services, virtual numbers, buying and selling gift cards, referrals, security and the reseller API.',
             'faqs'=>$faqs,
             'categories'=>$categories,
         )));

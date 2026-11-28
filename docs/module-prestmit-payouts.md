@@ -53,6 +53,45 @@ ever debited to fund a bank transfer, and wallet credit cannot be cashed out.
 5. The `giftcard_sales` cron (every 2 minutes) also checks in-flight payouts
    against Prestmit's withdrawal history. It uses GET requests only and never re-sends.
 
+## What the seller is told
+
+Every ending of a sale is announced in the customer's notification inbox and
+by email (customers can switch either off in Profile → Notifications):
+
+| Event | When |
+| --- | --- |
+| `giftcard.sale_credited` | A WALLET sale settles, or staff pay a bank payout as wallet credit instead |
+| `giftcard.sale_bank_queued` | A BANK sale settles and its transfer is queued (masked account shown) |
+| `giftcard.sale_rejected` | Staff decline the card, or Prestmit rejects or refuses it |
+| `giftcard.payout_paid` | Prestmit history shows the transfer COMPLETED, or staff mark it paid manually |
+| `giftcard.payout_returned` | Prestmit rejected the transfer (the money is back in the partner wallet) |
+
+Messages are sent only after the state change is committed, never repeat on
+a re-check, and never include the full account number. The email wording ships
+in `MailService::builtin_templates()`, so an existing install sends these
+emails without an upgrade. Staff can customise or disable any of them by
+creating an `email_templates` row with the same key (a fresh install from
+`database/marvysocials.sql` already has the rows).
+
+The sell form warns that wallet credit cannot be withdrawn as cash, and
+defaults to **Bank transfer** once the seller has a verified payout account.
+
+## Referral earnings use the same verified account
+
+Cash payouts of referral earnings (**Dashboard → Earnings → Withdraw**, when
+`earnings_payouts_enabled` is on) are still paid by staff by hand, but no
+longer to a typed "bank and account number" box:
+
+- When bank payouts are available (this module is on), the customer must add
+  and verify a payout account first. They can do it on the Earnings page, and
+  it is the same account used for gift-card payouts. The request records that
+  account, with the bank-confirmed name, for staff to pay.
+- Without this module, the customer must enter a bank name, a valid 10-digit
+  NUBAN and the account name. The request is labelled *not verified*, so staff
+  confirm the name with the bank before paying.
+- The JSON API's single `destination` string (e.g. `GTBank 0123456789`) is
+  still accepted, but it is split and checked in the same way.
+
 ## Treasury flow
 
 **Admin → Providers → (Prestmit provider) → Treasury transfers**

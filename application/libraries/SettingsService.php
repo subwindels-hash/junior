@@ -69,13 +69,13 @@ class SettingsService {
             'homepage_services_title' => array('text', 'homepage', 'Services section title',
                 'Heading for the services grid.', 'Everything you need to grow online'),
             'homepage_services_lede' => array('longtext', 'homepage', 'Services section description',
-                'Supporting copy for the services grid.', 'Social media services, VTU, numbers, identity checks and gift cards — published rates, prepaid wallet.'),
+                'Supporting copy for the services grid.', 'Social media growth services with published rates. VTU, virtual numbers, identity checks, gift cards and the marketplace live in your dashboard.'),
             'homepage_cta_band_title' => array('text', 'homepage', 'Bottom CTA heading',
                 'Heading on the conversion band.', 'Ready to grow?'),
             'homepage_cta_band_body' => array('longtext', 'homepage', 'Bottom CTA text',
-                'Body copy on the conversion band.', 'Join Windels Social Panel and run social media and digital services from one prepaid platform.'),
+                'Body copy on the conversion band.', 'Join Windels Social Panel to grow on social media, pay bills, rent numbers, trade gift cards and earn from referrals — one account, one wallet.'),
             'homepage_meta_description' => array('longtext', 'homepage', 'SEO meta description',
-                'Search engines and social previews.', 'Windels Social Panel is a prepaid panel for social media growth services, Nigerian VTU and bills, virtual numbers, identity checks and gift cards.'),
+                'Search engines and social previews.', 'Windels Social Panel is a prepaid panel for social media growth, Nigerian airtime, data and bills, virtual numbers, NIN/BVN checks, buying and selling gift cards, a digital marketplace and referral earnings.'),
 
             // Social channels — the seven buttons in the site footer. The
             // shipped default for each is the platform's own home page, so

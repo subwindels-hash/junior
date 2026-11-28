@@ -170,7 +170,7 @@ check('earnings API reports the balance',
 // Over-withdraw must be refused.
 res = await api('/api/withdrawals', {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ amount: '99999', method: 'BANK_TRANSFER', destination: 'Test Bank 0123456789' }),
+  body: JSON.stringify({ amount: '99999', method: 'BANK_TRANSFER', destination: 'Test Bank 0123456789', destination_name: 'Test Referrer' }),
 });
 check('withdrawing more than available is refused', res.status === 422,
   `status=${res.status} ${JSON.stringify(res.json?.error)}`);
@@ -178,7 +178,7 @@ check('withdrawing more than available is refused', res.status === 422,
 // Below the minimum must be refused.
 res = await api('/api/withdrawals', {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ amount: '10', method: 'BANK_TRANSFER', destination: 'Test Bank 0123456789' }),
+  body: JSON.stringify({ amount: '10', method: 'BANK_TRANSFER', destination: 'Test Bank 0123456789', destination_name: 'Test Referrer' }),
 });
 check('a payout below the minimum is refused', res.status === 422,
   `status=${res.status} ${JSON.stringify(res.json?.error)}`);
@@ -202,7 +202,7 @@ check('the amount is locked, not available',
 // A second concurrent request must be refused.
 res = await api('/api/withdrawals', {
   method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ amount: '500', method: 'BANK_TRANSFER', destination: 'Test Bank 0123456789' }),
+  body: JSON.stringify({ amount: '500', method: 'BANK_TRANSFER', destination: 'Test Bank 0123456789', destination_name: 'Test Referrer' }),
 });
 check('a second open request is refused', res.status === 422,
   `status=${res.status} ${JSON.stringify(res.json?.error)}`);

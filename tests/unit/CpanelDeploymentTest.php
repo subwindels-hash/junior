@@ -854,4 +854,22 @@ class CpanelDeploymentTest extends TestCase
         }
         @rmdir($path);
     }
+
+    /**
+     * The manual crontab table must list every scheduled job. It used to list
+     * six, without giftcard_sales — the only thing that settles and pays a
+     * gift-card sale — so a site set up from the table never paid sellers.
+     */
+    public function testTheManualCronTableListsEveryScheduledJob()
+    {
+        $config = file_get_contents(self::$root.'/application/config/marvy.php');
+        $block = substr($config, strpos($config, "\$config['cron'] = array("));
+        $block = substr($block, 0, strpos($block, ');'));
+        preg_match_all("/'([a-z_]+)'\s*=>\s*'[^']+'/", $block, $m);
+        $this->assertContains('giftcard_sales', $m[1]);
+        $guide = file_get_contents(self::$root.'/docs/cpanel-deployment.md');
+        foreach ($m[1] as $job) {
+            $this->assertStringContainsString('index.php cron '.$job.' ', $guide, "cPanel guide is missing the {$job} cron job");
+        }
+    }
 }

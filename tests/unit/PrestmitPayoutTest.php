@@ -296,6 +296,144 @@ class PrestmitPayoutTest extends TestCase {
         $this->assertFalse($this->svc()->credit_wallet($row->id, $this->staff->id)['ok']);
     }
 
+    /* --------------------------- notifications -------------------------- */
+
+    private function notes($type = null) {
+        $q = $this->app->db->where('user_id', $this->user->id);
+        if ($type) $q->where('type', $type);
+        return $q->get('notifications')->result();
+    }
+    public function testSellerIsToldWhenAWalletSaleIsPaid() {
+        $sale = $this->settledBankSale('90000', 'WALLET');
+        $notes = $this->notes('giftcard.sale_credited');
+        $this->assertCount(1, $notes);
+        $this->assertStringContainsString($sale->public_id, $notes[0]->body);
+        $this->assertStringContainsString('85,500.00', $notes[0]->body);
+        $this->assertStringContainsString('dashboard/giftcards/sell', $notes[0]->data);
+        // Reconciling a settled sale again must not repeat the message.
+        $this->assertTrue($this->app->giftcardsellservice->reconcile($sale->id)['ok']);
+        $this->assertCount(1, $this->notes('giftcard.sale_credited'));
+        // And the matching email is queued (MailService falls back to the
+        // shipped wording on installs seeded before the template existed).
+        $mail = array_values(array_filter($this->app->sent_mail, function ($m) {
+            return ($m['template'] ?? '') === 'giftcard.sale_credited';
+        }));
+        $this->assertCount(1, $mail);
+        $this->assertSame('payout-seller@x.test', $mail[0]['to']);
+        $this->assertStringContainsString('85,500.00', $mail[0]['vars']['amount']);
+        $this->assertStringContainsString('dashboard/giftcards/sell', $mail[0]['vars']['sales_url']);
+    }
+    public function testSellerIsToldWhenABankSaleIsApprovedThenSent() {
+        $row = $this->queuedPayout();
+        $queued = $this->notes('giftcard.sale_bank_queued');
+        $this->assertCount(1, $queued);
+        $this->assertStringContainsString('•••• 6789', $queued[0]->body);
+        $this->assertStringNotContainsString('0123456789', $queued[0]->body, 'never the full account number');
+        $this->assertCount(0, $this->notes('giftcard.payout_paid'), 'not "sent" before the money moves');
+
+        $this->sendAccepted($row);
+        $this->history(7001, 'COMPLETED');
+        $this->assertSame('PAID', $this->svc()->reconcile($row->id)['status']);
+        $paid = $this->notes('giftcard.payout_paid');
+        $this->assertCount(1, $paid);
+        $this->assertStringContainsString('85,500.00', $paid[0]->body);
+        $this->svc()->reconcile($row->id);
+        $this->assertCount(1, $this->notes('giftcard.payout_paid'));
+    }
+    public function testSellerIsToldAboutAReturnedTransferAndTheWalletFallback() {
+        $row = $this->queuedPayout(); $this->sendAccepted($row);
+        $this->history(7001, 'REJECTED');
+        $this->assertSame('RETURNED', $this->svc()->reconcile($row->id)['status']);
+        $this->assertCount(1, $this->notes('giftcard.payout_returned'));
+        $this->assertTrue($this->svc()->credit_wallet($row->id, $this->staff->id)['ok']);
+        $this->assertCount(1, $this->notes('giftcard.sale_credited'));
+    }
+    public function testManualPaymentAndDeclinedSalesNotifyTheSeller() {
+        $row = $this->queuedPayout();
+        $this->assertTrue($this->svc()->mark_manual($row->id, $this->staff->id, 'NIP-000123')['ok']);
+        $this->assertCount(1, $this->notes('giftcard.payout_paid'));
+
+        $this->http->queue[] = $this->response(array('sellGiftcardPayoutMethods' => array(array('name' => 'NAIRA', 'available' => true)),
+            'sellableGiftcards' => array(array('id' => 12, 'name' => 'Apple US eCode', 'form' => 'Ecode', 'rate' => 900, 'minimum' => 10))));
+        $q = $this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '50', 'payout_method' => 'WALLET'));
+        $this->assertTrue($this->app->giftcardsellservice->submit($this->user, $q['sale']->public_id, 'USED-CODE-999', '1')['ok']);
+        $this->assertTrue($this->app->giftcardsellservice->reject($q['sale']->id, $this->staff->id)['ok']);
+        $rejected = $this->notes('giftcard.sale_rejected');
+        $this->assertCount(1, $rejected);
+        $this->assertStringContainsString($q['sale']->public_id, $rejected[0]->body);
+    }
+    public function testNewSaleEmailsWorkOnInstallsSeededBeforeTheyExisted() {
+        require_once dirname(__DIR__, 2).'/application/libraries/MailService.php';
+        $builtin = MailService::builtin_templates();
+        require_once dirname(__DIR__, 2).'/application/libraries/NotificationService.php';
+        foreach (NotificationService::EVENTS as $type => $meta) {
+            if (strpos($type, 'giftcard.') !== 0) continue;
+            $this->assertArrayHasKey($meta[1], $builtin, $type.' needs shipped wording');
+        }
+        $src = file_get_contents(dirname(__DIR__, 2).'/application/libraries/MailService.php');
+        $this->assertStringContainsString('self::builtin_templates()', $src);
+    }
+
+    /* ---------------------- referral (earnings) payouts ------------------ */
+
+    private function earningsReady($amount = '5000') {
+        $this->app->model(array('Setting_model', 'Earning_model', 'Payout_request_model'));
+        $this->app->Setting_model->set('earnings_payouts_enabled', '1', 'referrals');
+        $this->app->Setting_model->set('earnings_min_payout', '1000', 'referrals');
+        $this->app->db->insert('earnings', array('public_id' => marvy_public_id(), 'user_id' => $this->user->id,
+            'source' => 'REFERRAL', 'amount' => $amount, 'currency' => 'NGN', 'status' => 'AVAILABLE',
+            'idempotency_key' => 'test-earning-'.$amount, 'available_at' => gmdate('Y-m-d H:i:s', time() - 60)));
+        $this->app->library('PayoutService');
+        return $this->app->payoutservice;
+    }
+    public function testReferralBankPayoutNeedsTheBankVerifiedAccountWhenVerificationIsAvailable() {
+        $payouts = $this->earningsReady();
+        $res = $payouts->request($this->user, array('amount' => '2000', 'method' => 'BANK_TRANSFER',
+            'destination' => 'Someone Else Bank 9999999999', 'destination_name' => 'NOT ME'));
+        $this->assertFalse($res['ok']);
+        $this->assertSame('NO_VERIFIED_ACCOUNT', $res['code']);
+        $this->assertCount(0, $this->app->db->get('payout_requests')->result());
+
+        $this->saveAccount();
+        $res = $payouts->request($this->user, array('amount' => '2000', 'method' => 'BANK_TRANSFER',
+            'destination' => 'Someone Else Bank 9999999999', 'destination_name' => 'NOT ME'));
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+        $row = $this->app->db->get('payout_requests')->row();
+        $this->assertSame('GTBANK 0123456789', $row->destination, 'typed details are ignored: the verified account is paid');
+        $this->assertStringContainsString('ADA SELLER', $row->destination_name);
+        $this->assertStringContainsString('verified', $row->destination_name);
+    }
+    public function testWithoutVerificationTypedDetailsMustBeAValidNubanAndName() {
+        $this->app->config->set_item('prestmit_bank_payouts_enabled', false);
+        $payouts = $this->earningsReady();
+        $bad = array(
+            array('bank_name' => 'GTBank', 'account_number' => '01234', 'account_name' => 'Ada Seller'),
+            array('bank_name' => 'GTBank', 'account_number' => '0123456789', 'account_name' => ''),
+            array('bank_name' => '', 'account_number' => '0123456789', 'account_name' => 'Ada Seller'),
+            array('destination' => 'my bank pls', 'destination_name' => 'Ada'),
+            array(),
+        );
+        foreach ($bad as $input) {
+            $res = $payouts->request($this->user, array('amount' => '2000', 'method' => 'BANK_TRANSFER') + $input);
+            $this->assertFalse($res['ok'], json_encode($input));
+        }
+        $this->assertCount(0, $this->app->db->get('payout_requests')->result());
+
+        // The JSON API still sends one "destination" string: it is split and checked.
+        $res = $payouts->request($this->user, array('amount' => '2000', 'method' => 'BANK_TRANSFER',
+            'destination' => 'Test Bank 0123456789', 'destination_name' => 'Test Referrer'));
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+        $row = $this->app->db->get('payout_requests')->row();
+        $this->assertSame('Test Bank 0123456789', $row->destination);
+        $this->assertStringContainsString('not verified', $row->destination_name);
+    }
+    public function testWalletConversionOfEarningsNeedsNoBankAccount() {
+        $payouts = $this->earningsReady();
+        $res = $payouts->request($this->user, array('amount' => '1500', 'method' => 'WALLET_CREDIT'));
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+        $this->assertSame('1500.00000000', $this->app->balance($this->user));
+    }
+
     /* ------------------------------ treasury ---------------------------- */
 
     private function treasuryQueue($balance = '100000.00') {
@@ -364,6 +502,59 @@ class PrestmitPayoutTest extends TestCase {
         $this->assertFalse($this->svc()->send($row->id, $this->staff->id, '4321', '', '1')['ok']);
         $this->assertCount($count, $this->http->calls);
         $this->assertSame('DUE', $this->payout($row->id)->status);
+    }
+
+    /* ------------------- code uploaded before migration 047 ------------------- */
+
+    /**
+     * Live regression: the code was deployed before the database was upgraded.
+     * With db_debug off, selecting the missing payout columns returned FALSE and
+     * the sell page died with a blank HTTP 500 — and the settlement cron would
+     * have died on the missing prestmit_payouts table. Everything must fall back
+     * to the pre-047 wallet-only behaviour instead.
+     */
+    public function testSellFlowAndCronStillWorkBeforeMigration047() {
+        $app = new IntegrationHarness(array('prestmit_sell_enabled' => true, 'prestmit_sell_margin_percent' => '5',
+            'prestmit_bank_payouts_enabled' => true, 'prestmit_treasury_payouts_enabled' => true));
+        unset($app->db->schema['prestmit_payouts'], $app->db->schema['payout_bank_accounts'],
+            $app->db->schema['giftcard_sales']['columns']['payout_method'],
+            $app->db->schema['giftcard_sales']['columns']['payout_bank_account_id']);
+        $app->seed_minimal();
+        $user = $app->register('pre047_seller', 'pre047@x.test');
+        $app->library('EncryptionService');
+        $app->model('Provider_model');
+        $provider = $app->Provider_model->create(array('public_id' => marvy_public_id(),
+            'name' => 'Prestmit sandbox', 'api_type' => 'PRESTMIT', 'status' => 'ACTIVE', 'currency' => 'NGN',
+            'api_url' => PrestmitAdapter::SANDBOX_URL, 'created_at' => gmdate('Y-m-d H:i:s'),
+            'api_key_encrypted' => $app->encryptionservice->encrypt(json_encode(array('api_key' => 'k', 'api_secret' => 's')))));
+        $app->config->set_item('prestmit_sell_provider_id', $provider->id);
+        $http = new PrestmitPayoutHttp();
+        $app->securehttpclient = $http;
+        $app->library(array('GiftcardSellService', 'PrestmitPayoutService'));
+        $app->model('Prestmit_payout_model');
+
+        $svc = $app->prestmitpayoutservice;
+        $this->assertFalse($svc->schema_ready());
+        $this->assertFalse($svc->customer_enabled(), 'bank payouts stay off until the tables exist');
+        $this->assertFalse($svc->treasury_enabled());
+        $this->assertNull($svc->active_account($user->id));
+        $this->assertSame(array('processed' => 0, 'failed' => 0), $svc->reconcile_open(10));
+        $this->assertSame(0, $svc->customer_listing()['total']);
+
+        // The wallet-credit quote still saves (insert would throw on a missing column).
+        $catalogue = array('sellGiftcardPayoutMethods' => array(array('name' => 'NAIRA', 'available' => true)),
+            'sellableGiftcards' => array(array('id' => 12, 'name' => 'Apple', 'form' => 'Ecode', 'rate' => 900, 'minimum' => 10)));
+        $http->queue[] = $this->response($catalogue);
+        $quote = $app->giftcardsellservice->quote($user, array('giftcard_id' => '12', 'amount' => '100'));
+        $this->assertTrue($quote['ok'], $quote['error'] ?? '');
+        $http->queue[] = $this->response($catalogue);
+        $this->assertFalse($app->giftcardsellservice->quote($user, array('giftcard_id' => '12', 'amount' => '100', 'payout_method' => 'BANK'))['ok']);
+
+        // The sell page's queries: listing and payout lookups return, not crash.
+        $sales = $app->Giftcard_sale_model->listing($user->id, 1);
+        $this->assertCount(1, $sales);
+        $this->assertFalse(property_exists($sales[0], 'payout_method'));
+        $this->assertSame(array(), $app->Prestmit_payout_model->for_sales(array($sales[0]->id)));
     }
 }
 class PrestmitPayoutHttp {

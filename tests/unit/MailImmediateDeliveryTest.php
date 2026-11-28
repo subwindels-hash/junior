@@ -163,6 +163,41 @@ class MailImmediateDeliveryTest extends TestCase
 
     /* ------------------------------------------------------------------ */
 
+    /**
+     * Emails added after an install was seeded (the gift-card sale notices)
+     * have no email_templates row there. They must still go out, using the
+     * shipped wording — and a row the operator switched off must stay off.
+     */
+    public function testAMissingNewTemplateFallsBackToTheShippedWording()
+    {
+        $svc = $this->service(array('ok' => true, 'transport' => 'smtp'));
+        $this->assertTrue((bool)$svc->enqueue_template('seller@example.test', 'giftcard.sale_credited',
+            array('username' => 'ada', 'card' => 'Apple', 'sale_id' => 'S1', 'amount' => '₦85,500.00',
+                  'sales_url' => 'http://x.test/dashboard/giftcards/sell'), 'Ada', false));
+        $row = $this->row(1);
+        $this->assertNotNull($row);
+        $this->assertSame('Your gift card sale is paid: ₦85,500.00', $row->subject);
+        $this->assertStringContainsString('cannot be withdrawn', $row->body_html);
+        $this->assertStringContainsString('http://x.test/dashboard/giftcards/sell', $row->body_text,
+            'the plain-text part keeps the link');
+        $this->assertSame('giftcard.sale_credited', $row->template_key);
+    }
+
+    public function testAnOperatorRowOverridesOrDisablesTheShippedWording()
+    {
+        $this->ci->db->insert('email_templates', array('template_key' => 'giftcard.sale_rejected',
+            'subject' => 'Custom: not accepted', 'body_html' => '<p>{{sale_id}}</p>', 'is_active' => 1));
+        $this->ci->db->insert('email_templates', array('template_key' => 'giftcard.payout_paid',
+            'subject' => 'Off', 'body_html' => '<p>off</p>', 'is_active' => 0));
+        $svc = $this->service(array('ok' => true, 'transport' => 'smtp'));
+
+        $this->assertTrue((bool)$svc->enqueue_template('s@example.test', 'giftcard.sale_rejected', array('sale_id' => 'S2'), null, false));
+        $this->assertSame('Custom: not accepted', $this->row(1)->subject);
+        $this->assertFalse((bool)$svc->enqueue_template('s@example.test', 'giftcard.payout_paid', array(), null, false));
+        $this->assertNull($this->row(2), 'a template switched off by staff is not replaced by the shipped one');
+        $this->assertFalse((bool)$svc->enqueue_template('s@example.test', 'no.such.template', array(), null, false));
+    }
+
     /** The whole point: urgent mail leaves on the request that queued it. */
     public function testAnUrgentMessageIsDeliveredImmediately()
     {

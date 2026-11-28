@@ -2,11 +2,16 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 $faqs = $faqs ?? array();
 $by_cat = array();
+$labels = array();
 foreach ($faqs as $f) {
     $cat = is_object($f) ? ($f->category ?: 'General') : ($f['category'] ?: 'General');
+    // Database categories are lowercase slugs ('general', 'api'); built-in
+    // ones are titles ('General'). Group them case-insensitively.
+    $key = strtolower(trim((string)$cat));
+    if (!isset($labels[$key])) $labels[$key] = $key === 'api' ? 'API' : ucfirst(trim((string)$cat));
     $q = is_object($f) ? $f->question : $f['q'];
     $a = is_object($f) ? $f->answer : $f['a'];
-    $by_cat[$cat][] = array('q' => $q, 'a' => $a);
+    $by_cat[$labels[$key]][] = array('q' => $q, 'a' => $a);
 }
 ?>
 <section class="ws-page-hero">
@@ -14,7 +19,7 @@ foreach ($faqs as $f) {
     <div class="ws-faq-hero">
       <p class="ws-kicker">Help</p>
       <h1>Frequently asked questions</h1>
-      <p class="ws-lede">Answers about the actual panel: accounts, wallet billing, SMM and VTU, security, the API and the on-site assistant.</p>
+      <p class="ws-lede">Answers about the actual panel: accounts, wallet billing, SMM and VTU, virtual numbers, buying and selling gift cards, referrals, security, the API and the on-site assistant.</p>
       <div class="ws-searchwrap mt-4">
         <label class="sr-only" for="ws-faq-search">Search questions</label>
         <input class="input" id="ws-faq-search" type="search" placeholder="Search questions…">

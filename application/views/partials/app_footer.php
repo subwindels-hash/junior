@@ -26,7 +26,7 @@ $links[] = array('refund-policy', 'Refunds');
       <p class="muted text-sm mb-0">&copy; <?=date('Y')?> <?=htmlspecialchars($site_name)?>. Prepaid wallet — balances are spent on the panel, not withdrawn.</p>
       <p class="muted text-xs mb-0 ws-footer-credit">Proudly designed by
         <a href="https://wa.me/2348032603032" target="_blank" rel="noopener noreferrer"
-           aria-label="Chat with WINDELS INNOVATIONS LIMITED on WhatsApp (+234 803 260 3032)"><strong>WINDELS INNOVATIONS LIMITED</strong></a>.</p>
+           aria-label="Chat with WIL on WhatsApp (+234 803 260 3032)"><strong>WIL</strong></a>.</p>
     </div>
     <nav class="row text-sm" style="gap:.85rem;flex-wrap:wrap" aria-label="Footer">
       <?php foreach ($links as $l): ?>

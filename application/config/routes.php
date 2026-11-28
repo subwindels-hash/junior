@@ -548,6 +548,7 @@ $route['api/withdrawals/history'] = 'referral_api/withdrawals_history';
 $route['dashboard/earnings'] = 'dashboard/earnings/index';
 $route['dashboard/earnings/history'] = 'dashboard/earnings/history';
 $route['dashboard/earnings/withdraw'] = 'dashboard/earnings/withdraw';
+$route['dashboard/earnings/bank'] = 'dashboard/earnings/bank';
 $route['dashboard/earnings/payouts/(:any)/cancel'] = 'dashboard/earnings/cancel_payout/$1';
 
 // Admin: payouts, the earnings ledger and referral review.

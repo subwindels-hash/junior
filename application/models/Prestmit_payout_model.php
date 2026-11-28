@@ -20,7 +20,7 @@ class Prestmit_payout_model extends MY_Model {
     /** @return array<int, object> keyed by giftcard_sale_id */
     public function for_sales(array $sale_ids) {
         $ids = array_values(array_filter(array_map('intval', $sale_ids)));
-        if (!$ids) return array();
+        if (!$ids || !$this->db->table_exists($this->table)) return array();
         $out = array();
         foreach ($this->db->where_in('giftcard_sale_id', $ids)->get($this->table)->result() as $row) {
             $out[(int)$row->giftcard_sale_id] = $row;
