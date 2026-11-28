@@ -6,10 +6,46 @@ class Giftcard_sale_model extends MY_Model {
     // Explicit safe projection: controllers never receive the bearer code or its fingerprint.
     const PUBLIC_FIELDS = 'id, public_id, user_id, provider_id, provider_reference, card_name, terms_text, card_form, image_count,
         face_value, quoted_rate, margin_percent, estimated_payout, provider_amount,
-        credited_amount, currency, status, payout_method, payout_bank_account_id, quote_expires_at, last_checked_at, created_at, updated_at';
+        credited_amount, currency, status, quote_expires_at, last_checked_at, created_at, updated_at';
+    /** Added by migration 047 (bank payouts). */
+    const PAYOUT_FIELDS = 'payout_method, payout_bank_account_id';
 
+    private $payout_schema = null;
+
+    /**
+     * Has migration 047 run? Code can be uploaded before the database is
+     * upgraded. With db_debug off, selecting a missing column returns FALSE
+     * and the next ->result() is a fatal error (a blank HTTP 500), so
+     * everything payout-related checks this first and degrades to the
+     * pre-047 wallet-only behaviour.
+     */
+    public function payout_schema_ready() {
+        if ($this->payout_schema !== null) return $this->payout_schema;
+        $ready = false;
+        try {
+            if ($this->table_ready() && $this->db->table_exists('prestmit_payouts') && $this->db->table_exists('payout_bank_accounts')) {
+                $columns = array();
+                foreach ((array)$this->db->field_data($this->table) as $field) {
+                    if (is_object($field) && isset($field->name)) $columns[] = $field->name;
+                }
+                $ready = in_array('payout_method', $columns, true) && in_array('payout_bank_account_id', $columns, true);
+            }
+        } catch (Throwable $e) {
+            $ready = false;
+        }
+        return $this->payout_schema = $ready;
+    }
+    private function fields() {
+        return self::PUBLIC_FIELDS.($this->payout_schema_ready() ? ', '.self::PAYOUT_FIELDS : '');
+    }
+
+    /** Migrations 045/046 created this table; older live databases may lack it. */
+    public function table_ready() {
+        try { return (bool)$this->db->table_exists($this->table); } catch (Throwable $e) { return false; }
+    }
     public function public_row($public_id, $user_id = null) {
-        $this->db->select(self::PUBLIC_FIELDS)->where('public_id', $public_id);
+        if (!$this->table_ready()) return null;
+        $this->db->select($this->fields())->where('public_id', $public_id);
         if ($user_id !== null) $this->db->where('user_id', (int)$user_id);
         return $this->db->get($this->table)->row();
     }
@@ -20,12 +56,14 @@ class Giftcard_sale_model extends MY_Model {
         return $this->db->query('SELECT * FROM giftcard_sales WHERE id=? FOR UPDATE', array((int)$id))->row();
     }
     public function listing($user_id = null, $page = 1) {
-        $this->db->select(self::PUBLIC_FIELDS);
+        if (!$this->table_ready()) return array();
+        $this->db->select($this->fields());
         if ($user_id !== null) $this->db->where('user_id', (int)$user_id);
         return $this->db->order_by('created_at', 'DESC')->order_by('id', 'DESC')
             ->limit(25, (max(1, (int)$page) - 1) * 25)->get($this->table)->result();
     }
     public function count_listing($user_id = null) {
+        if (!$this->table_ready()) return 0;
         if ($user_id !== null) $this->db->where('user_id', (int)$user_id);
         return (int)$this->db->count_all_results($this->table);
     }

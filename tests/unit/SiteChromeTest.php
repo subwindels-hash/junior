@@ -371,4 +371,17 @@ class SiteChromeTest extends TestCase
         $this->assertStringContainsString('alt="<?=htmlspecialchars($r->username)?>"', $src,
             'a review photo with an empty alt tells a screen-reader user nothing');
     }
+
+    /**
+     * Both footers credit the designer as "WIL", linked to the WhatsApp chat.
+     */
+    public function testTheFooterCreditNamesWilAndOpensWhatsApp()
+    {
+        foreach (array('partials/footer.php', 'partials/app_footer.php') as $file) {
+            $src = $this->view($file);
+            $this->assertMatchesRegularExpression('#Proudly designed by\s*<a href="https://wa\.me/2348032603032"[^>]*><strong>WIL</strong></a>\.#', $src, $file);
+            $this->assertStringContainsString('aria-label="Chat with WIL on WhatsApp', $src, $file);
+            $this->assertStringNotContainsString('WINDELS INNOVATIONS LIMITED', $src, $file);
+        }
+    }
 }

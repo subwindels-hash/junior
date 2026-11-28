@@ -83,7 +83,14 @@ $payout_badge = function ($s) {
     <?php endif; ?>
   </div>
 
-  <div class="card">
+  <?php
+    $payout_account = $payout_account ?? null;
+    $can_verify_bank = !empty($can_verify_bank);
+    // With verification available, cash goes only to a bank-verified account.
+    $bank_ready = !empty($payouts_enabled) && ($payout_account || !$can_verify_bank);
+    $esc = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); };
+  ?>
+  <div class="card" id="withdraw">
     <h3 style="font-size:1rem;font-weight:600" class="mb-2">Withdraw</h3>
 
     <?php if (bccomp((string)$b['available'], '0', 8) <= 0): ?>
@@ -104,23 +111,39 @@ $payout_badge = function ($s) {
         <label class="field">
           <span class="label">Method</span>
           <select class="select" name="method">
-            <option value="WALLET_CREDIT">Add to my wallet balance (instant)</option>
-            <?php if (!empty($payouts_enabled)): ?>
-              <option value="BANK_TRANSFER">Bank transfer (reviewed by staff)</option>
+            <?php if ($bank_ready): ?>
+              <option value="BANK_TRANSFER" selected>Bank transfer (reviewed by staff)</option>
             <?php endif; ?>
+            <option value="WALLET_CREDIT">Add to my wallet balance (instant, cannot be withdrawn later)</option>
           </select>
         </label>
 
         <?php if (!empty($payouts_enabled)): ?>
-        <label class="field">
-          <span class="label">Bank account <span class="muted">(bank transfers only)</span></span>
-          <input class="input" type="text" name="destination" maxlength="255"
-                 placeholder="Bank name and account number">
-        </label>
-        <label class="field">
-          <span class="label">Account name</span>
-          <input class="input" type="text" name="destination_name" maxlength="160">
-        </label>
+          <?php if ($payout_account): ?>
+          <p class="text-sm" data-verified-payout-account>
+            Bank transfers go to <strong><?=$esc($payout_account->bank_name)?> •••• <?=$esc($payout_account->account_last4)?></strong>
+            · <?=$esc($payout_account->verified_name)?> <span class="badge badge-success">name verified</span>
+            <a class="text-xs" href="<?=site_url('dashboard/earnings?change_bank=1#payout-account')?>">Change</a>
+          </p>
+          <?php elseif ($can_verify_bank): ?>
+          <p class="text-sm muted">To withdraw to your bank, first <a href="#payout-account">add and verify your bank account</a>.
+            We confirm the account name with your bank so the money cannot go to the wrong person.</p>
+          <?php else: ?>
+          <label class="field">
+            <span class="label">Bank name</span>
+            <input class="input" type="text" name="bank_name" maxlength="80" autocomplete="off" placeholder="e.g. GTBank">
+          </label>
+          <label class="field">
+            <span class="label">Account number (10-digit NUBAN)</span>
+            <input class="input mono" type="text" name="account_number" inputmode="numeric" pattern="[0-9]{10}"
+                   minlength="10" maxlength="10" autocomplete="off">
+          </label>
+          <label class="field">
+            <span class="label">Account name, exactly as your bank shows it</span>
+            <input class="input" type="text" name="account_name" maxlength="120" autocomplete="off">
+          </label>
+          <p class="muted text-xs">Staff confirm the account name with the bank before paying. Payouts are only made to an account in your own name.</p>
+          <?php endif; ?>
         <p class="muted text-xs">Minimum bank payout: <?=marvy_money($min_payout)?>.</p>
         <?php else: ?>
         <p class="muted text-xs">
@@ -131,6 +154,32 @@ $payout_badge = function ($s) {
 
         <div><button class="btn btn-primary" type="submit">Request</button></div>
       </form>
+    <?php endif; ?>
+
+    <?php if (!empty($payouts_enabled) && $can_verify_bank && (!$payout_account || $this->input->get('change_bank') === '1')): ?>
+    <div class="mt-4 stack" id="payout-account">
+      <h4 style="font-size:.9rem;font-weight:600"><?=$payout_account ? 'Change your payout bank account' : 'Add your payout bank account'?></h4>
+      <?php if (empty($banks['ok'])): ?>
+        <p class="text-sm" role="status"><?=$esc($banks['error'] ?? 'The bank list is unavailable right now. Please try again later.')?></p>
+      <?php else: ?>
+      <form method="post" action="<?=site_url('dashboard/earnings/bank')?>" class="stack" autocomplete="off">
+        <?=$csrf()?>
+        <label class="field"><span class="label">Bank</span>
+          <select class="select" name="bank_id" required>
+            <option value="">Choose your bank</option>
+            <?php foreach ($banks['banks'] as $bank): if (empty($bank['available'])) continue; ?>
+              <option value="<?=$esc($bank['id'])?>"><?=$esc($bank['name'])?></option>
+            <?php endforeach; ?>
+          </select>
+        </label>
+        <label class="field"><span class="label">Account number (10-digit NUBAN)</span>
+          <input class="input mono" name="account_number" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" required>
+        </label>
+        <p class="text-xs muted">We confirm the account name with your bank before saving. The same account receives your gift-card bank payouts. Up to three changes per day.</p>
+        <div><button class="btn btn-secondary" type="submit" data-loading-text="Verifying…">Save and verify</button></div>
+      </form>
+      <?php endif; ?>
+    </div>
     <?php endif; ?>
 
     <?php if ($payouts): ?>

@@ -16,7 +16,8 @@ $rows = $listing['rows']; $users = $listing['users']; $sales = $listing['sales']
   <p class="text-sm muted">SENDING means Prestmit's answer was unclear: do not pay it any other way until it is reconciled.
     RETURNED means Prestmit rejected the transfer and the money is back in the partner wallet.
     Amounts are whole naira; kobo from the sale stays with the business.</p>
-  <?php if (!$sending_enabled): ?><p role="status">Sending is disabled (PRESTMIT_BANK_PAYOUTS_ENABLED=false). Status checks and manual resolutions remain available.</p><?php endif; ?>
+  <?php if (empty($schema_ready)): ?><p role="alert"><strong>Database upgrade needed.</strong> Bank payouts need the database upgrade (migration 047). Run <code>php index.php migrate latest</code>, or import <code>database/upgrade-047-prestmit-payouts.sql</code> in phpMyAdmin after a backup.</p>
+  <?php elseif (!$sending_enabled): ?><p role="status">Sending is disabled (PRESTMIT_BANK_PAYOUTS_ENABLED=false). Status checks and manual resolutions remain available.</p><?php endif; ?>
   <div class="overflow-x-auto"><table class="table">
     <thead><tr><th>Payout / sale</th><th>Customer</th><th>Bank account</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
     <tbody><?php foreach ($rows as $row):

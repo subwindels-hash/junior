@@ -50,6 +50,14 @@ class NotificationService {
         // half — a seeded, operator-editable template.
         'shop.digital_ready' => array('Your download is ready', 'shop.digital_ready'),
         'payment.credited' => array('Wallet credited',        'payment.credited'),
+        // Selling a gift card is a wait of minutes to hours while staff and
+        // the trading partner review it. Every ending is announced, and a
+        // bank payout is announced again when the money actually moves.
+        'giftcard.sale_credited'    => array('Gift card sale paid to wallet',     'giftcard.sale_credited'),
+        'giftcard.sale_bank_queued' => array('Gift card sale approved for bank transfer', 'giftcard.sale_bank_queued'),
+        'giftcard.sale_rejected'    => array('Gift card sale not accepted',      'giftcard.sale_rejected'),
+        'giftcard.payout_paid'      => array('Gift card bank transfer sent',     'giftcard.payout_paid'),
+        'giftcard.payout_returned'  => array('Gift card bank transfer returned', 'giftcard.payout_returned'),
         'ticket.replied'   => array('Support replied',        'ticket.replied'),
     );
 

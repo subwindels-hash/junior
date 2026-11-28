@@ -23,15 +23,16 @@ class Prestmit_payouts extends Admin_Controller {
         if (!$provider) show_404();
         $page = max(1, (int)$this->input->get('page'));
         $can_send = $this->auth->can('payouts.review');
+        $ready = $this->prestmitpayoutservice->schema_ready();
         $this->load->view('layouts/app', array('title' => 'Prestmit treasury transfers',
             'nav_active' => 'admin/providers', 'content_view' => 'admin/providers/prestmit_payouts',
             'current_user' => $this->current_user, 'permissions' => $this->auth->permissions(),
             'provider' => array('public_id' => $provider->public_id, 'name' => $provider->name, 'status' => $provider->status,
                 'environment' => rtrim($provider->api_url, '/') === PrestmitAdapter::LIVE_URL ? 'Live' : 'Sandbox'),
-            'enabled' => $this->prestmitpayoutservice->treasury_enabled(), 'can_send' => $can_send,
+            'enabled' => $this->prestmitpayoutservice->treasury_enabled(), 'can_send' => $can_send, 'schema_ready' => $ready,
             'form' => $can_send ? $this->prestmitpayoutservice->treasury_form($provider, $this->current_user->id) : array('ok' => false, 'error' => null),
-            'payouts' => $this->Prestmit_payout_model->listing('TREASURY', $page, $provider->id),
-            'total' => $this->Prestmit_payout_model->count_listing('TREASURY', $provider->id), 'page' => $page));
+            'payouts' => $ready ? $this->Prestmit_payout_model->listing('TREASURY', $page, $provider->id) : array(),
+            'total' => $ready ? $this->Prestmit_payout_model->count_listing('TREASURY', $provider->id) : 0, 'page' => $page));
     }
     public function create($provider_public_id) {
         $this->post_with('payouts.review');
@@ -55,6 +56,10 @@ class Prestmit_payouts extends Admin_Controller {
     private function post_with($permission) {
         if ($this->input->method(true) !== 'POST') show_404();
         $this->require_perm($permission);
+        if (!$this->prestmitpayoutservice->schema_ready()) {
+            $this->session->set_flashdata('error', 'Bank payouts need the database upgrade (migration 047). Run php index.php migrate latest, or import database/upgrade-047-prestmit-payouts.sql in phpMyAdmin after a backup.');
+            redirect('admin/providers');
+        }
     }
     private function payout($provider_public_id, $payout_public_id) {
         $provider = $this->prestmitpayoutservice->treasury_provider($provider_public_id);

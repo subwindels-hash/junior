@@ -61,6 +61,9 @@ $legal_line = LegalIdentity::line();
         <ul>
           <li><a href="<?=site_url('services')?>">Services</a></li>
           <li><a href="<?=site_url('pricing')?>">Pricing</a></li>
+          <li><a href="<?=site_url('about').'#everything-we-do'?>">Everything we do</a></li>
+          <li><a href="<?=site_url('about').'#service-giftcard-sell'?>">Sell gift cards</a></li>
+          <li><a href="<?=site_url('about').'#service-referrals'?>">Referral programme</a></li>
           <li><a href="<?=site_url('faq')?>">FAQ</a></li>
           <li><a href="<?=site_url('api/docs')?>">API documentation</a></li>
         </ul>
@@ -106,7 +109,7 @@ $legal_line = LegalIdentity::line();
         <?php // Designer credit: the company name opens a WhatsApp chat (wa.me, international number without +). ?>
         <div class="ws-footer-credit text-xs mt-1">Proudly designed by
           <a href="https://wa.me/2348032603032" target="_blank" rel="noopener noreferrer"
-             aria-label="Chat with WINDELS INNOVATIONS LIMITED on WhatsApp (+234 803 260 3032)"><strong>WINDELS INNOVATIONS LIMITED</strong></a>.</div>
+             aria-label="Chat with WIL on WhatsApp (+234 803 260 3032)"><strong>WIL</strong></a>.</div>
       </div>
       <div class="ws-footer-links">
         <a href="<?=site_url('login')?>">Customer login</a>

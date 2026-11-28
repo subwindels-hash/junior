@@ -259,18 +259,35 @@ it runs on schedule even when nobody visits.
 
 **cPanel → Cron Jobs** → *Add New Cron Job*. The easiest path is to copy the
 current block from **Admin → System → Cron jobs**, which is generated from the
-same schedule table the app uses. If you add jobs manually, include the currency
-rate refresh too (adjust the PHP path and the application path to your account —
-cPanel shows the correct `php` binary under *Select PHP Version*):
+same schedule table the app uses. If you add jobs manually, add **every** line
+below (adjust the PHP path and the application path to your account — cPanel
+shows the correct `php` binary under *Select PHP Version*). Gift-card sales are
+only settled and paid by the `giftcard_sales` job, so do not skip it:
 
 | Common settings | Command |
 | --- | --- |
 | Once per minute | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron dripfeed >/dev/null 2>&1` |
+| Once per minute | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron numbers_status >/dev/null 2>&1` |
+| Once per minute | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron email_queue >/dev/null 2>&1` — sends queued email |
+| Every 2 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron vtu_status >/dev/null 2>&1` |
+| Every 2 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron giftcard_codes >/dev/null 2>&1` — delivers bought gift-card codes |
+| Every 2 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron giftcard_sales >/dev/null 2>&1` — settles gift-card sales and bank payouts |
 | Every 2 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron order_status >/dev/null 2>&1` |
-| Every 5 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron email_queue >/dev/null 2>&1` |
-| Every 5 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron payment_reconciliation >/dev/null 2>&1` |
+| Every 2 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron inbox_poll >/dev/null 2>&1` |
+| Every 5 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron marketplace_release >/dev/null 2>&1` |
 | Every 5 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron subscriptions >/dev/null 2>&1` |
+| Every 5 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron provider_health >/dev/null 2>&1` |
+| Every 5 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron refill_status >/dev/null 2>&1` |
+| Every 5 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron payment_reconciliation >/dev/null 2>&1` |
+| Every 5 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron fundsvera_expire >/dev/null 2>&1` |
+| Every 10 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron service_recovery >/dev/null 2>&1` |
+| Every 10 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron earnings_release >/dev/null 2>&1` — makes referral earnings withdrawable |
+| Every 10 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron affiliate_payouts >/dev/null 2>&1` |
+| Every 15 minutes | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron pin_rotation >/dev/null 2>&1` |
 | Hourly | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron currency_rates >/dev/null 2>&1` |
+| Hourly | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron analytics >/dev/null 2>&1` |
+| Hourly | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron provider_sync >/dev/null 2>&1` |
+| Daily at 03:30 | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron identity_purge >/dev/null 2>&1` |
 
 `cron/crontab.example` in the package lists every available job with its
 recommended schedule, and `php index.php cron` prints the same list.

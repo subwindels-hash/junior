@@ -8,19 +8,26 @@ $cu = $current_user ?? null;
 
 $hero_kicker = $data['hero_kicker'] ?: 'Power your social growth';
 $hero_title  = $data['hero_title'] ?: 'Grow your social presence with one powerful platform';
-$hero_lede   = $data['hero_lede'] ?: 'Access fast, reliable social media services, VTU, numbers, identity checks and gift cards from a prepaid dashboard you can actually audit.';
+$hero_lede   = $data['hero_lede'] ?: 'Grow your social media, buy airtime, data and bills, rent virtual numbers, run NIN/BVN checks, buy gift cards and sell your unused ones for naira — all from one prepaid wallet you can actually audit.';
 $cta_primary = $data['cta_primary'] ?? 'Get started';
 $cta_secondary = $data['cta_secondary'] ?? 'View services';
 $services_title = $data['services_title'] ?: 'Everything you need to grow online';
-$services_lede = $data['services_lede'] ?: 'Social media services, VTU, numbers, identity checks and gift cards — published rates, prepaid wallet.';
+$services_lede = $data['services_lede'] ?: 'Social media growth services with published rates. VTU, virtual numbers, identity checks, gift cards and the marketplace live in your dashboard.';
 $cta_band_title = $data['cta_band_title'] ?: 'Ready to get started?';
-$cta_band_body = $data['cta_band_body'] ?: 'Join Windels Social Panel and run social media and digital services from one prepaid platform.';
+$cta_band_body = $data['cta_band_body'] ?: 'Join Windels Social Panel to grow on social media, pay bills, rent numbers, trade gift cards and earn from referrals — one account, one wallet.';
+
+// Every product area the panel offers, from the same source as the Services
+// page and the site assistant, so the homepage never forgets a module.
+if (!class_exists('SiteOperatorKnowledge', false)) {
+  require_once APPPATH.'libraries/SiteOperatorKnowledge.php';
+}
+$offerings = SiteOperatorKnowledge::product_areas();
 
 $steps = array(
   array('01', 'Create an account', 'Register in a minute and open your personal dashboard.'),
   array('02', 'Add funds', 'Top up the prepaid wallet with a payment method the operator has enabled.'),
-  array('03', 'Choose a service', 'Pick a catalogue item, set the quantity and confirm the exact charge.'),
-  array('04', 'Track your order', 'Watch status, start count and remaining quantity from one screen.'),
+  array('03', 'Choose a service', 'Order social media growth, buy airtime or data, rent a number, buy a gift card — or sell one for naira. The exact charge or quote is shown first.'),
+  array('04', 'Track everything', 'Watch orders, VTU receipts, gift-card sales, payouts and referral earnings from one screen.'),
 );
 
 $features = array(
@@ -30,6 +37,9 @@ $features = array(
   array('repeat', 'Real-time tracking', 'Status updates wherever the provider reports them — no guessing.'),
   array('key', 'API access', 'Reseller keys with scopes. Same order engine over HTTP.'),
   array('message-square', 'Professional support', 'Tickets stay attached to your account so the thread is never lost.'),
+  array('gift', 'Sell gift cards for naira', 'Live quote first, staff review, then payment to your wallet or your own bank account.'),
+  array('users', 'Referral earnings', 'Share your link and earn commission when the people you invite spend on the panel.'),
+  array('smartphone', 'Everyday payments', 'Airtime, data, cable TV, electricity and exam pins from the same wallet.'),
 );
 
 if (empty($faqs)) {
@@ -41,6 +51,20 @@ if (empty($faqs)) {
     (object)array('question' => 'Do you provide API access?', 'answer' => 'Yes. Create a key under Account → API and call /api/v1. Documentation is at /api/docs.'),
   );
 }
+
+// Lead with what the panel does and the gift-card selling service, so a
+// first-time visitor sees them even when the operator's FAQs are in the
+// database. Skipped when staff already ask the same question.
+$lead_faqs = array();
+$asked = array();
+foreach ($faqs as $f) $asked[strtolower(trim((string)$f->question))] = true;
+foreach (SiteOperatorKnowledge::feature_faqs() as $row) {
+  if (isset($asked[strtolower(trim($row['q']))])) continue;
+  if (strpos($row['q'], 'What can I do') !== 0 && $row['q'] !== 'Can I sell my gift card here?'
+      && $row['q'] !== 'How does the referral programme work?') continue;
+  $lead_faqs[] = (object)array('question' => $row['q'], 'answer' => $row['a']);
+}
+$faqs = array_merge($lead_faqs, $faqs);
 
 ?>
 
@@ -123,10 +147,34 @@ if (empty($faqs)) {
   </div>
 </section>
 
+<section class="ws-section ws-landing-muted" id="what-we-do">
+  <div class="container">
+    <div class="text-center" style="max-width:44rem;margin:0 auto 2rem">
+      <span class="ms-eyebrow">What we do</span>
+      <h2 class="ws-section-title">Everything you can do on <?=htmlspecialchars(function_exists('marvy_site_name') ? marvy_site_name() : 'Windels Social Panel')?></h2>
+      <p class="ws-section-lead">One account and one prepaid wallet for social media growth, everyday payments and gift cards. Here is every service we run.</p>
+    </div>
+    <div class="ws-landing-cards ws-offerings">
+      <?php foreach ($offerings as $o): ?>
+      <a class="card card-hover ws-landing-service" href="<?=site_url($o['href'])?>">
+        <?php if (!empty($o['icon'])): ?>
+          <div class="ws-landing-icon" aria-hidden="true"><?php $this->load->view('partials/icon', array('name'=>$o['icon'],'class'=>'w-6 h-6')); ?></div>
+        <?php endif; ?>
+        <h3 class="card-title"><?=htmlspecialchars($o['name'])?></h3>
+        <p class="muted mb-0"><?=htmlspecialchars($o['short'] ?? $o['summary'])?></p>
+        <span class="ws-landing-link"><?=htmlspecialchars($o['cta'])?></span>
+      </a>
+      <?php endforeach; ?>
+    </div>
+    <p class="text-center muted mt-4">Some services appear once the operator has connected and priced them.
+      <a href="<?=site_url('about')?>">Read more about what we do</a>.</p>
+  </div>
+</section>
+
 <section class="ws-section" id="services">
   <div class="container">
     <div class="text-center" style="max-width:40rem;margin:0 auto 2rem">
-      <span class="ms-eyebrow">Services on the panel</span>
+      <span class="ms-eyebrow">Social media services</span>
       <h2 class="ws-section-title"><?=htmlspecialchars($services_title)?></h2>
       <p class="ws-section-lead"><?=htmlspecialchars($services_lede)?></p>
     </div>

@@ -17,7 +17,8 @@ $base = 'admin/providers/'.rawurlencode($provider['public_id']).'/payouts';
 </div>
 <div class="card stack mt-4">
   <h3 class="card-title">New transfer</h3>
-  <?php if (!$enabled): ?><p role="status">Treasury transfers are disabled (PRESTMIT_TREASURY_PAYOUTS_ENABLED=false).</p>
+  <?php if (empty($schema_ready)): ?><p role="alert"><strong>Database upgrade needed.</strong> Run <code>php index.php migrate latest</code>, or import <code>database/upgrade-047-prestmit-payouts.sql</code> in phpMyAdmin after a backup.</p>
+  <?php elseif (!$enabled): ?><p role="status">Treasury transfers are disabled (PRESTMIT_TREASURY_PAYOUTS_ENABLED=false).</p>
   <?php elseif (!$can_send): ?><p role="status">You need the payouts.review permission to move money.</p>
   <?php elseif (empty($form['ok'])): ?><p role="status"><?=$esc($form['error'] ?? 'Transfers need an ACTIVE provider.')?></p>
   <?php else: ?>

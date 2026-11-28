@@ -155,6 +155,11 @@ class Referral_api extends MY_Controller {
             'method'           => $body['method'] ?? $this->input->post('method', true),
             'destination'      => $body['destination'] ?? $this->input->post('destination', true),
             'destination_name' => $body['destination_name'] ?? $this->input->post('destination_name', true),
+            // Separate fields are preferred; the single "destination" string
+            // above is still accepted and split by PayoutService.
+            'bank_name'        => $body['bank_name'] ?? $this->input->post('bank_name', true),
+            'account_number'   => $body['account_number'] ?? $this->input->post('account_number', true),
+            'account_name'     => $body['account_name'] ?? $this->input->post('account_name', true),
         ));
 
         if (empty($res['ok'])) {

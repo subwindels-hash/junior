@@ -21,7 +21,7 @@ $value = function ($key) use ($form) {
       <div>
         <p class="ws-kicker">Support</p>
         <h1>Contact us</h1>
-        <p class="ws-lede">Questions about an order, a payment or the reseller API — send them here. A person answers. The on-site assistant cannot open a ticket for you.</p>
+        <p class="ws-lede">Questions about an order, a payment, VTU, a virtual number, a gift-card sale or payout, referral earnings or the reseller API — send them here. A person answers. The on-site assistant cannot open a ticket for you.</p>
       </div>
       <div class="ws-hero-media">
         <img src="<?=base_url('assets/images/faq/hero.jpg')?>" alt="Soft architectural light over a knowledge space — contact is a human conversation, not a call-centre stock photo." width="800" height="600" loading="lazy">

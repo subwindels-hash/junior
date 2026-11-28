@@ -655,6 +655,12 @@ class Core_seeder extends Seeder {
                 '<p>Hi {{name}},</p><p>Thanks for reaching out about your payment.</p><p>{{reply}}</p><p>Payments are credited to your wallet balance as soon as they are verified — you can watch the balance from Dashboard → Wallet.</p>',
                 array('name','subject','site_name','reply')),
         );
+        // Emails added after the first release ship inside MailService so an
+        // existing install can send them without re-seeding; a fresh install
+        // gets them here as editable rows.
+        foreach (MailService::builtin_templates() as $key => $t) {
+            $templates[] = array($key, $t[0], $t[1], $t[2]);
+        }
         foreach ($templates as $t) {
             $this->insert_once('email_templates', array('template_key'=>$t[0]), array(
                 'subject'   => $t[1],

@@ -41,7 +41,7 @@ class Services extends Public_Controller {
         $this->load->library('SiteOperatorKnowledge');
         $this->render_public('public/services/index', array(
             'title'       => 'Services',
-            'meta_description' => 'Social-media services plus VTU, virtual numbers, identity checks, gift cards and a platform marketplace — priced from a prepaid wallet.',
+            'meta_description' => 'Social media growth services plus VTU and bills, virtual numbers, NIN/BVN checks, buying and selling gift cards, a digital marketplace, referral earnings and a reseller API — all from one prepaid wallet.',
             'product_areas' => SiteOperatorKnowledge::product_areas(),
             'how_it_works' => SiteOperatorKnowledge::how_it_works(),
             'advantages' => SiteOperatorKnowledge::advantages(),

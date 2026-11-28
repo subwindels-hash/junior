@@ -29,8 +29,8 @@ $show_marketing = !empty($show_marketing);
 
 <section class="ws-section-sm">
   <div class="container">
-    <h2>Product areas</h2>
-    <p class="muted">Only areas the operator has enabled and priced are actually buyable.</p>
+    <h2>Everything we do</h2>
+    <p class="muted">Social media growth, VTU and bills, virtual numbers, identity checks, buying and selling gift cards, the marketplace, referral earnings and the reseller API. Only areas the operator has enabled and priced are actually buyable.</p>
     <div class="grid grid-3 mt-4">
       <?php foreach ($product_areas as $area): ?>
       <article class="card" style="padding-top:0;overflow:hidden">
@@ -43,6 +43,9 @@ $show_marketing = !empty($show_marketing);
             'giftcards' => 'services/giftcards.jpg',
             'marketplace' => 'services/marketplace.jpg',
             'api' => 'services/marketplace.jpg',
+            'giftcard-sell' => 'services/giftcards.jpg',
+            'referrals' => 'home/hero-pulse.jpg',
+            'wallet' => 'home/hero-nexus.jpg',
           );
           $img = isset($visual[$area['id']]) ? $visual[$area['id']] : null;
         ?>

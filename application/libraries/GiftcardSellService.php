@@ -69,7 +69,7 @@ class GiftcardSellService {
         if ($method === 'BANK' && PrestmitPayoutService::whole_naira($estimated) === null) {
             return $this->err('Bank transfers need an estimated payout of at least ₦1,000. Choose wallet credit for smaller cards.');
         }
-        $row = $this->ci->Giftcard_sale_model->create(array(
+        $fields = array(
             'public_id' => marvy_public_id(), 'user_id' => (int)$user->id, 'wallet_id' => $wallet->id,
             'provider_id' => $provider->id, 'provider_url' => rtrim($provider->api_url, '/'),
             'giftcard_id' => $chosen['id'], 'card_name' => mb_substr($chosen['name'], 0, 255),
@@ -77,10 +77,16 @@ class GiftcardSellService {
             'terms_text' => mb_substr($chosen['terms'], 0, 10000),
             'face_value' => bcadd($amount, '0', 8), 'quoted_rate' => bcadd((string)$chosen['rate'], '0', 8),
             'margin_percent' => $margin, 'estimated_payout' => $estimated, 'currency' => 'NGN',
-            'payout_method' => $method, 'payout_bank_account_id' => $account ? (int)$account->id : null,
             'status' => 'QUOTED', 'quote_expires_at' => gmdate('Y-m-d H:i:s', time() + 300),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
-        ));
+        );
+        // The payout columns only exist after migration 047; a pre-047
+        // database keeps working as wallet-credit only (BANK is refused above).
+        if ($this->ci->Giftcard_sale_model->payout_schema_ready()) {
+            $fields['payout_method'] = $method;
+            $fields['payout_bank_account_id'] = $account ? (int)$account->id : null;
+        }
+        $row = $this->ci->Giftcard_sale_model->create($fields);
         if (!$row) return $this->err('Could not save this quote.');
         return array('ok' => true, 'sale' => $this->ci->Giftcard_sale_model->public_row($row->public_id, $user->id));
     }
@@ -187,7 +193,9 @@ class GiftcardSellService {
                 return array('ok' => true);
             }
             if (empty($res['uncertain'])) {
-                $this->ci->Giftcard_sale_model->change($id, 'SUBMITTING', array('status' => 'REJECTED'));
+                if ($this->ci->Giftcard_sale_model->change($id, 'SUBMITTING', array('status' => 'REJECTED'))) {
+                    $this->notifier()->sale($sale, 'REJECTED');
+                }
                 return $this->err('Prestmit rejected the submission. No wallet credit was made.');
             }
         } catch (Throwable $e) { log_message('error', 'Gift-card sell dispatch requires reconciliation: '.(int)$id); }
@@ -198,6 +206,8 @@ class GiftcardSellService {
             return $this->ci->Giftcard_sale_model->change($id, 'REVIEW', array('status' => 'REJECTED'));
         }, $actor_id, 'giftcard.sale.declined', $id);
         if (empty($saved['ok'])) return $this->err('Only an unsubmitted sale can be declined, and its audit must be saved. Check the current sale status before retrying.');
+        try { $this->notifier()->sale($this->ci->Giftcard_sale_model->private_row($id), 'REJECTED'); }
+        catch (Throwable $e) { log_message('error', 'gift-card decline notification failed: '.(int)$id); }
         return array('ok' => true);
     }
     /** Reconciliation continues even when the new-sales feature/provider is disabled. */
@@ -221,6 +231,7 @@ class GiftcardSellService {
                 return array('ok' => true, 'duplicate' => true);
             }
             $fields = array('last_checked_at' => gmdate('Y-m-d H:i:s'));
+            $bank_label = null;
             if (!empty($res['found'])) {
                 if ($res['giftcard_id'] !== (string)$locked->giftcard_id
                     || (!empty($locked->provider_reference) && $locked->provider_reference !== $res['reference'])
@@ -253,6 +264,7 @@ class GiftcardSellService {
                         // Bank payouts are whole naira; no wallet money moves here.
                         $fields['credited_amount'] = bcadd((string)$queued['amount'], '0', 8);
                         $fields['status'] = 'BANK_PAYOUT';
+                        $bank_label = $queued['payout']->bank_label ?? null;
                         $this->audit($actor_id, 'giftcard.sale.bank_payout_queued', $id,
                             array('amount' => $fields['credited_amount'], 'currency' => $locked->currency));
                     } else {
@@ -271,12 +283,16 @@ class GiftcardSellService {
             if (!$this->ci->Giftcard_sale_model->update_locked($id, $fields)
                 || !$this->ci->db->trans_status()) throw new RuntimeException('Could not save reconciliation.');
             if (!$this->ci->db->trans_commit()) throw new RuntimeException('Could not commit settlement.');
-            return array('ok' => true);
         } catch (Throwable $e) {
             $this->ci->db->trans_rollback();
             // Only locally authored messages here; never append a provider body/code.
             return $this->err('Sale could not be settled. Check provider identity, currency, amount and wallet configuration.');
         }
+        // Committed: tell the seller how it ended (never throws).
+        if (in_array($fields['status'] ?? '', array('CREDITED', 'BANK_PAYOUT', 'REJECTED'), true)) {
+            $this->notifier()->sale($locked, $fields['status'], $fields['credited_amount'] ?? null, $bank_label);
+        }
+        return array('ok' => true);
     }
     public function settle_open($limit = 50) {
         $processed = 0; $failed = 0;
@@ -367,4 +383,8 @@ class GiftcardSellService {
         }
     }
     private function err($message) { return array('ok' => false, 'error' => $message); }
+    private function notifier() {
+        if (!class_exists('GiftcardNotifier', false)) require_once __DIR__.'/GiftcardNotifier.php';
+        return new GiftcardNotifier();
+    }
 }

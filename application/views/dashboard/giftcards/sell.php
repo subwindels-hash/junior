@@ -13,6 +13,16 @@ $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank trans
   <?php $this->load->view('dashboard/giftcards/_flash'); ?>
   <p class="text-sm muted">Trade a gift card for NGN wallet credit<?= $bank_payouts ? ' or a transfer to your own bank account' : '' ?>.
     Staff review every submission before sending it to the provider. Only catalogue-listed forms are accepted. Crypto payouts are not supported.</p>
+  <div class="alert <?= $bank_payouts ? 'alert-info' : 'alert-warning' ?>" role="note" data-wallet-credit-warning>
+    <strong>Wallet credit cannot be withdrawn as cash.</strong>
+    It can be spent on any service on this site.
+    <?php if ($bank_payouts): ?>
+      If you want cash, choose <strong>Bank transfer</strong><?= $payout_account ? '' : ' — <a href="#payout-account">add your bank account</a> first' ?>.
+      You cannot switch a sale to bank transfer after it is quoted.
+    <?php else: ?>
+      Bank payouts are not available at the moment, so every sale is paid as wallet credit.
+    <?php endif; ?>
+  </div>
   <?php if (empty($catalogue['ok'])): ?>
     <p role="status"><?=$esc($catalogue['error'] ?? 'Selling is unavailable.')?></p>
   <?php elseif (!$catalogue['cards']): ?>
@@ -33,9 +43,11 @@ $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank trans
       </label>
       <?php if ($bank_payouts): ?>
       <fieldset class="field"><legend class="label">How do you want to be paid?</legend>
-        <label><input type="radio" name="payout_method" value="WALLET" checked> NGN wallet credit</label>
-        <label><input type="radio" name="payout_method" value="BANK" <?= $payout_account ? '' : 'disabled' ?>>
-          Bank transfer<?= $payout_account ? ' to '.$esc($payout_account->bank_name.' •••• '.$payout_account->account_last4) : ' (add a payout account below first)' ?></label>
+        <?php // Cash is what most sellers want: default to the bank once they have a verified account. ?>
+        <label><input type="radio" name="payout_method" value="BANK" <?= $payout_account ? 'checked' : 'disabled' ?>>
+          <strong>Bank transfer (cash)</strong><?= $payout_account ? ' to '.$esc($payout_account->bank_name.' •••• '.$payout_account->account_last4) : ' — <a href="#payout-account">add a payout account below first</a>' ?></label>
+        <label><input type="radio" name="payout_method" value="WALLET" <?= $payout_account ? '' : 'checked' ?>>
+          NGN wallet credit — spend on services only, <strong>cannot be withdrawn</strong></label>
         <span class="hint">Bank transfers are paid in whole naira (kobo is dropped) and need a payout of at least ₦1,000.</span>
       </fieldset>
       <?php endif; ?>
@@ -57,6 +69,8 @@ $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank trans
     Service margin: <?=$esc($quote->margin_percent)?>%. Quote expires <?=$esc($quote->quote_expires_at)?> UTC.</p>
   <p class="text-sm muted">The final payout is based on the provider's accepted proceeds after the stated margin,
     capped at this quote. A reduced accepted card value may reduce your payout. Rejected cards receive nothing.
+    <?php if (($quote->payout_method ?? 'WALLET') !== 'BANK'): ?><strong>You chose wallet credit: it can be spent on services but cannot be withdrawn as cash.</strong>
+    <?php if ($bank_payouts): ?>Want cash instead? Get a new quote and choose Bank transfer.<?php endif; ?><?php endif; ?>
     <?php if (($quote->payout_method ?? 'WALLET') === 'BANK'): ?>Bank transfers are whole naira; if the final amount is below ₦1,000
     or your payout account is no longer verified, it is paid as wallet credit instead.<?php endif; ?></p>
   <p class="text-sm"><?=$esc($quote->terms_text ?? '')?></p>
@@ -75,13 +89,13 @@ $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank trans
     <?php endif; ?>
     <label><input type="checkbox" name="accepted" value="1" required>
       I own this card, am authorized to sell it, accept the variant terms and the final-payout policy above,
-      and understand that it cannot be cancelled after submission.</label>
+      and understand that it cannot be cancelled after submission<?= ($quote->payout_method ?? 'WALLET') !== 'BANK' ? ' and that wallet credit cannot be withdrawn as cash' : '' ?>.</label>
     <button class="btn btn-primary" type="submit" data-loading-text="Submitting…">Submit for review</button>
   </form>
 </div>
 <?php endif; ?>
 <?php if ($bank_payouts): ?>
-<div class="card stack mt-4">
+<div class="card stack mt-4" id="payout-account">
   <h3 class="card-title">Payout bank account</h3>
   <?php if ($payout_account && $this->input->get('change_bank') !== '1'): ?>
     <p><?=$esc($payout_account->bank_name)?> · <span class="mono">•••• <?=$esc($payout_account->account_last4)?></span>
