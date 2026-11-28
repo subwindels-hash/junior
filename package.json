@@ -7,6 +7,7 @@
     "build:css": "tailwindcss -i ./assets/css/app.css -o ./assets/css/tailwind.css --minify",
     "watch:css": "tailwindcss -i ./assets/css/app.css -o ./assets/css/tailwind.css --watch",
     "build": "npm run build:css",
+    "test:env": "node tests/js/env-boot.test.mjs",
     "test:js": "node tests/js/inline-script-tags.test.mjs && node tests/js/chatbot.open.test.mjs && node tests/js/skiplink.test.mjs && node tests/js/behaviours.test.mjs && node tests/js/auth-controls.test.mjs && node tests/js/auth-validation.test.mjs && node tests/js/provider-picker.test.mjs && node tests/js/devdb.translate.test.mjs",
     "test": "node tests/js/inline-script-tags.test.mjs && node tests/js/chatbot.open.test.mjs && node tests/js/skiplink.test.mjs && node tests/js/behaviours.test.mjs && node tests/js/auth-controls.test.mjs && node tests/js/auth-validation.test.mjs"
   },
