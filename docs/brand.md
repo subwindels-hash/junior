@@ -1,4 +1,4 @@
-# Active Digital Hub brand
+# Windels Social Panel brand
 
 The default identity uses brand blue (`#1877F2`) with a white A on light surfaces. Blue menu and footer surfaces use a white logo tile with a deep-blue A and white wordmark for contrast. The matching brand and accent scales are defined in `assets/css/design-system.css` and `tailwind.config.js`; the public marketing layer is in `assets/css/marketing.css`.
 

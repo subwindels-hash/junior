@@ -151,6 +151,7 @@ $route['dashboard/giftcards/buy'] = 'dashboard/giftcards/buy';
 $route['dashboard/giftcards/(:any)/reveal/(:any)'] = 'dashboard/giftcards/reveal/$1/$2';
 $route['dashboard/giftcards/sell'] = 'dashboard/giftcard_sales/index';
 $route['dashboard/giftcards/sell/quote'] = 'dashboard/giftcard_sales/quote';
+$route['dashboard/giftcards/sell/bank'] = 'dashboard/giftcard_sales/bank';
 $route['dashboard/giftcards/sell/(:any)/submit'] = 'dashboard/giftcard_sales/submit/$1';
 $route['dashboard/giftcards/(:any)'] = 'dashboard/giftcards/detail/$1';
 
@@ -249,6 +250,14 @@ $route['admin/giftcards/sales'] = 'admin/giftcard_sales/index';
 $route['admin/giftcards/sales/(:any)/dispatch'] = 'admin/giftcard_sales/dispatch/$1';
 $route['admin/giftcards/sales/(:any)/reject'] = 'admin/giftcard_sales/reject/$1';
 $route['admin/giftcards/sales/(:any)/reconcile'] = 'admin/giftcard_sales/reconcile/$1';
+// Gift-card sale proceeds owed by bank transfer (PrestmitPayoutService, POST + PIN to send).
+$route['admin/giftcards/payouts'] = 'admin/giftcard_payouts/index';
+$route['admin/giftcards/payouts/(:any)/send'] = 'admin/giftcard_payouts/send/$1';
+$route['admin/giftcards/payouts/(:any)/check'] = 'admin/giftcard_payouts/check/$1';
+$route['admin/giftcards/payouts/(:any)/manual'] = 'admin/giftcard_payouts/manual/$1';
+$route['admin/giftcards/payouts/(:any)/wallet'] = 'admin/giftcard_payouts/wallet/$1';
+$route['admin/giftcards/payouts/(:any)/requeue'] = 'admin/giftcard_payouts/requeue/$1';
+$route['admin/giftcards/payouts/(:any)/release'] = 'admin/giftcard_payouts/release/$1';
 $route['admin/giftcards/(:any)/collect'] = 'admin/giftcards/collect/$1';
 $route['admin/giftcards/(:any)/abandon'] = 'admin/giftcards/abandon/$1';
 $route['admin/giftcards/(:any)/refund'] = 'admin/giftcards/refund/$1';
@@ -328,6 +337,11 @@ $route['admin/categories/(:any)/delete'] = 'admin/system/delete_category/$1';
 $route['admin/providers'] = 'admin/providers/index';
 $route['admin/providers/create'] = 'admin/providers/create';
 $route['admin/providers/(:any)/treasury'] = 'admin/prestmit_treasury/index/$1';
+// Treasury transfers: partner balance -> the business's own Prestmit-registered bank.
+$route['admin/providers/(:any)/payouts'] = 'admin/prestmit_payouts/index/$1';
+$route['admin/providers/(:any)/payouts/create'] = 'admin/prestmit_payouts/create/$1';
+$route['admin/providers/(:any)/payouts/(:any)/check'] = 'admin/prestmit_payouts/check/$1/$2';
+$route['admin/providers/(:any)/payouts/(:any)/release'] = 'admin/prestmit_payouts/release/$1/$2';
 $route['admin/providers/(:any)/pricing'] = 'admin/providers/pricing/$1';
 $route['admin/providers/(:any)/test'] = 'admin/providers/test/$1';
 $route['admin/providers/(:any)/sync'] = 'admin/providers/sync/$1';

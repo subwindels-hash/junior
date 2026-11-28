@@ -1,5 +1,5 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed');
-$icon_site = function_exists('marvy_site_name') ? marvy_site_name() : 'Active Digital Hub';
+$icon_site = function_exists('marvy_site_name') ? marvy_site_name() : 'Windels Social Panel';
 $icon_short = strtok($icon_site, ' ');
 $custom_fav = function_exists('marvy_brand_setting') ? marvy_brand_setting('brand_favicon_url') : null;
 ?>

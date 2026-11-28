@@ -457,7 +457,7 @@ class Core_seeder extends Seeder {
     public static function default_settings() {
         return array(
             // general
-            array('site_name','Active Digital Hub','general',1),
+            array('site_name','Windels Social Panel','general',1),
             array('site_tagline','Enterprise SMM Reseller Platform','general',1),
             array('support_email','support@marvy.local','general',1),
             array('maintenance_mode',FALSE,'general',1),
@@ -518,7 +518,7 @@ class Core_seeder extends Seeder {
             // gift cards (§23). The sender name printed on the vendor's
             // receipt: it is what the recipient sees the card came from, so it
             // is a branding decision rather than a constant.
-            array('giftcard_sender_name','Active Digital Hub','giftcards',0),
+            array('giftcard_sender_name','Windels Social Panel','giftcards',0),
             // Marketplace policy is snapshotted onto each order at purchase,
             // so later policy edits never rewrite an existing escrow split.
             array('marketplace_auto_release_hours',72,'marketplace',0),
@@ -678,7 +678,7 @@ class Core_seeder extends Seeder {
             array('What is a partial order?', 'If a provider delivers only part of the quantity, the order is marked PARTIAL and the undelivered portion is refunded to your wallet when partial refunds are enabled.', 'orders', 30),
             array('Do you offer an API for resellers?', 'Yes. Create an API key in Dashboard → API and call /api/v1 with the X-Api-Key header. Full docs are at /api/docs.', 'api', 40),
             array('Can I get a refill?', 'Services marked "Refill" support refill requests from the order detail page within the refill window.', 'orders', 50),
-            array('What is Active Digital Hub?', 'A prepaid reseller platform for SMM services, Nigerian VTU, virtual numbers, identity lookups, gift cards and a platform-owned marketplace.', 'general', 5),
+            array('What is Windels Social Panel?', 'A prepaid reseller platform for SMM services, Nigerian VTU, virtual numbers, identity lookups, gift cards and a platform-owned marketplace.', 'general', 5),
             array('Can I withdraw wallet funds?', 'No. The wallet is a spending balance for purchases on this panel.', 'payments', 25),
             array('How do I contact support?', 'Signed-in customers should open a ticket. Visitors can use the contact form. Include the public order ID.', 'support', 60),
             array('Is the site assistant a cloud AI?', 'No. It is an embedded operational engine. It does not call a third-party AI API and cannot place orders for you.', 'general', 70),

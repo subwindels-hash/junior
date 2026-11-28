@@ -31,7 +31,7 @@ No unsupported endpoints or pretend-success placeholders were added.
    API support is partners@prestmit.com. Confirm current onboarding with Prestmit.
 2. Install the application normally (existing Composer, DB migrations, master
    encryption key and cron requirements still apply). Apply migrations 045/046 with
-   `php index.php migrate latest` for sell history and physical-image metadata. For cPanel upgrades from version 044/045 only, the package also contains `database/upgrade-046-prestmit.sql`. Older installs must apply every missing migration first. The buy adapter
+   `php index.php migrate latest` for sell history and physical-image metadata. For cPanel upgrades from version 044/045 only, the package also contains `database/upgrade-046-prestmit.sql`, followed by `database/upgrade-047-prestmit-payouts.sql` (bank payouts). Older installs must apply every missing migration first. The buy adapter
    itself reuses the existing gift-card purchase tables.
 3. In **Admin → Providers → Create provider**, choose **PRESTMIT · GIFTCARD**.
    Initially choose **INACTIVE**.
@@ -204,6 +204,10 @@ missed events and callbacks without the documented partnersApiIdentifier.
 Withdrawals and other non-gift-card events do not change local payouts.
 
 ## Read-only partner treasury
+
+Money-moving transfers live on a separate page (**Treasury transfers**), behind
+`PRESTMIT_TREASURY_PAYOUTS_ENABLED` and a PIN typed per transfer. See
+`docs/module-prestmit-payouts.md`. This read-only page is unchanged.
 
 Open **Admin → Providers → Prestmit provider → View treasury (read only)**.
 The route is `/admin/providers/{public_id}/treasury` and requires **both**

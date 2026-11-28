@@ -158,8 +158,8 @@ migration or new money-moving endpoint was introduced.
 
 | Capability | Reason / required next action |
 | --- | --- |
-| Prestmit bank-account changes and bank payouts | Read-only bank lists, wallet details and payout history are built. Bank create/delete and payout initiation are not exposed. The payout guide says minor units and shows snake_case fields; the reference says a minimum of 1000 Naira with amount example 2700, camelCase fields and multipart. Confirm exact units, fees, PIN/2FA and idempotency contracts in sandbox before building/enabling a money-moving integration. |
-| Cash-out of the customer's spending wallet | Deliberately not introduced. The existing app explicitly removed deposit-wallet withdrawals; its earnings payouts are a separate ledger. Gift-card sale credit is spending credit, not a bank transfer. Changing this requires a deliberate product/compliance and ledger-isolation design. |
+| ~~Prestmit bank-account changes and bank payouts~~ | **Built in migration 047** (`docs/module-prestmit-payouts.md`), off by default: staff treasury transfers and per-sale customer bank payouts, with PIN/2FA typed per send. Units, fees and history echo of `uniqueIdentifier` still need sandbox confirmation before enabling. |
+| Cash-out of the customer's spending wallet | Still deliberately not introduced. Migration 047 only lets a seller choose, per gift-card sale, to have that sale's proceeds paid to their own verified bank **instead of** wallet credit. The spending wallet is never debited for a bank transfer. |
 | Cedis/crypto sell payouts | NGN wallet credit only. No implicit FX or crypto settlement. |
 | Crypto-to-cash / OTC / eSIM / Prestmit airtime, data or bills | No approved partner contracts/access supplied. Existing VTU/number/KYC/payment adapters remain separate providers. No guessed endpoints or simulated live success were added. |
 | Automated ownership/KYC, fraud scoring, disputes and chargebacks | Staff review and reference-based secure support exist; business/compliance procedures remain operator responsibilities. |

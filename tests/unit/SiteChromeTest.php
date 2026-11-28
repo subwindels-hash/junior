@@ -274,7 +274,7 @@ class SiteChromeTest extends TestCase
             $src = file_get_contents($path);
             $this->assertStringNotContainsStringIgnoringCase('WINDELSOCIALS', $src, $file);
             if (strpos($file, 'icon') === false && strpos($file, 'favicon') === false) {
-                $this->assertStringContainsString('Active Digital Hub', $src,
+                $this->assertStringContainsString('Windels Social Panel', $src,
                     $file.' must carry the current wordmark');
             }
         }

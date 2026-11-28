@@ -1,4 +1,4 @@
-# Deploying Active Digital Hub on cPanel
+# Deploying Windels Social Panel on cPanel
 
 **Upload the files → create the database → import one SQL file → edit `.env` →
 open the domain.** That is the whole process. No Terminal, no SSH, no Composer,
@@ -17,7 +17,7 @@ updates use the included release-specific upgrade files described below.
 3. In phpMyAdmin, select the existing database and import
    `database/upgrade-042-deposit-currency.sql` (if the deposit-currency columns
    have not already been added).
-4. Import `database/upgrade-branding-active-digital-hub.sql` to refresh legacy
+4. Import `database/upgrade-branding-windels-social-panel.sql` to refresh legacy
    default name and colour values while preserving custom settings.
 5. Open `/deploy-verify.php`; confirm every schema check passes, then delete the
    verifier.

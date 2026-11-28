@@ -122,6 +122,171 @@ class PrestmitAdapter implements GiftcardProviderInterface {
             'next_page' => self::next_treasury_page($body, (int)$page, $pagination));
     }
 
+    /* ------------------------------------------------------------------
+     * Money-moving partner payouts (see docs/module-prestmit-payouts.md).
+     *
+     * These methods only speak HTTP. Callers (PrestmitPayoutService) own the
+     * local state machine, the audit and the "commit before HTTP" rule. The
+     * account PIN and 2FA code are passed per call and never stored here.
+     * ------------------------------------------------------------------ */
+
+    /** Supported Nigerian banks for Naira payout accounts. */
+    public function nigerian_banks() {
+        if ($this->currency() !== 'NGN') return $this->error('Nigerian banks require an NGN Prestmit provider.');
+        $res = $this->request('GET', '/lookup/nigerian-banks');
+        if (empty($res['ok'])) return $res;
+        $rows = $res['data']['data'] ?? null;
+        if (!is_array($rows) || count($rows) > 1000 || ($rows && array_keys($rows) !== range(0, count($rows) - 1))) {
+            return $this->error('Invalid Prestmit bank list.');
+        }
+        $banks = array();
+        foreach ($rows as $row) {
+            if (!is_array($row) || !preg_match('/^[1-9][0-9]{0,9}$/D', (string)($row['id'] ?? ''))) continue;
+            $name = self::display_text($row['name'] ?? null);
+            if ($name === '') continue;
+            $banks[] = array('id' => (string)$row['id'], 'name' => $name, 'available' => ($row['available'] ?? false) === true);
+        }
+        return array('ok' => true, 'banks' => $banks);
+    }
+
+    /**
+     * Register a Naira payout bank account on the partner profile. Prestmit
+     * validates the account and returns the holder name it resolved.
+     */
+    public function create_bank_account($bank_id, $account_number, $reference) {
+        if ($this->currency() !== 'NGN' || !preg_match('/^[1-9][0-9]{0,9}$/D', (string)$bank_id)
+            || !preg_match('/^[0-9]{10}$/D', (string)$account_number)
+            || !preg_match('/^[A-Za-z0-9_-]{1,64}$/D', (string)$reference)) {
+            return $this->error('Invalid Naira bank account request.');
+        }
+        $res = $this->request('POST', '/bank-accounts/naira/create', array('bankId' => (string)$bank_id,
+            'accountNumber' => (string)$account_number, 'uniqueIdentifier' => (string)$reference), true);
+        if (empty($res['ok'])) return $res;
+        $row = $res['data']['data'] ?? null;
+        if (!is_array($row) || !preg_match('/^[0-9]{1,20}$/D', (string)($row['id'] ?? ''))
+            || (isset($row['accountNumber']) && (string)$row['accountNumber'] !== (string)$account_number)) {
+            return array('ok' => false, 'uncertain' => true, 'error' => 'Prestmit returned an unrecognised bank account.');
+        }
+        return array('ok' => true, 'id' => (string)$row['id'],
+            'account_name' => self::display_text($row['accountName'] ?? null),
+            'bank' => self::display_text($row['bank'] ?? null),
+            'status' => strtoupper(self::display_text($row['status'] ?? 'ACTIVE')));
+    }
+
+    /** Find an already-registered Naira account by its full number (bounded scan). */
+    public function find_bank_account($account_number, $max_pages = 10) {
+        if ($this->currency() !== 'NGN' || !preg_match('/^[0-9]{10}$/D', (string)$account_number)) {
+            return $this->error('Invalid Naira bank account lookup.');
+        }
+        for ($page = 1; $page <= max(1, min(20, (int)$max_pages)); $page++) {
+            $res = $this->request('GET', '/bank-accounts/naira/list', array('page' => $page));
+            if (empty($res['ok'])) return $res;
+            $body = $res['data'];
+            $rows = $body['data'] ?? null;
+            if (!self::bounded_rows($rows)) return $this->error('Invalid Prestmit bank-account list.');
+            foreach ($rows as $row) {
+                if (is_array($row) && (string)($row['accountNumber'] ?? '') === (string)$account_number
+                    && preg_match('/^[0-9]{1,20}$/D', (string)($row['id'] ?? ''))) {
+                    return array('ok' => true, 'found' => true, 'id' => (string)$row['id'],
+                        'account_name' => self::display_text($row['accountName'] ?? null),
+                        'bank' => self::display_text($row['bank'] ?? null),
+                        'status' => strtoupper(self::display_text($row['status'] ?? '')));
+                }
+            }
+            if (self::next_treasury_page($body, $page) === null) break;
+        }
+        return array('ok' => true, 'found' => false);
+    }
+
+    /** One partner bank account by Prestmit id, masked (bounded scan). */
+    public function bank_account($id, $max_pages = 10) {
+        if ($this->fiat_name() === null || !preg_match('/^[0-9]{1,20}$/D', (string)$id)) return $this->error('Invalid bank account.');
+        for ($page = 1; $page <= max(1, min(20, (int)$max_pages)); $page++) {
+            $res = $this->bank_accounts($page);
+            if (empty($res['ok'])) return $res;
+            foreach ($res['items'] as $item) {
+                if ($item['id'] === (string)$id) return array('ok' => true, 'found' => true, 'account' => $item);
+            }
+            if ($res['next_page'] === null) break;
+        }
+        return array('ok' => true, 'found' => false);
+    }
+
+    /**
+     * Create a fiat payout from the partner NAIRA wallet to a registered bank
+     * account. Amount is WHOLE NAIRA: the API reference documents an integer
+     * with a ₦1,000 minimum. (A guide page says "minor units"; sending naira
+     * is the safe reading — if that guide were right this would move 100x
+     * LESS, never more.) PIN and 2FA are never logged, stored or returned.
+     */
+    public function payout_create(array $p) {
+        if ($this->currency() !== 'NGN') return $this->error('Payouts require an NGN Prestmit provider.');
+        $bank = (string)($p['bank_account_id'] ?? '');
+        $amount = (string)($p['amount'] ?? '');
+        $pin = (string)($p['pin'] ?? '');
+        $two_fa = (string)($p['two_fa'] ?? '000000');
+        $reference = (string)($p['reference'] ?? '');
+        if (!preg_match('/^[0-9]{1,20}$/D', $bank) || !preg_match('/^[1-9][0-9]{3,9}$/D', $amount)
+            || !preg_match('/^[0-9]{4,8}$/D', $pin) || !preg_match('/^[0-9]{6}$/D', $two_fa)
+            || !preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $reference)) {
+            return $this->error('Invalid payout request. Use a whole-naira amount of at least 1000.');
+        }
+        $body = array('bankAccountId' => $bank, 'amount' => $amount, 'currentAccountPIN' => $pin,
+            '2fa_code' => $two_fa, 'wallet' => 'NAIRA', 'uniqueIdentifier' => $reference);
+        $narration = trim(preg_replace('/[^A-Za-z0-9 .,_-]/', '', (string)($p['narration'] ?? '')));
+        if ($narration !== '') $body['userNarration'] = mb_substr($narration, 0, 60);
+        $res = $this->request('POST', '/wallet/fiat/create-withdrawal', $body, true);
+        unset($body, $pin, $two_fa);
+        if (empty($res['ok'])) return $res;
+        $row = $res['data']['data'] ?? null;
+        if (!is_array($row) || !preg_match('/^[0-9A-Za-z_-]{1,64}$/D', (string)($row['id'] ?? ''))) {
+            return array('ok' => false, 'uncertain' => true, 'error' => 'Prestmit accepted the request without a payout id; reconciliation required.');
+        }
+        return array('ok' => true, 'id' => (string)$row['id'],
+            'status' => strtoupper(self::display_text($row['status'] ?? 'PENDING')),
+            'amount' => self::reported_decimal($row['amount'] ?? null));
+    }
+
+    /**
+     * Look a payout up in history, by Prestmit id when known, otherwise by
+     * the uniqueIdentifier we sent. Several rows with our identifier are
+     * ambiguous and never guessed between.
+     */
+    public function payout_lookup($provider_id, $reference, $max_pages = 10) {
+        $wallet = $this->fiat_name();
+        $provider_id = $provider_id === null ? null : (string)$provider_id;
+        if ($wallet === null || ($provider_id === null && !preg_match('/^[A-Za-z0-9_-]{1,64}$/D', (string)$reference))) {
+            return $this->error('Invalid payout lookup.');
+        }
+        $match = null; $count = 0;
+        for ($page = 1; $page <= max(1, min(20, (int)$max_pages)); $page++) {
+            $res = $this->request('GET', '/wallet/fiat/withdrawal-history', array('page' => $page, 'wallet' => $wallet));
+            if (empty($res['ok'])) return $res;
+            $body = $res['data'];
+            $data = $body['data'] ?? null;
+            $rows = is_array($data) && array_key_exists('withdrawals', $data) ? $data['withdrawals'] : $data;
+            if (!self::bounded_rows($rows)) return $this->error('Invalid Prestmit payout history.');
+            foreach ($rows as $row) {
+                if (!is_array($row)) continue;
+                $hit = $provider_id !== null ? (string)($row['id'] ?? '') === $provider_id
+                    : (isset($row['partnersApiIdentifier']) && (string)$row['partnersApiIdentifier'] === (string)$reference);
+                if (!$hit) continue;
+                $count++;
+                $match = $row;
+                if ($provider_id !== null) break 2;
+            }
+            $pagination = is_array($data) && isset($data['pagination']) ? $data['pagination'] : null;
+            if (self::next_treasury_page($body, $page, $pagination) === null) break;
+        }
+        if ($count > 1) return $this->error('Several Prestmit payouts share this reference; manual reconciliation required.');
+        if (!$match) return array('ok' => true, 'found' => false);
+        return array('ok' => true, 'found' => true,
+            'id' => self::display_text($match['id'] ?? null),
+            'status' => strtoupper(self::display_text($match['status'] ?? '')),
+            'amount' => self::reported_decimal($match['amount'] ?? null),
+            'bank_account_id' => self::display_text(is_array($match['bankAccount'] ?? null) ? ($match['bankAccount']['id'] ?? null) : null));
+    }
+
     public static function treasury_page($page) {
         return (is_int($page) || is_string($page)) && preg_match('/^[1-9][0-9]{0,4}$/D', (string)$page)
             && (int)$page <= 10000;

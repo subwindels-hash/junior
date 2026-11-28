@@ -373,7 +373,7 @@ class Auth extends MY_Controller {
         if ($verification_required) {
             $this->session->set_flashdata('success', 'Account created. Please verify your email — we sent a link.');
         } else {
-            $this->session->set_flashdata('success', 'Welcome to Active Digital Hub.');
+            $this->session->set_flashdata('success', 'Welcome to Windels Social Panel.');
         }
         redirect($this->default_landing());
     }

@@ -14,7 +14,7 @@ $cta_secondary = $data['cta_secondary'] ?? 'View services';
 $services_title = $data['services_title'] ?: 'Everything you need to grow online';
 $services_lede = $data['services_lede'] ?: 'Social media services, VTU, numbers, identity checks and gift cards — published rates, prepaid wallet.';
 $cta_band_title = $data['cta_band_title'] ?: 'Ready to get started?';
-$cta_band_body = $data['cta_band_body'] ?: 'Join Active Digital Hub and run social media and digital services from one prepaid platform.';
+$cta_band_body = $data['cta_band_body'] ?: 'Join Windels Social Panel and run social media and digital services from one prepaid platform.';
 
 $steps = array(
   array('01', 'Create an account', 'Register in a minute and open your personal dashboard.'),
@@ -45,7 +45,7 @@ if (empty($faqs)) {
 ?>
 
 <style>
-/* Active Digital Hub homepage: Facebook-blue hero and blue accents. */
+/* Windels Social Panel homepage: Facebook-blue hero and blue accents. */
 .ws-aurora .gradient-text{
   background:linear-gradient(100deg,#1877f2 0%,#1664cc 45%,#1453a8 100%);
   -webkit-background-clip:text;background-clip:text;color:transparent;
@@ -94,7 +94,7 @@ if (empty($faqs)) {
       </div>
     </div>
     <div class="ws-landing-hero-visual">
-      <img src="<?=base_url('assets/images/home/dashboard-mockup.png')?>" width="1280" height="800" alt="Active Digital Hub customer dashboard showing wallet, orders and quick actions." fetchpriority="high">
+      <img src="<?=base_url('assets/images/home/dashboard-mockup.png')?>" width="1280" height="800" alt="Windels Social Panel customer dashboard showing wallet, orders and quick actions." fetchpriority="high">
     </div>
   </div>
 </section>
@@ -191,7 +191,7 @@ if (empty($faqs)) {
 <section class="ws-section" id="features">
   <div class="container">
     <div class="text-center" style="max-width:40rem;margin:0 auto 2rem">
-      <span class="ms-eyebrow">Why choose Active Digital Hub</span>
+      <span class="ms-eyebrow">Why choose Windels Social Panel</span>
       <h2 class="ws-section-title">Built for growth, not guesswork</h2>
       <p class="ws-section-lead">What the platform actually does — not invented testimonials.</p>
     </div>
@@ -223,7 +223,7 @@ if (empty($faqs)) {
   <div class="container ws-landing-api">
     <div>
       <span class="ms-eyebrow">Developer</span>
-      <h2 class="ws-section-title">Build with Active Digital Hub</h2>
+      <h2 class="ws-section-title">Build with Windels Social Panel</h2>
       <p class="lede">Integrate the same catalogue into your own app with reseller API keys, scopes and documented endpoints.</p>
       <div class="ws-page-actions">
         <a class="btn btn-primary" href="<?=site_url('api/docs')?>">View API documentation</a>

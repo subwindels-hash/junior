@@ -372,8 +372,13 @@ class CronWorkers {
      * being worth retrying and becomes a refund.
      */
     public function giftcard_sales($limit = 50) {
-        $this->need(array('Giftcard_sale_model'), array('GiftcardSellService'));
-        return $this->ci->giftcardsellservice->settle_open($limit);
+        $this->need(array('Giftcard_sale_model', 'Prestmit_payout_model'), array('GiftcardSellService', 'PrestmitPayoutService'));
+        $sales = $this->ci->giftcardsellservice->settle_open($limit);
+        // In-flight Prestmit bank payouts are only ever looked up (GET), never re-sent.
+        $payouts = $this->ci->prestmitpayoutservice->reconcile_open(min(50, (int)$limit));
+        return array('processed' => $sales['processed'] + $payouts['processed'],
+            'failed' => $sales['failed'] + $payouts['failed'],
+            'message' => $sales['message'].' '.$payouts['processed'].' bank payout(s) checked.');
     }
 
     public function giftcard_codes($limit = 100) {

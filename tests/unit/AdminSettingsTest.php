@@ -71,7 +71,7 @@ class AdminSettingsTest extends TestCase
 
         $this->assertTrue($res['ok'], $res['error'] ?? '');
         $this->assertArrayHasKey('site_name', $res['changed']);
-        $this->assertSame('Active Digital Hub', $res['changed']['site_name']['before']);
+        $this->assertSame('Windels Social Panel', $res['changed']['site_name']['before']);
         $this->assertSame('Naija Panel', $res['changed']['site_name']['after']);
 
         Setting_model::flush_cache();
@@ -99,7 +99,7 @@ class AdminSettingsTest extends TestCase
     {
         $app = $this->app();
 
-        $res = $app->settingsservice->save(array('site_name' => 'Active Digital Hub'));
+        $res = $app->settingsservice->save(array('site_name' => 'Windels Social Panel'));
 
         $this->assertTrue($res['ok']);
         $this->assertSame(array(), $res['changed'],

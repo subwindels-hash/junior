@@ -11,7 +11,7 @@ $code = isset($status_code) ? (int)$status_code : 500;
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title><?php echo htmlspecialchars($heading); ?> · Active Digital Hub</title>
+<title><?php echo htmlspecialchars($heading); ?> · Windels Social Panel</title>
 <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
 <style>
 *{box-sizing:border-box}
@@ -47,7 +47,7 @@ p{color:#475569;margin:0 auto 1.5rem;max-width:30rem}
   <div class="wrap">
     <a class="brand" href="/">
       <img src="/assets/brand/logo-icon.svg" alt="" width="34" height="34">
-      Active Digital Hub
+      Windels Social Panel
     </a>
     <div><span class="code"><?php echo htmlspecialchars($code); ?></span></div>
     <h1><?php echo htmlspecialchars($heading); ?></h1>
@@ -60,7 +60,7 @@ p{color:#475569;margin:0 auto 1.5rem;max-width:30rem}
     <p class="mono">If you keep seeing this page, please contact support.</p>
   </div>
   <footer class="ws-err-footer">
-    <p>&copy; <?php echo date('Y'); ?> Active Digital Hub ·
+    <p>&copy; <?php echo date('Y'); ?> Windels Social Panel ·
       <a href="/terms">Terms</a> ·
       <a href="/privacy">Privacy</a> ·
       <a href="/refund-policy">Refunds</a> ·

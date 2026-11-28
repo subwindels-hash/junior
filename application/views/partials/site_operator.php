@@ -1,5 +1,5 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed');
-$site_name = function_exists('marvy_site_name') ? marvy_site_name() : 'Active Digital Hub';
+$site_name = function_exists('marvy_site_name') ? marvy_site_name() : 'Windels Social Panel';
 $suggestions = class_exists('SiteOperatorKnowledge')
     ? SiteOperatorKnowledge::suggested_questions()
     : array('What services can I order?', 'How does pricing work?', 'How do I create an account?');

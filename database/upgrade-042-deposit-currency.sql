@@ -1,7 +1,7 @@
--- Active Digital Hub existing-install upgrade: migration 042
+-- Windels Social Panel existing-install upgrade: migration 042
 -- ==================================================
 --
--- Use this file ONLY on an existing Active Digital Hub database that predates
+-- Use this file ONLY on an existing Windels Social Panel database that predates
 -- migration 042. For a new installation, import marvysocials.sql instead.
 --
 -- cPanel / phpMyAdmin:

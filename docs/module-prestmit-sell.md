@@ -289,3 +289,10 @@ paths, plus commits that persisted but lost their acknowledgement and commits
 refused before persistence. These are deterministic database doubles, not proof
 of native MySQL network-failure behaviour. The audit change does not add a new
 migration, expose card codes in logs, or enable any bank transfer feature.
+
+## Bank payouts (migration 047)
+
+When `PRESTMIT_BANK_PAYOUTS_ENABLED=true`, sellers with a verified payout
+account may choose **Bank transfer** instead of wallet credit when quoting.
+The sale then settles as `BANK_PAYOUT` and is paid from the partner wallet by
+staff. See `docs/module-prestmit-payouts.md`.

@@ -34,7 +34,7 @@ $toc = array(
   <div class="container">
     <p class="ws-kicker">Legal</p>
     <h1>Privacy Policy</h1>
-    <p class="ws-lede">This policy describes the data this Active Digital Hub instance actually handles — accounts, sessions, orders, optional payment and fulfilment providers, and the on-site assistant. It is written from the codebase, not copied from a generic template.</p>
+    <p class="ws-lede">This policy describes the data this Windels Social Panel instance actually handles — accounts, sessions, orders, optional payment and fulfilment providers, and the on-site assistant. It is written from the codebase, not copied from a generic template.</p>
     <p class="hint">Effective <?=htmlspecialchars($effective)?> · Last updated <?=htmlspecialchars($updated)?></p>
   </div>
 </section>

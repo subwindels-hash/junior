@@ -289,10 +289,10 @@ class MailGreetingTest extends TestCase
                     public $values = array(
                         'mail_transport'  => 'smtp',
                         'mail_from_email' => 'noreply@marvy.test',
-                        'mail_from_name'  => 'Active Digital Hub',
+                        'mail_from_name'  => 'Windels Social Panel',
                         'mail_helo'       => '',
                         'support_email'   => 'support@marvy.test',
-                        'site_name'       => 'Active Digital Hub',
+                        'site_name'       => 'Windels Social Panel',
                     );
                     public function get($key, $default = null) {
                         return array_key_exists($key, $this->values) ? $this->values[$key] : $default;
@@ -351,7 +351,7 @@ class MailGreetingTest extends TestCase
         $mail = new _MailGreetingTestEmail();
         $mail->initialize($this->smtpConfig($behavior, $user, $pass));
         $mail->helo_host = $helo;
-        $mail->from('noreply@marvy.test', 'Active Digital Hub');
+        $mail->from('noreply@marvy.test', 'Windels Social Panel');
         $mail->to('customer@example.test');
         $mail->subject('greeting test '.gmdate('His'));
         $mail->message("Body line one.\nBody line two.");

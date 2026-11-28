@@ -167,7 +167,8 @@ copy cron
 copy database/marvysocials.sql
 copy database/upgrade-042-deposit-currency.sql
 copy database/upgrade-046-prestmit.sql
-copy database/upgrade-branding-active-digital-hub.sql
+copy database/upgrade-047-prestmit-payouts.sql
+copy database/upgrade-branding-windels-social-panel.sql
 copy database/schema_verification.php
 copy database/README.md
 copy docs/cpanel-deployment.md
@@ -310,7 +311,7 @@ done
 # 5. A README the operator sees first
 # ---------------------------------------------------------------------------
 cat > "${STAGE}/README-DEPLOYMENT.txt" <<'TXT'
-Active Digital Hub — cPanel deployment
+Windels Social Panel — cPanel deployment
 =================================
 
 Six steps, no terminal, no Composer, no npm, no symlinks.
@@ -364,7 +365,7 @@ EXISTING INSTALLATION UPDATE (preserves all live data)
       Keep the existing .env and storage uploads.
    3. In phpMyAdmin select the EXISTING database and import:
          database/upgrade-042-deposit-currency.sql (if not already applied)
-         database/upgrade-branding-active-digital-hub.sql
+         database/upgrade-branding-windels-social-panel.sql
          database/upgrade-046-prestmit.sql (only from schema 044/045; otherwise migrate latest)
       Do NOT import marvysocials.sql over a live database; that file is the
       complete new-install database and includes seed records.
@@ -430,7 +431,7 @@ echo "  ${SIZE}, ${FILES} files"
 echo
 echo "  Contents: index.php .htaccess .env.example deploy-verify.php application/"
 echo "            system/ (real files) vendor/ (framework + autoloader) assets/"
-echo "            storage/ database/marvysocials.sql database/upgrade-042-deposit-currency.sql database/upgrade-branding-active-digital-hub.sql"
+echo "            storage/ database/marvysocials.sql database/upgrade-042-deposit-currency.sql database/upgrade-branding-windels-social-panel.sql"
 echo "            cron/ README-DEPLOYMENT.txt"
 echo
 echo "  New install: extract, import database/marvysocials.sql, configure .env."

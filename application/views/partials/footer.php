@@ -1,5 +1,5 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed');
-$site_name = function_exists('marvy_site_name') ? marvy_site_name() : 'Active Digital Hub';
+$site_name = function_exists('marvy_site_name') ? marvy_site_name() : 'Windels Social Panel';
 $year = date('Y');
 // Who is legally behind the brand. Empty until the operator publishes it, and
 // an empty line is simply not rendered — a footer must never show a stray
@@ -103,6 +103,10 @@ $legal_line = LegalIdentity::line();
         <?php if ($legal_line !== ''): ?>
           <div class="muted text-xs mt-1">Operated by <?=htmlspecialchars($legal_line)?>.</div>
         <?php endif; ?>
+        <?php // Designer credit: the company name opens a WhatsApp chat (wa.me, international number without +). ?>
+        <div class="ws-footer-credit text-xs mt-1">Proudly designed by
+          <a href="https://wa.me/2348032603032" target="_blank" rel="noopener noreferrer"
+             aria-label="Chat with WINDELS INNOVATION LTD. on WhatsApp (+234 803 260 3032)"><strong>WINDELS INNOVATION LTD.</strong></a></div>
       </div>
       <div class="ws-footer-links">
         <a href="<?=site_url('login')?>">Customer login</a>

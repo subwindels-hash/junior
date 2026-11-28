@@ -402,7 +402,7 @@ printf("Wrote %s\n  %d schema statements across %d migrations\n  %d seed rows\n"
 function render_file(array $schema_sections, array $seed_statements, array $admin_statements, $schema_version, array $opts)
 {
     $lines = array();
-    $lines[] = '-- Active Digital Hub — complete production database';
+    $lines[] = '-- Windels Social Panel — complete production database';
     $lines[] = '--';
     $lines[] = '-- GENERATED FILE — do not edit by hand.';
     $lines[] = '-- Sources: application/migrations/*.php  +  application/seeds/Core_seeder.php';

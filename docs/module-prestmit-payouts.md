@@ -1,0 +1,138 @@
+# Prestmit payouts: moving money out
+
+Migration **047**. Two features share one service (`PrestmitPayoutService`) and
+one table (`prestmit_payouts`):
+
+| Kind | What it does | Who | Enable with |
+| --- | --- | --- | --- |
+| **TREASURY** | Moves the business's own Prestmit partner NAIRA balance (its gift-card margin) to a bank account **registered on the business's Prestmit profile**. | Staff with `providers.view` + `providers.manage` + `payouts.review` | `PRESTMIT_TREASURY_PAYOUTS_ENABLED=true` |
+| **CUSTOMER** | Pays a gift-card sale's proceeds to the **seller's own verified bank account**, instead of crediting the site wallet. | Seller chooses it on the sell form; staff with `giftcards.refund` + `payouts.review` send it | `PRESTMIT_BANK_PAYOUTS_ENABLED=true` (needs the sell feature on too) |
+
+Both flags are **off by default**. Turn them on only after sandbox acceptance
+(see *Before going live*).
+
+## The Prestmit PIN is typed every time
+
+Every payout is a `POST /wallet/fiat/create-withdrawal` that needs the
+Prestmit account PIN (`currentAccountPIN`) and a 2FA code (`000000` when 2FA is off).
+Staff type both **for every send**. They are passed straight to the single
+request and then discarded. They are never stored, logged, audited or shown,
+and the PIN saved in the provider credentials is **never** used for payouts.
+
+## Why the deposit wallet is still not withdrawable
+
+The site wallet stays spend-only, as before (migration 018 removed
+deposit-wallet withdrawals). A customer bank payout is only for **gift-card
+sale proceeds**. The money is already in the partner wallet, and a BANK sale
+pays it from there *instead of* crediting the site wallet. No wallet balance is
+ever debited to fund a bank transfer, and wallet credit cannot be cashed out.
+
+## Customer flow
+
+1. On **Dashboard → Gift cards → Sell**, the seller saves a payout account:
+   they pick a bank from Prestmit's Nigerian bank list and enter a 10-digit NUBAN.
+   - The account is registered on the partner profile
+     (`POST /bank-accounts/naira/create`), and Prestmit resolves the holder name.
+   - The full number is stored encrypted, alongside a keyed fingerprint.
+     Only the bank name, last four digits and verified name are shown.
+   - Limits: one active account per customer and three changes per day.
+     The same real account cannot be linked to two customers.
+2. When quoting, the seller picks **NGN wallet credit** or **Bank transfer**.
+   - Bank transfer needs a verified account and an estimated payout of at least ₦1,000.
+   - The choice is frozen on the sale (`giftcard_sales.payout_method`).
+3. When Prestmit completes the trade, settlement works exactly as before
+   (margin, cap at the quote). A BANK sale then becomes `BANK_PAYOUT` and a
+   `prestmit_payouts` row is queued as `DUE`. The wallet is not credited.
+   - The amount is the settled net **truncated to whole naira**. The kobo stays
+     with the business.
+   - Fallback: if the final net is under ₦1,000, or the seller no longer has a
+     verified account, the sale is credited to the wallet as before.
+4. Staff open **Admin → Gift cards → Customer sales → Bank payouts**.
+   - Check that the Prestmit-verified name matches the customer.
+   - Type the PIN (and 2FA code), tick the confirmation box and press **Send via Prestmit**.
+5. The `giftcard_sales` cron (every 2 minutes) also checks in-flight payouts
+   against Prestmit's withdrawal history. It uses GET requests only and never re-sends.
+
+## Treasury flow
+
+**Admin → Providers → (Prestmit provider) → Treasury transfers**
+(`/admin/providers/{id}/payouts`):
+
+- The page shows three figures:
+  - **Partner balance**: Prestmit's reported NAIRA balance.
+  - **Owed to customers**: bank payouts in DUE, SENDING, PROCESSING or RETURNED.
+  - **Available to transfer**: the balance minus what is owed.
+- A transfer may not exceed *Available*. Money still owed to customers can't be
+  swept out. Transfers are serialised per provider with a database lock and limited
+  to five per staff member per hour.
+- Destinations are the ACTIVE accounts on the Prestmit profile. Add or remove
+  them in the Prestmit dashboard.
+- No local wallet, ledger or earnings row changes.
+
+The existing **View treasury (read only)** page is unchanged.
+
+## States
+
+```
+DUE ──send──▶ SENDING ──accepted──▶ PROCESSING ──COMPLETED──▶ PAID
+ ▲               │ refused (4xx)           └──REJECTED──▶ RETURNED (customer) / FAILED (treasury)
+ └───────────────┘ customer only (treasury → FAILED)
+DUE / RETURNED ──▶ WALLET_CREDITED (customer only)      any open ──▶ MANUAL_PAID
+```
+
+| Status | Meaning | What staff can do |
+| --- | --- | --- |
+| DUE | Owed, not sent. | Send · Pay as wallet credit · Mark paid manually |
+| SENDING | Request made; Prestmit's answer was **unclear** (timeout, 5xx, 409/429, no id). **May have been paid.** | Check status. After 15 minutes, and only if the Prestmit console shows **no** such payout, **Release**. This returns it to DUE with a new reference (treasury: FAILED). |
+| PROCESSING | Prestmit accepted it (PENDING / PENDING_CONFIRM). | Check status |
+| PAID | Prestmit COMPLETED it **with exactly our amount** and bank account. | — |
+| RETURNED | Prestmit rejected it, so the money is back in the partner wallet. | Queue again · Pay as wallet credit · Mark paid manually |
+| FAILED | A treasury transfer that was refused or rejected. | Create a new transfer |
+| MANUAL_PAID | Staff paid it outside Prestmit and recorded the reference. | — |
+| WALLET_CREDITED | The customer was paid as site wallet credit instead (idempotent ledger credit). | — |
+
+## Safety rules (tested in `tests/unit/PrestmitPayoutTest.php`)
+
+- **One send per claim.**
+  - DUE → SENDING is an audited compare-and-set, committed **before** the single HTTP request.
+  - Double clicks and two staff members cannot both send.
+  - Requests are never retried. A failed audit means nothing is sent.
+- **Unique reference per attempt.** Each attempt carries
+  `uniqueIdentifier = <payout public id>-<attempt>`, and reconciliation looks it up.
+  Several history rows with the same reference are treated as ambiguous and never guessed between.
+- **Strict PAID check.** A history row is PAID only when its amount equals ours
+  and its bank account id matches. Anything else is flagged for manual resolution.
+- **Refusals.** A definitive 4xx (wrong PIN or 2FA, validation, insufficient balance)
+  returns a customer payout to DUE. Provider error text is never shown, because
+  it may echo the PIN.
+- **Wallet-credit fallback.** It is only possible from DUE or RETURNED, where no
+  money can be in flight. It uses the sale's original idempotency key, so a sale
+  can never be paid both ways.
+
+## Before going live (sandbox acceptance)
+
+The Prestmit documentation disagrees with itself. Confirm these in sandbox with
+a small amount before enabling either flag:
+
+1. **Units.** The API reference documents `amount` as an integer in naira
+   (minimum 1000, example 2700, history shows `"2000.00"`); this module sends
+   whole naira. A guide page says "minor units". If that page were right, payouts
+   would send 100× *less*, never more. Also confirm `nairaBalance` is in naira:
+   the "available to transfer" guard relies on it.
+2. **Fees.** Prestmit may deduct a transfer fee. Confirm whether the history
+   amount is the gross we sent (required for PAID) or the net.
+3. **`partnersApiIdentifier` in withdrawal history.** If history doesn't echo
+   our `uniqueIdentifier`, an uncertain send can only be matched by staff in the
+   Prestmit console. It then stays SENDING until released or marked paid.
+4. **Base URLs.** The adapter uses `https://dev-api.prestmit.io/partners/v1`
+   (sandbox) and `https://api.prestmit.io/partners/v1` (live). Prestmit's current
+   OpenAPI spec lists `https://dev-2025.prestmit.io/api/partners/v1` and
+   `https://prestmit.com/api/partners/v1`. Confirm which your partner account uses
+   before enabling anything; this module does not change them.
+
+## Upgrading
+
+- Command line: `php index.php migrate latest`.
+- cPanel (no shell), from version 046: import
+  `database/upgrade-047-prestmit-payouts.sql` in phpMyAdmin after a backup.
+  It does nothing unless the database is at 046 or 047, and it is safe to re-run.

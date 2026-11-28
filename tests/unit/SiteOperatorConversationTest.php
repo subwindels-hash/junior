@@ -119,8 +119,8 @@ class SiteOperatorConversationTest extends TestCase
             array('I have a question', 'help'),
             array('Tell me about this website.', 'about'),
             array('What is this website?', 'about'),
-            array('What does Active Digital Hub do?', 'about'),
-            array('What is Active Digital Hub?', 'about'),
+            array('What does Windels Social Panel do?', 'about'),
+            array('What is Windels Social Panel?', 'about'),
             array('What can I do here?', 'about'),
             array('How does this website work?', 'how'),
         );
@@ -207,7 +207,7 @@ class SiteOperatorConversationTest extends TestCase
     public function websiteProvider()
     {
         return array(
-            array('What is Active Digital Hub?', 'about', null),
+            array('What is Windels Social Panel?', 'about', null),
             array('What services do you offer?', 'services', 'services'),
             array('How much does it cost?', 'pricing', 'pricing'),
             array('Where can I see the pricing?', 'pricing', 'pricing'),

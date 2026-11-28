@@ -619,12 +619,12 @@ class Users extends Admin_Controller {
             $this->load->library('MailService');
             $this->mailservice->enqueue_raw(
                 $user->email,
-                'Your Active Digital Hub account was deleted',
+                'Your Windels Social Panel account was deleted',
                 '<p>Hi '.htmlspecialchars((string)$user->username).',</p><p>'.
-                    'Your Active Digital Hub account was permanently deleted by an administrator. '.
+                    'Your Windels Social Panel account was permanently deleted by an administrator. '.
                     'Your sign-in, sessions and security keys no longer work. '.
                     'If you believe this was a mistake, contact support immediately.</p>',
-                'Hi '.$user->username.",\n\nYour Active Digital Hub account was permanently deleted by an "
+                'Hi '.$user->username.",\n\nYour Windels Social Panel account was permanently deleted by an "
                 ."administrator. Your sign-in, sessions and security keys no longer work. If you "
                 ."believe this was a mistake, contact support immediately.",
                 $user->username,
@@ -715,7 +715,7 @@ class Users extends Admin_Controller {
             $this->load->library('MailService');
             $this->mailservice->enqueue_raw(
                 $user->email,
-                'Your Active Digital Hub account: '.$title,
+                'Your Windels Social Panel account: '.$title,
                 '<p>Hi '.htmlspecialchars((string)$user->username).',</p><p>'.
                     htmlspecialchars($body).'</p>',
                 'Hi '.$user->username.",\n\n".$body,

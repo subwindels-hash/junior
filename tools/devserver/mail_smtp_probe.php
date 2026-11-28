@@ -119,10 +119,10 @@ $ci = new class {
                 $map = array(
                     'mail_transport'  => 'smtp',
                     'mail_from_email' => 'noreply@marvy.test',
-                    'mail_from_name'  => 'Active Digital Hub',
+                    'mail_from_name'  => 'Windels Social Panel',
                     'mail_helo'       => '',
                     'support_email'   => 'support@marvy.test',
-                    'site_name'       => 'Active Digital Hub',
+                    'site_name'       => 'Windels Social Panel',
                 );
                 return array_key_exists($key, $map) ? $map[$key] : $default;
             }

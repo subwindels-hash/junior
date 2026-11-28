@@ -8,7 +8,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Under maintenance · Active Digital Hub</title>
+<title>Under maintenance · Windels Social Panel</title>
 <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
 <style>
 *{box-sizing:border-box}
@@ -42,11 +42,11 @@ p{color:#475569;margin:0 auto 1.5rem;max-width:30rem}
   <div class="wrap">
     <a class="brand" href="/">
       <img src="/assets/brand/logo-icon.svg" alt="" width="34" height="34">
-      Active Digital Hub
+      Windels Social Panel
     </a>
     <div><span class="code">Maintenance</span></div>
     <h1>We&rsquo;ll be back shortly</h1>
-    <p>Active Digital Hub is currently undergoing maintenance. Orders, the wallet and the catalogue are temporarily unavailable. Please check back in a few minutes.</p>
+    <p>Windels Social Panel is currently undergoing maintenance. Orders, the wallet and the catalogue are temporarily unavailable. Please check back in a few minutes.</p>
     <div class="actions">
       <a class="btn btn-primary" href="/">Try again</a>
       <a class="btn btn-secondary" href="/admin/login">Staff sign in</a>
@@ -54,7 +54,7 @@ p{color:#475569;margin:0 auto 1.5rem;max-width:30rem}
     </div>
   </div>
   <footer class="ws-err-footer">
-    <p>&copy; <?php echo date('Y'); ?> Active Digital Hub ·
+    <p>&copy; <?php echo date('Y'); ?> Windels Social Panel ·
       <a href="/terms">Terms</a> ·
       <a href="/privacy">Privacy</a> ·
       <a href="/refund-policy">Refunds</a> ·

@@ -1,6 +1,6 @@
 {
-  "name": "Active Digital Hub",
-  "short_name": "Active Hub",
+  "name": "Windels Social Panel",
+  "short_name": "Windels",
   "description": "Prepaid commerce platform for SMM, VTU and digital goods.",
   "start_url": "/",
   "display": "standalone",

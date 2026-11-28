@@ -103,7 +103,7 @@ check('the ink on navy is white', /--ws-navy-ink:\s*#ffffff/.test(css.text));
 console.log('\n── The old brand name is gone');
 const stillBranded = PUBLIC_PAGES.filter((u) => /WINDELSOCIALS/i.test(fetched[u].text));
 check('no public page says WINDELSOCIALS', stillBranded.length === 0, stillBranded.join(', '));
-check('homepage uses the Active Digital Hub brand', /Active Digital Hub/.test(fetched['/'].text));
+check('homepage uses the Windels Social Panel brand', /Windels Social Panel/.test(fetched['/'].text));
 
 /* ================== 4 · the sign-in panel's arrangement ================== */
 
