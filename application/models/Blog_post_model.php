@@ -3,6 +3,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 class Blog_post_model extends MY_Model {
     protected $table = 'blog_posts';
+    protected $legacy_brand_fields = array('title', 'excerpt', 'content', 'meta_title', 'meta_description');
 
     public function published($category_slug = null, $limit = 20, $offset = 0) {
         // Resolve the category BEFORE the post conditions are staged: the query
@@ -16,7 +17,9 @@ class Blog_post_model extends MY_Model {
 
         $this->db->where('status', 'PUBLISHED')->where('published_at <=', gmdate('Y-m-d H:i:s'));
         if ($category_id !== null) $this->db->where('category_id', $category_id);
-        return $this->db->order_by('published_at', 'DESC')->limit($limit, $offset)->get($this->table)->result();
+        return $this->normalize_legacy_brand_rows(
+            $this->db->order_by('published_at', 'DESC')->limit($limit, $offset)->get($this->table)->result()
+        );
     }
 
     public function count_published($category_slug = null) {
@@ -38,8 +41,10 @@ class Blog_post_model extends MY_Model {
     }
 
     public function find_published($slug) {
-        return $this->db->where('slug', $slug)->where('status','PUBLISHED')
-            ->where('published_at <=', gmdate('Y-m-d H:i:s'))->get($this->table)->row();
+        return $this->normalize_legacy_brand_row(
+            $this->db->where('slug', $slug)->where('status','PUBLISHED')
+                ->where('published_at <=', gmdate('Y-m-d H:i:s'))->get($this->table)->row()
+        );
     }
 
     public function increment_views($id) {
@@ -56,7 +61,7 @@ class Blog_post_model extends MY_Model {
      */
     public function admin_search(array $filters, $limit = 25, $offset = 0){
         $this->admin_filters($filters);
-        return $this->db
+        return $this->normalize_legacy_brand_rows($this->db
             ->select('blog_posts.id, blog_posts.public_id, blog_posts.title, blog_posts.slug,
                       blog_posts.excerpt, blog_posts.status, blog_posts.views,
                       blog_posts.published_at, blog_posts.created_at, blog_posts.category_id,
@@ -66,7 +71,7 @@ class Blog_post_model extends MY_Model {
             ->join('users', 'users.id = blog_posts.author_id', 'left')
             ->order_by('blog_posts.created_at', 'DESC')
             ->limit($limit, $offset)
-            ->get()->result();
+            ->get()->result());
     }
 
     public function admin_count(array $filters){

@@ -48,6 +48,11 @@ class Tickets extends Admin_Controller {
             ->where('is_active', 1)
             ->order_by('template_key', 'ASC')
             ->get('email_templates')->result();
+        if (function_exists('marvy_replace_legacy_brand_row')) {
+            foreach ($templates as $tpl) {
+                marvy_replace_legacy_brand_row($tpl, array('subject', 'body_html', 'body_text'));
+            }
+        }
 
         $this->load->view('layouts/app', array(
             'title'        => 'Customer messages',

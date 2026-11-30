@@ -62,8 +62,7 @@ class Setting_model extends MY_Model {
 
         $out = array();
         foreach ($this->db->get($this->table)->result() as $row) {
-            $val = json_decode($row->setting_value, TRUE);
-            $out[$row->setting_key] = (is_array($val) && array_key_exists('value', $val)) ? $val['value'] : $val;
+            $out[$row->setting_key] = $this->decode_setting_row($row);
         }
         return self::$cache = $out;
     }
@@ -136,8 +135,7 @@ class Setting_model extends MY_Model {
         if (!$this->settings_table_exists()) return array();
         $out = array();
         foreach ($this->db->where('category', $category)->get($this->table)->result() as $row) {
-            $val = json_decode($row->setting_value, TRUE);
-            $out[$row->setting_key] = (is_array($val) && array_key_exists('value', $val)) ? $val['value'] : $val;
+            $out[$row->setting_key] = $this->decode_setting_row($row);
         }
         return $out;
     }
@@ -147,9 +145,17 @@ class Setting_model extends MY_Model {
         if (!$this->settings_table_exists()) return array();
         $out = array();
         foreach ($this->db->where('is_public', 1)->get($this->table)->result() as $row) {
-            $val = json_decode($row->setting_value, TRUE);
-            $out[$row->setting_key] = (is_array($val) && array_key_exists('value', $val)) ? $val['value'] : $val;
+            $out[$row->setting_key] = $this->decode_setting_row($row);
         }
         return $out;
+    }
+
+    private function decode_setting_row($row) {
+        $val = json_decode($row->setting_value, TRUE);
+        $decoded = (is_array($val) && array_key_exists('value', $val)) ? $val['value'] : $val;
+        if (is_string($decoded) && !preg_match('/(_secret|_key|_hash|password|token)$/i', (string)$row->setting_key)) {
+            $decoded = $this->normalize_legacy_brand_text($decoded);
+        }
+        return $decoded;
     }
 }

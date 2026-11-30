@@ -12,7 +12,7 @@
 
   <section class="card" id="logo">
     <h2 class="card-title">Logo</h2>
-    <p class="muted">On light surfaces, the mark pairs a white A on brand blue; on blue menus and footers it switches to a white tile with a deep-blue A so it remains distinct. The public header, footer, auth shell and assistant load the same assets through <code>partials/brand_logo.php</code>.</p>
+    <p class="muted">On light surfaces, the mark pairs a white W on brand blue; on blue menus and footers it switches to a white tile with a deep-blue W so it remains distinct. The public header, footer, auth shell and assistant load the same assets through <code>partials/brand_logo.php</code>.</p>
     <div class="grid grid-3 mt-4">
       <div class="card" style="background:#fff">
         <?php $this->load->view('partials/brand_logo', array('variant'=>'horizontal','height'=>48,'class'=>'ws-logo-lg')); ?>

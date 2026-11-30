@@ -139,6 +139,11 @@ class Content extends Admin_Controller {
     public function email_templates() {
         $this->require_perm('settings.manage');
         $rows = $this->db->order_by('template_key', 'ASC')->get('email_templates')->result();
+        if (function_exists('marvy_replace_legacy_brand_row')) {
+            foreach ($rows as $r) {
+                marvy_replace_legacy_brand_row($r, array('subject', 'body_html', 'body_text'));
+            }
+        }
         $this->render('email', 'admin/content/email_templates', 'Email templates', array(
             'rows' => $rows,
             'page_description' => 'Subjects and bodies used by MailService. Variables like {{username}} stay in the text.',

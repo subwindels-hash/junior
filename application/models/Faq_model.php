@@ -3,11 +3,14 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 class Faq_model extends MY_Model {
     protected $table = 'faqs';
+    protected $legacy_brand_fields = array('question', 'answer');
 
     public function active($category = null) {
         $this->db->where('is_active', 1);
         if ($category) $this->db->where('category', $category);
-        return $this->db->order_by('sorting', 'ASC')->order_by('id','ASC')->get($this->table)->result();
+        return $this->normalize_legacy_brand_rows(
+            $this->db->order_by('sorting', 'ASC')->order_by('id','ASC')->get($this->table)->result()
+        );
     }
 
     public function categories() {
@@ -21,11 +24,11 @@ class Faq_model extends MY_Model {
     /** Every entry, active or not, in the order customers would see them. */
     public function admin_search(array $filters, $limit = 25, $offset = 0){
         $this->admin_filters($filters);
-        return $this->db
+        return $this->normalize_legacy_brand_rows($this->db
             ->order_by('faqs.sorting', 'ASC')
             ->order_by('faqs.id', 'ASC')
             ->limit($limit, $offset)
-            ->get()->result();
+            ->get()->result());
     }
 
     public function admin_count(array $filters){

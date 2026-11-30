@@ -48,6 +48,9 @@ class MailService {
         }
 
         $variables = array_merge($this->global_variables(), $variables);
+        if (function_exists('marvy_replace_legacy_brand_row')) {
+            marvy_replace_legacy_brand_row($row, array('subject', 'body_html', 'body_text'));
+        }
         $subject = $this->interpolate($row->subject, $variables);
         $html    = $this->interpolate($row->body_html, $variables);
         $text    = $row->body_text ? $this->interpolate($row->body_text, $variables) : self::readable_text($html);

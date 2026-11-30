@@ -420,4 +420,47 @@ class AdminSettingsTest extends TestCase
         $this->assertStringContainsString('$this->audit(', $src);
         $this->assertStringContainsString('Audit_log_model', $src);
     }
+
+    public function testLegacyDatabaseRowsRenderAsWindelsSocialPanelWithoutTouchingSecrets()
+    {
+        $legacy = 'Active'.' Digital'.' Hub';
+        $app = $this->app();
+
+        $app->Setting_model->set('site_name', $legacy, 'general', 1);
+        $app->Setting_model->set('giftcard_sender_name', $legacy, 'general', 0);
+        $app->Setting_model->set('homepage_cta_band_body', 'Join '.$legacy.' today.', 'appearance', 1);
+        $app->Setting_model->set('stripe_webhook_secret', 'whsec_'.$legacy, 'payments', 0);
+        Setting_model::flush_cache();
+
+        $this->assertSame('Windels Social Panel', $app->Setting_model->get('site_name'));
+        $this->assertSame('Windels Social Panel', $app->Setting_model->get('giftcard_sender_name'));
+        $this->assertSame('Join Windels Social Panel today.', $app->Setting_model->get('homepage_cta_band_body'));
+        $this->assertSame('whsec_'.$legacy, $app->Setting_model->get('stripe_webhook_secret'),
+            'secret settings must never be rewritten by brand normalisation');
+
+        $app->load->model('Faq_model');
+        $app->db->insert('faqs', array(
+            'question'  => 'What is '.$legacy.'?',
+            'answer'    => $legacy.' is a prepaid digital commerce platform.',
+            'category'  => 'General',
+            'sorting'   => 1,
+            'is_active' => 1,
+        ));
+        $faqs = $app->Faq_model->active();
+        $this->assertNotEmpty($faqs);
+        $this->assertSame('What is Windels Social Panel?', $faqs[0]->question);
+        $this->assertSame('Windels Social Panel is a prepaid digital commerce platform.', $faqs[0]->answer);
+
+        $app->load->model('Managed_page_model');
+        $app->Managed_page_model->store('about', array(
+            'title'            => 'About '.$legacy,
+            'body_html'        => '<p>Welcome to '.$legacy.'.</p>',
+            'meta_description' => $legacy.' overview.',
+            'is_published'     => 1,
+        ));
+        $page = $app->Managed_page_model->published('about');
+        $this->assertSame('About Windels Social Panel', $page->title);
+        $this->assertSame('<p>Welcome to Windels Social Panel.</p>', $page->body_html);
+        $this->assertSame('Windels Social Panel overview.', $page->meta_description);
+    }
 }

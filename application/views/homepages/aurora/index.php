@@ -118,7 +118,7 @@ $faqs = array_merge($lead_faqs, $faqs);
       </div>
     </div>
     <div class="ws-landing-hero-visual">
-      <img src="<?=base_url('assets/images/home/dashboard-mockup.png')?>" width="1280" height="800" alt="Windels Social Panel customer dashboard showing wallet, orders and quick actions." fetchpriority="high">
+      <img src="<?=base_url('assets/images/home/dashboard-mockup.png')?>?v=wsp2" width="1280" height="800" alt="Windels Social Panel customer dashboard showing wallet, orders and quick actions." fetchpriority="high">
     </div>
   </div>
 </section>
@@ -263,7 +263,7 @@ $faqs = array_merge($lead_faqs, $faqs);
       <p class="lede">Wallet, quick actions, recent orders and service modules use the same layout you already saw after login. The homepage mockup is that dashboard, not a different product.</p>
       <a class="btn btn-primary" href="<?=site_url($cu ? 'dashboard' : 'register')?>"><?=$cu ? 'Go to dashboard' : 'Create free account'?></a>
     </div>
-    <img src="<?=base_url('assets/images/home/dashboard-mockup.png')?>" width="1280" height="800" alt="Dashboard overview with statistics and recent orders.">
+    <img src="<?=base_url('assets/images/home/dashboard-mockup.png')?>?v=wsp2" width="1280" height="800" alt="Dashboard overview with statistics and recent orders.">
   </div>
 </section>
 
