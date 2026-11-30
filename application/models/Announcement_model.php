@@ -3,6 +3,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 class Announcement_model extends MY_Model {
     protected $table = 'announcements';
+    protected $legacy_brand_fields = array('title', 'content');
 
     /** Active announcements visible to an audience at this moment. */
     public function visible($audience = 'all') {
@@ -19,7 +20,9 @@ class Announcement_model extends MY_Model {
                 ->where('audience', 'all')->or_where('audience', $audience)->or_where('audience IS NULL', null, false)
             ->group_end();
         }
-        return $this->db->order_by('severity', 'DESC')->order_by('created_at','DESC')->get($this->table)->result();
+        return $this->normalize_legacy_brand_rows(
+            $this->db->order_by('severity', 'DESC')->order_by('created_at','DESC')->get($this->table)->result()
+        );
     }
 
     /* ---------------------------- admin editor --------------------------- */
@@ -27,10 +30,10 @@ class Announcement_model extends MY_Model {
     /** Every announcement, including expired and switched-off ones. */
     public function admin_search(array $filters, $limit = 25, $offset = 0){
         $this->admin_filters($filters);
-        return $this->db
+        return $this->normalize_legacy_brand_rows($this->db
             ->order_by('announcements.created_at', 'DESC')
             ->limit($limit, $offset)
-            ->get()->result();
+            ->get()->result());
     }
 
     public function admin_count(array $filters){

@@ -25,7 +25,7 @@ $plans = SiteOperatorKnowledge::pricing_plans();
     <div class="grid grid-3">
       <?php foreach ($plans as $plan): ?>
       <article class="card ws-plan">
-        <img class="ws-plan-icon" src="<?=base_url('assets/brand/logo-icon.svg')?>" alt="" width="48" height="48">
+        <img class="ws-plan-icon" src="<?=base_url('assets/brand/logo-icon.svg')?>?v=wsp2" alt="" width="48" height="48">
         <span class="badge <?=$plan['status']==='available'?'badge-success':'badge-brand'?>">
           <?=$plan['status']==='available'?'Available':'Contact sales'?>
         </span>

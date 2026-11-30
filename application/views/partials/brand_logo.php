@@ -24,7 +24,7 @@ foreach ($candidates as $candidate) {
 if ($file === null) $file = $files['horizontal'][1];
 
 $custom = function_exists('marvy_brand_setting') ? marvy_brand_setting('brand_logo_url') : null;
-$src = (!empty($custom) && $variant !== 'icon') ? $custom : base_url('assets/brand/'.$file);
+$src = (!empty($custom) && $variant !== 'icon') ? $custom : base_url('assets/brand/'.$file).'?v=wsp2';
 $h = isset($height) ? (int)$height : ($variant === 'icon' ? 32 : 36);
 $alt = ($variant === 'icon') ? '' : $site;
 $class = isset($class) ? $class : 'ws-logo';

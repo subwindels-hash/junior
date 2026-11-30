@@ -83,7 +83,7 @@ class SiteChromeTest extends TestCase
         $this->assertStringContainsString('fill="#ffffff"', $dark_logo,
             'the wordmark and tile must stay bright on the blue menu/footer');
         $this->assertStringContainsString('fill="#0b3f91"', $dark_logo,
-            'the A mark must contrast against the white tile');
+            'the W mark must contrast against the white tile');
         $this->assertStringContainsString('fill="#ffffff"', $icon_logo,
             'the sidebar icon tile must be white for contrast');
 
@@ -383,5 +383,98 @@ class SiteChromeTest extends TestCase
             $this->assertStringContainsString('aria-label="Chat with WIL on WhatsApp', $src, $file);
             $this->assertStringNotContainsString('WINDELS INNOVATIONS LIMITED', $src, $file);
         }
+    }
+
+    public function testDashboardMockupCarriesWindelsSocialPanelBranding()
+    {
+        $legacy = 'Active'.' Digital'.' Hub';
+        $svg_path = self::$root.'/assets/images/home/dashboard-mockup.svg';
+        $png_path = self::$root.'/assets/images/home/dashboard-mockup.png';
+        $this->assertFileExists($svg_path);
+        $this->assertFileExists($png_path);
+
+        $svg = file_get_contents($svg_path);
+        $this->assertStringContainsString('Windels Social Panel', $svg);
+        $this->assertStringContainsString('>W</text>', $svg);
+        $this->assertStringContainsString('#WSP-10248', $svg);
+        $this->assertStringNotContainsStringIgnoringCase($legacy, $svg);
+        $this->assertStringNotContainsString('#ADH-', $svg);
+        $this->assertStringNotContainsString('>AD</text>', $svg);
+
+        $info = getimagesize($png_path);
+        $this->assertNotFalse($info, 'dashboard-mockup.png must decode');
+        $this->assertSame(1280, $info[0]);
+        $this->assertSame(800, $info[1]);
+        $this->assertSame('image/png', $info['mime']);
+
+        $aurora = $this->view('homepages/aurora/index.php');
+        $this->assertSame(2, substr_count($aurora, "dashboard-mockup.png')?>?v=wsp2"),
+            'both Aurora mockup placements must carry the cache-busting query');
+        $this->assertStringContainsString("?v=wsp2", $this->view('partials/brand_logo.php'));
+        $this->assertStringContainsString("?v=wsp2", $this->view('partials/icons_meta.php'));
+    }
+
+    public function testNoRetiredBrandRemainsInRepository()
+    {
+        $legacy = 'Active'.' Digital'.' Hub';
+        $legacy_slug = 'active-'.'digital-'.'hub';
+        $dirs = array('application', 'assets', 'database', 'docs', 'tools', 'tests', 'cron');
+        $text_exts = array('php', 'sql', 'md', 'txt', 'js', 'mjs', 'css', 'svg', 'html', 'json', 'webmanifest', 'xml', 'yml', 'yaml', 'example', 'sh');
+
+        $this->assertFileExists(self::$root.'/docs/windels-social-panel-concept.png');
+        $this->assertFileDoesNotExist(self::$root.'/docs/'.$legacy_slug.'-concept.png');
+
+        foreach ($dirs as $dir) {
+            if (!is_dir(self::$root.'/'.$dir)) continue;
+            $it = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator(self::$root.'/'.$dir, FilesystemIterator::SKIP_DOTS)
+            );
+            foreach ($it as $file) {
+                $rel = substr($file->getPathname(), strlen(self::$root) + 1);
+                $this->assertStringNotContainsStringIgnoringCase($legacy, $rel, 'Retired brand in path '.$rel);
+                $this->assertStringNotContainsStringIgnoringCase($legacy_slug, $rel, 'Retired brand slug in path '.$rel);
+                if (!$file->isFile()) continue;
+                $ext = strtolower($file->getExtension());
+                if (!in_array($ext, $text_exts, true)) continue;
+                $contents = file_get_contents($file->getPathname());
+                $this->assertStringNotContainsStringIgnoringCase(
+                    $legacy,
+                    $contents,
+                    'Retired brand found in '.$rel
+                );
+                $this->assertStringNotContainsStringIgnoringCase(
+                    $legacy_slug,
+                    $contents,
+                    'Retired brand slug found in '.$rel
+                );
+            }
+        }
+    }
+
+    public function testLegacyDatabaseStringsNormaliseToWindelsSocialPanelAtRuntime()
+    {
+        $legacy = 'Active'.' Digital'.' Hub';
+        if (!defined('BASEPATH')) define('BASEPATH', self::$root.'/system/');
+        require_once self::$root.'/application/helpers/marvy_helper.php';
+
+        $this->assertSame(
+            'What is Windels Social Panel?',
+            marvy_replace_legacy_brand('What is '.$legacy.'?')
+        );
+        $row = (object)array(
+            'question' => 'What is '.$legacy.'?',
+            'answer'   => $legacy.' is a prepaid digital commerce platform.',
+        );
+        marvy_replace_legacy_brand_row($row, array('question', 'answer'));
+        $this->assertSame('What is Windels Social Panel?', $row->question);
+        $this->assertSame('Windels Social Panel is a prepaid digital commerce platform.', $row->answer);
+
+        $sql = file_get_contents(self::$root.'/database/upgrade-branding-windels-social-panel.sql');
+        foreach (array('UPDATE settings', 'UPDATE faqs', 'UPDATE managed_pages',
+                       'UPDATE announcements', 'UPDATE blog_posts', 'UPDATE email_templates') as $stmt) {
+            $this->assertStringContainsString($stmt, $sql);
+        }
+        $this->assertStringNotContainsString('@legacy_brand', $sql,
+            'upgrade SQL statements must be self-contained without session variables that evaluate to NULL when pasted one by one');
     }
 }

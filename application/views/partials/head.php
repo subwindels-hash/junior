@@ -60,7 +60,7 @@ $sd_org = array(
     '@type'    => 'Organization',
     'name'     => $site_name,
     'url'      => site_url(),
-    'logo'     => base_url('assets/brand/logo.svg'),
+    'logo'     => base_url('assets/brand/logo.svg').'?v=wsp2',
     'description' => $site_tag,
 );
 $sd_web = array(
@@ -68,7 +68,7 @@ $sd_web = array(
     '@type'    => 'WebSite',
     'name'     => $site_name,
     'url'      => site_url(),
-    'publisher' => array('@type' => 'Organization', 'name' => $site_name, 'logo' => base_url('assets/brand/logo.svg')),
+    'publisher' => array('@type' => 'Organization', 'name' => $site_name, 'logo' => base_url('assets/brand/logo.svg').'?v=wsp2'),
 );
 ?>
 <script type="application/ld+json" <?=csp_nonce_attr()?>><?=json_encode($sd_org, JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE)?></script>

@@ -12,6 +12,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 class Managed_page_model extends MY_Model {
 
     protected $table = 'managed_pages';
+    protected $legacy_brand_fields = array('title', 'body_html', 'meta_description');
 
     /**
      * The pages an administrator may override.
@@ -46,14 +47,18 @@ class Managed_page_model extends MY_Model {
      */
     public function published($key) {
         if (!$this->table_ready()) return null;
-        return $this->db->where('page_key', $key)->where('is_published', 1)
-                        ->get($this->table)->row();
+        return $this->normalize_legacy_brand_row(
+            $this->db->where('page_key', $key)->where('is_published', 1)
+                     ->get($this->table)->row()
+        );
     }
 
     /** Any override for a page, published or not (admin editing). */
     public function find($key) {
         if (!$this->table_ready()) return null;
-        return $this->db->where('page_key', $key)->get($this->table)->row();
+        return $this->normalize_legacy_brand_row(
+            $this->db->where('page_key', $key)->get($this->table)->row()
+        );
     }
 
     /** Every override, keyed by page_key, for the admin index. */
@@ -61,7 +66,7 @@ class Managed_page_model extends MY_Model {
         if (!$this->table_ready()) return array();
         $out = array();
         foreach ($this->db->get($this->table)->result() as $row) {
-            $out[$row->page_key] = $row;
+            $out[$row->page_key] = $this->normalize_legacy_brand_row($row);
         }
         return $out;
     }

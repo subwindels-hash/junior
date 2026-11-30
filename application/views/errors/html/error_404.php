@@ -31,7 +31,7 @@ a{color:#1877f2}
     <a href="/login">Log in</a>
   </nav>
   <div class="wrap">
-    <a class="brand" href="/"><img src="/assets/brand/logo-icon.svg" alt="" width="42" height="42">Windels Social Panel</a>
+    <a class="brand" href="/"><img src="/assets/brand/logo-icon.svg?v=wsp2" alt="" width="42" height="42">Windels Social Panel</a>
     <p>404</p>
     <h1><?php echo htmlspecialchars(isset($heading) ? $heading : 'Page not found'); ?></h1>
     <p><?php echo isset($message) ? $message : 'That address is not a page on Windels Social Panel.'; ?></p>

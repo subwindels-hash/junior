@@ -9,7 +9,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Under maintenance · Windels Social Panel</title>
-<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/brand/favicon.svg?v=wsp2" type="image/svg+xml">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#0f172a;background:radial-gradient(900px 280px at 12% -10%,#dbeafe,transparent 60%),radial-gradient(700px 240px at 92% 0,#eff6ff,transparent 55%),#fff;line-height:1.6;-webkit-font-smoothing:antialiased}
@@ -41,7 +41,7 @@ p{color:#475569;margin:0 auto 1.5rem;max-width:30rem}
   </nav>
   <div class="wrap">
     <a class="brand" href="/">
-      <img src="/assets/brand/logo-icon.svg" alt="" width="34" height="34">
+      <img src="/assets/brand/logo-icon.svg?v=wsp2" alt="" width="34" height="34">
       Windels Social Panel
     </a>
     <div><span class="code">Maintenance</span></div>

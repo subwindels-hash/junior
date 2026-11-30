@@ -112,7 +112,33 @@ if (!function_exists('marvy_brand_logo')) {
         $file = $map[$variant] ?? $map['horizontal'];
         $path = FCPATH.'assets/brand/'.$file;
         if (!is_file($path)) $file = $map['horizontal'];
-        return base_url('assets/brand/'.$file);
+        return base_url('assets/brand/'.$file).'?v=wsp2';
+    }
+}
+
+if (!function_exists('marvy_replace_legacy_brand')) {
+    /**
+     * Replace pre-rebrand database strings with the canonical Windels Social Panel
+     * brand so existing installations never surface the retired brand name.
+     */
+    function marvy_replace_legacy_brand($value) {
+        $legacy = 'Active'.' Digital'.' Hub';
+        if (!is_string($value) || $value === '' || stripos($value, $legacy) === false) {
+            return $value;
+        }
+        return preg_replace('/'.preg_quote($legacy, '/').'/i', 'Windels Social Panel', $value);
+    }
+}
+
+if (!function_exists('marvy_replace_legacy_brand_row')) {
+    function marvy_replace_legacy_brand_row($row, array $fields) {
+        if (!is_object($row)) return $row;
+        foreach ($fields as $field) {
+            if (isset($row->$field) && is_string($row->$field)) {
+                $row->$field = marvy_replace_legacy_brand($row->$field);
+            }
+        }
+        return $row;
     }
 }
 

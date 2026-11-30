@@ -72,7 +72,7 @@ function layout(title, desc, body, extra = '') {
 <meta name="csrf-name" content="csrf_marvy">
 <meta name="csrf-token" content="preview">
 <meta name="csrf-endpoint" content="/csrf">
-<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/brand/favicon.svg?v=wsp2" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/css/design-system.css">
 </head>
 <body>
@@ -90,7 +90,7 @@ function layout(title, desc, body, extra = '') {
 </div>
 <nav class="ws-public-nav ws-sticky-below-announce" aria-label="Primary">
   <div class="ws-public-nav-inner">
-    <a class="ws-brand" href="/"><img class="ws-logo" src="/assets/brand/logo-dark.svg" alt="Windels Social Panel" height="32" width="240"></a>
+    <a class="ws-brand" href="/"><img class="ws-logo" src="/assets/brand/logo-dark.svg?v=wsp2" alt="Windels Social Panel" height="32" width="240"></a>
     <div class="ws-nav-links">
       <a href="/services">Services</a><a href="/pricing">Pricing</a><a href="/faq">FAQ</a><a href="/blog">Blog</a><a href="/contact">Contact</a>
     </div>
@@ -113,7 +113,7 @@ function layout(title, desc, body, extra = '') {
   <div class="container">
     <div class="ws-footer-grid">
       <div>
-        <a class="ws-brand" href="/"><img class="ws-logo" src="/assets/brand/logo-dark.svg" alt="Windels Social Panel" height="40" width="176"></a>
+        <a class="ws-brand" href="/"><img class="ws-logo" src="/assets/brand/logo-dark.svg?v=wsp2" alt="Windels Social Panel" height="40" width="176"></a>
         <p class="muted mt-2">A prepaid reseller panel for social-media services, Nigerian VTU, virtual numbers, identity checks, gift cards and a platform-owned marketplace.</p>
         ${socialRow}
       </div>

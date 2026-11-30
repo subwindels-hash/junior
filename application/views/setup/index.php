@@ -67,7 +67,7 @@ foreach ($checks as $c) { if ($c['status'] === 'fail') $failed++; }
   </div>
 </div>
 <main>
-  <a class="brand" href="/"><img src="/assets/brand/logo-icon.svg" alt="" width="42" height="42">Windels Social Panel</a>
+  <a class="brand" href="/"><img src="/assets/brand/logo-icon.svg?v=wsp2" alt="" width="42" height="42">Windels Social Panel</a>
   <h1>Deployment setup</h1>
   <p class="lede">
     Everything below is read from <code>.env</code> and the database. Nothing on this page
