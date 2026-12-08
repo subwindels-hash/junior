@@ -30,6 +30,7 @@ class SmmAdapterTest extends TestCase
             eval('function &get_instance(){ return $GLOBALS["__fake_ci"]; }');
         }
         if (!function_exists('log_message')) eval('function log_message($l,$m){}');
+        require_once self::$root.'/application/helpers/marvy_helper.php';
         require_once self::$root.'/application/libraries/ProviderAdapterInterface.php';
         require_once self::$root.'/application/libraries/StandardSmmAdapter.php';
         require_once self::$root.'/application/libraries/MockProviderAdapter.php';

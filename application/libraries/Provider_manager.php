@@ -42,6 +42,7 @@ class Provider_manager {
         self::FAMILY_NUMBER => array(
             'MOCK_NUMBER' => array('MockNumberAdapter', 'MockNumberAdapter.php'),
             'FIVESIM'     => array('FiveSimAdapter', 'FiveSimAdapter.php'),
+            'HEROSMS'     => array('HeroSmsAdapter', 'HeroSmsAdapter.php'),
         ),
         self::FAMILY_IDENTITY => array(
             'MOCK_IDENTITY' => array('MockIdentityAdapter', 'MockIdentityAdapter.php'),

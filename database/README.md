@@ -2,10 +2,11 @@
 
 | File | What it is |
 | --- | --- |
-| **`marvysocials.sql`** | The **complete database for a new installation**: full schema plus required roles, permissions, settings, payment methods, catalogues, migration bookkeeping, and first-login accounts. It is derived from `application/migrations/*.php` and `application/seeds/Core_seeder.php` by `php tools/build_production_sql.php`; never edit it by hand. |
+| **`marvysocials.sql`** | The **complete database for a new installation**: full schema plus required roles, permissions, settings, payment methods, catalogues and migration bookkeeping; **no user accounts**. It is derived from `application/migrations/*.php` and `application/seeds/Core_seeder.php` by `php tools/build_production_sql.php`; never edit it by hand. |
 | **`upgrade-042-deposit-currency.sql`** | A small, repeatable upgrade for an **existing installation** missing migration 042’s four payment settlement columns. It preserves users, balances, payments, settings, credentials, and all other live data. |
 | **`upgrade-046-prestmit.sql`** | Existing installs at 044/045 → 046 (Prestmit gift-card sales). |
 | **`upgrade-047-prestmit-payouts.sql`** | Existing installs at 046 → 047 (Prestmit bank payouts and treasury transfers). No-op at any other version; safe to rerun. |
+| **`upgrade-048-number-claims.sql`** | Existing installs at 047 → 048 (unique number activation claims). No-op at any other version; safe to rerun. |
 | **`schema_verification.php`** | Read-only comparison of a live database with `marvysocials.sql`: every table, column/type, index, and foreign key. The same checks run in the browser at `/deploy-verify.php`. |
 | `README.md` | This file. |
 
@@ -16,11 +17,22 @@
 3. Configure `.env` and open `/deploy-verify.php`.
 4. When every check passes, delete `deploy-verify.php`.
 
-First-login credentials are printed at the top of `marvysocials.sql`. Change
-them immediately, or use `/setup` with `VP_SETUP_TOKEN` as described in
-`docs/cpanel-deployment.md`.
+Create the first administrator through `/setup` over HTTPS with a private,
+high-entropy `VP_SETUP_TOKEN`; remove the token after setup. See
+`docs/cpanel-deployment.md` for the steps and proxy-security requirements.
 
-## Existing installation: upgrade to migration 042
+## Existing installations: upgrade to migration 048
+
+Back up first and pause requests and workers on all nodes. Do not import the
+new-install SQL over live data. Prefer `php index.php migrate latest`. For a
+phpMyAdmin-only upgrade at version 044 or later, import 046 (from 044/045),
+047 (from 046), and `upgrade-048-number-claims.sql` (from 047) in order as
+needed. Check the resulting migration version after each import; out-of-order
+scripts deliberately do nothing. Older databases must apply every missing
+migration through 044 first. Update all application nodes before resuming
+purchases or workers. Rehearse the upgrade against a backed-up staging copy.
+
+## Existing installations: migration 042 repair
 
 Do **not** import the full `marvysocials.sql` over a live database. It is a
 new-install database and includes seed records; it is not a general-purpose
@@ -34,10 +46,11 @@ upgrade script.
 4. Open `/deploy-verify.php`. Confirm the schema is healthy, then delete the
    verifier.
 
-The upgrade file can be run more than once. It adds each missing column only
+The 042 repair can be run more than once. It adds each missing column only
 when necessary, backfills old payments without changing what customers paid,
 and advances the migration version without moving a database already beyond
-version 42 backwards.
+version 42 backwards. It does not apply missing migrations before or after
+042, so do not use it to skip intervening schema upgrades.
 
 ## Development / CI
 

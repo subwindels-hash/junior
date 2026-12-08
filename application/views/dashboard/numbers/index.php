@@ -10,14 +10,7 @@
   <p class="muted text-sm mb-4">Wallet balance:
     <strong><?=marvy_money($wallet->balance, $wallet->currency ?? marvy_base_currency())?></strong></p>
 
-  <?php if (empty($countries) || empty($products)): ?>
-    <?php $this->load->view('partials/empty_state', array(
-        'icon'  => 'smartphone',
-        'title' => 'No virtual numbers on sale yet',
-        'body'  => 'Once the operator prices virtual numbers, you will be able to rent one for SMS verification here.',
-    )); ?>
-  <?php else: ?>
-
+  <?php if (!empty($countries)): ?>
   <form method="get" action="<?=site_url('dashboard/numbers')?>" class="mb-4">
     <label class="label" for="country">Country</label>
     <select class="select" id="country" name="country" data-autosubmit >
@@ -31,7 +24,15 @@
     </select>
     <noscript><button class="btn btn-secondary btn-sm mt-2" type="submit">Change country</button></noscript>
   </form>
+  <?php endif; ?>
 
+  <?php if (empty($countries) || empty($products)): ?>
+    <?php $this->load->view('partials/empty_state', array(
+        'icon'  => 'smartphone',
+        'title' => 'No virtual numbers on sale for this country',
+        'body'  => 'Choose another country or check back once more numbers are available.',
+    )); ?>
+  <?php else: ?>
   <form method="post" action="<?=site_url('dashboard/numbers/rent')?>">
     <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>"
            value="<?=$this->security->get_csrf_hash()?>">
@@ -49,8 +50,9 @@
     </select>
 
     <p class="hint mb-4">
-      You are charged when the number is reserved. If no code arrives before it
-      expires, the charge is refunded automatically.
+      You are charged when the number is reserved. If no code arrives, a refund
+      is issued once the provider confirms cancellation or expiry. Verification
+      can take longer if the provider is unavailable.
     </p>
 
     <?php // Module 36: one code works on every purchase in the panel. ?>
@@ -72,9 +74,9 @@
       <tbody>
       <?php foreach ($active as $row): $n = $row['number']; ?>
         <tr>
-          <td class="mono"><?=htmlspecialchars($n->msisdn)?></td>
+          <td class="mono"><?=!empty($n->msisdn) ? htmlspecialchars($n->msisdn) : 'Pending review'?></td>
           <td><span class="badge <?=$n->status === 'RECEIVED' ? 'badge-success' : 'badge-warning'?>">
-            <?=htmlspecialchars($n->status)?></span></td>
+            <?=empty($n->provider_order_id) ? 'REVIEW' : htmlspecialchars($n->status)?></span></td>
           <td><?=number_format((int)$n->sms_count)?></td>
           <td class="text-sm muted"><?=htmlspecialchars((string)$n->expires_at)?> UTC</td>
           <td><a class="btn btn-primary btn-sm"

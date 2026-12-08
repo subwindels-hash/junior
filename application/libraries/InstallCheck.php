@@ -435,7 +435,7 @@ class InstallCheck {
         if ($missing_t) {
             $this->add('fail', 'schema', count($missing_t) . ' table(s) missing from the database',
                 implode(', ', array_slice($missing_t, 0, 8)) . (count($missing_t) > 8 ? '…' : ''),
-                'Re-import database/marvysocials.sql in phpMyAdmin (it is idempotent).');
+                'For an existing installation, back up and apply the missing migrations; do not import the new-install SQL over live data. For a fresh install, retry only against an empty database.');
         } else {
             $this->add('pass', 'schema', 'all ' . count($expected) . ' required tables exist in the database');
         }
@@ -501,7 +501,7 @@ class InstallCheck {
         }
         if ($missing_i || $missing_f) {
             $this->add('fail', 'schema', "{$missing_i} missing index(es), {$missing_f} missing foreign key(s)",
-                implode(' · ', $notes), 'Re-import database/marvysocials.sql.');
+                implode(' · ', $notes), 'Back up and investigate the missing indexes or foreign keys; apply the appropriate migrations. Do not import the new-install SQL over live data.');
         } elseif (!$missing_t) {
             $this->add('pass', 'schema', 'all indexes and foreign keys present');
         }
@@ -518,18 +518,18 @@ class InstallCheck {
         $roles = $q("SELECT COUNT(*) FROM roles");
         if ($roles >= 4) $this->add('pass', 'schema', 'roles table is seeded ('.$roles.' roles)');
         else $this->add('fail', 'schema', 'roles are missing or incomplete', (string)$roles,
-            'Re-import database/marvysocials.sql, then create the first admin at /setup if needed.');
+            'Investigate the incomplete seed data. On an existing installation, back up first; do not import the new-install SQL over live data.');
 
         $perms = $q("SELECT COUNT(*) FROM permissions");
         if ($perms > 0) $this->add('pass', 'schema', 'permissions catalogue is present ('.$perms.' keys)');
         else $this->add('fail', 'schema', 'permissions table is empty', '',
-            'Re-import database/marvysocials.sql.');
+            'Investigate the incomplete seed data. On an existing installation, back up first; do not import the new-install SQL over live data.');
 
         $admins = $q("SELECT COUNT(*) FROM users WHERE role='SUPER_ADMIN' AND status='ACTIVE'");
         if ($admins > 0) $this->add('pass', 'schema', 'active SUPER_ADMIN account exists');
         else $this->add('warn', 'schema', 'no SUPER_ADMIN user found',
             'open /setup to create the first administrator',
-            'Import database/marvysocials.sql or complete first-admin setup at /setup.');
+            'If no staff account exists, complete first-admin setup at /setup.');
     }
 
     /** Close the mysqli link opened by check_database(). */

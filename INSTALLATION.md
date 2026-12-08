@@ -66,17 +66,16 @@ pre-built CSS in `assets/`, `storage/`, `cron/`, `database/marvysocials.sql`
    zipped SQL directly (useful if your host's upload limit is small).*
 4. Leave all settings at their defaults → press **Go**.
 5. Wait for the green success banner: *"Import has been successfully
-   finished…"* (the exact query count varies — the table count
-   must be **94**).
+   finished…"* (the exact query and table counts vary by release).
 
-That one file creates the entire schema (tables, columns, indexes, 111
-foreign keys) **and** all required data: roles, permissions, settings,
-feature flags, payment methods, email templates, currencies, catalogues, the
-migration bookkeeping row — and the **first-login accounts** (SUPER_ADMIN, customer, staff).
+That one file creates the schema (tables, columns, indexes and foreign keys)
+and required data: roles, permissions, settings, feature flags, payment
+methods, email templates, currencies, catalogues and migration bookkeeping.
+**No user accounts are included**; create the first administrator in step 6.
 
-**There is no migrate step and no seed step afterwards.** Re-importing is
-safe if an import is interrupted (`CREATE TABLE IF NOT EXISTS` — it just
-repairs the partial run).
+**There is no migrate step and no seed step afterwards.** If a fresh import
+fails, diagnose the failure and retry against an empty database. Do not import
+this new-install dump over an existing database containing customer data.
 
 ## Step 4 — Create `.env`
 
@@ -134,7 +133,7 @@ You get one page that checks, in sections:
   `storage/cache/ratelimit`, `application/cache`, `assets/uploads`
 - ✅ **`.env`** parses and every required value is set (and not a placeholder)
 - ✅ **Live database connection** and — with the DB reachable — the **schema
-  audit**: all 94 tables, every column with its type, indexes, foreign keys
+  audit**: tables, columns and types, indexes and foreign keys
 
 Any red row prints **what is missing and the exact cPanel click-path that
 fixes it** (e.g. "enable mysqli: cPanel → Select PHP Version → Extensions").
@@ -151,7 +150,11 @@ New imports contain no default accounts. Set a high-entropy `VP_SETUP_TOKEN`
 (at least 32 characters; use 32 random bytes encoded as hex) in `.env`.
 Visit `https://yourdomain.com/setup` over HTTPS, enter the token and the new
 administrator credentials, and remove the token from `.env` after setup.
-Sign in at `https://yourdomain.com/admin/login`.
+Sign in at `https://yourdomain.com/admin/login`. Enforce HTTPS at the web
+server or trusted edge: the application trusts forwarded HTTPS headers, so
+restrict origin access to that proxy and configure it to strip and replace
+client-supplied forwarding headers. Never expose the origin over untrusted
+plaintext HTTP.
 
 If an administrator or staff account already exists, setup is closed and
 never changes that account. Use `/admin/login` or `/forgot-password` instead.
@@ -257,17 +260,18 @@ moves it (the cron log at `storage/logs/cron.log` shows each run).
 | phpMyAdmin: file too large | Upload `marvysocials.sql.zip` instead; phpMyAdmin decompresses it. |
 | Emails never arrive | SMTP values missing — the `email_queue` cron row in `storage/logs/cron.log` shows the SMTP error. |
 | Orders stuck on PENDING | Cron not installed or running an old PHP — check `storage/logs/cron.log` timestamps and `/setup` (while token is set) → job health. |
-| Re-import to repair | The SQL is idempotent: importing again fixes partial imports/corruption without duplicating rows. |
+| Incomplete schema | Back up an existing database and apply the missing migrations. For a fresh installation only, diagnose the import error and retry against an empty database. Do not import the new-install SQL over live data. |
 
 ## Re-deploying / updating later
 
-Upload and extract the new `application-deployment.zip` the same way
-(overwrite), **keeping** your `.env` and `assets/uploads/` (they are not in
-the zip). If the release notes mention schema changes, import the new
-`marvysocials.sql` (idempotent) or activate the CI workflow that applies
-migrations. Your encryption key must stay the same forever — data encrypted
-with it is unreadable otherwise (the migration guide in
-`docs/cpanel-deployment.md` explains how to carry it between hosts).
+Back up the existing database, pause requests and workers, then upload and
+extract the new `application-deployment.zip` on every node while preserving
+`.env`, uploads and storage data. Apply missing migrations in order, using the
+version-specific upgrade files when applicable, and verify before resuming.
+**Never import the new-install `marvysocials.sql` over a live database.** See
+`docs/cpanel-deployment.md` for the 046 → 047 → 048 upgrade path and how to
+carry the encryption key between hosts; data encrypted with the old key is
+unreadable without it.
 
 ---
 

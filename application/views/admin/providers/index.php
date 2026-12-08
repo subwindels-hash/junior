@@ -6,7 +6,7 @@ $search = $search ?? '';
 <div class="row justify-between mb-4" style="align-items:flex-start;flex-wrap:wrap;gap:.75rem">
   <div>
     <h2 class="mb-0" style="font-size:1.4rem;font-weight:600">Providers</h2>
-    <p class="muted text-sm">Upstream SMM panels. API keys are encrypted at rest and never displayed after creation.</p>
+    <p class="muted text-sm">Upstream service providers. API keys are encrypted at rest and never displayed after creation.</p>
   </div>
   <div class="row" style="gap:.5rem;flex-wrap:wrap;align-items:center">
     <form method="get" action="<?=site_url('admin/providers')?>" class="row" style="gap:.35rem" role="search"
@@ -102,7 +102,8 @@ $search = $search ?? '';
       <input class="input" name="api_url" type="url" required placeholder="https://provider.example/api/v2">
     </label>
     <label class="field"><span class="label">API key</span>
-      <input class="input" name="api_key" required autocomplete="off" placeholder="Stored encrypted">
+      <input class="input" type="password" name="api_key" autocomplete="new-password" placeholder="Stored encrypted">
+      <span class="hint">Required unless HeroSMS is configured with a server environment key.</span>
     </label>
     <div class="row" style="gap:.75rem">
       <label class="field" style="flex:1"><span class="label">Type</span>
@@ -179,6 +180,26 @@ $search = $search ?? '';
       <label class="field" style="margin-top:.5rem"><span class="label">AppId</span>
         <input class="input" name="app_id" autocomplete="off" placeholder="From the Dojah dashboard">
       </label>
+    </details>
+    <details class="text-sm muted">
+      <summary>HeroSMS customer API (HEROSMS only)</summary>
+      <p class="text-xs muted" style="margin-top:.5rem">
+        Choose <strong>HEROSMS</strong>, enter <span class="mono">https://hero-sms.com/api/v1</span>,
+        and paste the customer API key from your <a href="https://hero-sms.com/" target="_blank" rel="noopener noreferrer">HeroSMS account</a> above.
+        The <strong>partners.hero-sms.com</strong> dashboard key is a different credential.
+      </p>
+      <label class="field" style="margin-top:.5rem"><span class="label">HeroSMS account currency</span>
+        <select class="select" name="herosms_currency">
+          <option value="">Choose the currency used by your HeroSMS account…</option>
+          <option value="USD">USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option>
+        </select>
+      </label>
+      <p class="text-xs muted">
+        Choose the account currency above and set a current conversion rate in Admin → Currencies
+        (or server environment). Sync services, then set prices and activate imported rows in
+        Admin → Catalogue → Virtual numbers. See <span class="mono">docs/module-herosms-provider.md</span>
+        for setup and reconciliation.
+      </p>
     </details>
     <details class="text-sm muted">
       <summary>5sim API key (FIVESIM only)</summary>

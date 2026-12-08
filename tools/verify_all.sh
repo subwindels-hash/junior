@@ -70,7 +70,7 @@ bold "2. The PHP suite"
 stage "phpunit-lite (full suite)"  node tools/devserver/php_run.mjs tools/phpunit_lite.php
 
 bold "3. Packaging"
-stage "production SQL is current"  node tools/devserver/php_run.mjs tools/build_production_sql.php
+stage "production SQL is current"  node tools/devserver/php_run.mjs tools/build_production_sql.php --check
 stage "deployment package builds"  bash tools/build_deployment_package.sh
 
 if [[ "${SKIP_E2E}" -eq 1 ]]; then
@@ -119,6 +119,7 @@ else
 
   bold "7. Deployment"
   stage "deployment_check (fresh account)" node tools/devserver/deployment_check.mjs
+  stage "herosms_check (offline fake)" node tools/devserver/herosms_check.mjs
 
   if [[ "${WITH_LOAD}" -eq 1 ]]; then
     bold "8. Performance under load"

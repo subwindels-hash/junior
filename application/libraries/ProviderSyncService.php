@@ -618,6 +618,7 @@ class ProviderSyncService {
                     $provider->id, (int)$country->id, (int)$services[$code]->id, $row, $i);
                 if ($outcome === 'inserted') $inserted++;
                 elseif ($outcome === 'updated') $updated++;
+                else $skipped++;
             }
         }
 
@@ -842,6 +843,8 @@ class ProviderSyncService {
         $errors = $this->validate($input);
         if ($errors) return array('ok' => false, 'errors' => $errors);
 
+        $type = strtoupper($input['api_type'] ?? 'STANDARD_SMM');
+        $hero_currency = $type === 'HEROSMS' ? $this->herosms_currency($input) : null;
         $data = array(
             'public_id'         => marvy_public_id(),
             'name'              => trim($input['name']),
@@ -849,7 +852,7 @@ class ProviderSyncService {
             'api_key_encrypted' => $this->ci->encryptionservice->encrypt($this->credential_payload($input)),
             'api_type'          => strtoupper($input['api_type'] ?? 'STANDARD_SMM'),
             'status'            => $input['status'] ?? 'ACTIVE',
-            'currency'          => $input['currency'] ?? marvy_base_currency(),
+            'currency'          => $hero_currency ?: ($input['currency'] ?? marvy_base_currency()),
             'timeout_ms'        => (int)($input['timeout_ms'] ?? 15000),
             'sync_interval_minutes' => max(1, (int)($input['sync_interval_minutes'] ?? 60)),
             // The console asks for a percentage (0–200); a raw multiplier is
@@ -861,6 +864,9 @@ class ProviderSyncService {
             'notes'             => $input['notes'] ?? null,
             'created_at'        => gmdate('Y-m-d H:i:s'),
         );
+        if ($type === 'HEROSMS') {
+            $data['retry_policy'] = json_encode(array('herosms' => array('currency' => $hero_currency)));
+        }
         $provider = $this->ci->Provider_model->create($data);
         $this->ci->load->model('Audit_log_model');
         // request_id is protected on MY_Controller: property_exists() reports
@@ -989,60 +995,74 @@ class ProviderSyncService {
      * @return array{ok:bool, error?:string, counts?:array}
      */
     public function delete_provider($provider) {
-        if ($provider && strtoupper($provider->api_type) === 'PRESTMIT'
-            && $this->ci->db->where('provider_id', $provider->id)->where('service_domain', 'GIFTCARD')
-                ->count_all_results('service_transactions') > 0) {
-            return array('ok' => false, 'error' => 'This Prestmit provider has gift-card purchase history. Disable it instead.');
-        }
-
         if (!$provider || empty($provider->id)) {
             return array('ok' => false, 'error' => 'Unknown provider.');
         }
         $id = (int)$provider->id;
-        // Retain the provider identity behind incoming bearer instruments and credits.
-        if ($this->ci->db->table_exists('giftcard_sales')
-            && $this->ci->db->where('provider_id', $id)->count_all_results('giftcard_sales') > 0) {
-            return array('ok' => false, 'error' => 'This provider has gift-card sale history and cannot be deleted. Disable it instead.');
+        if (!$this->ci->db->trans_begin()) {
+            return array('ok' => false, 'error' => 'The delete could not be started.');
         }
+        try {
+            // HeroSMS dispatch takes this same row lock before calling the
+            // vendor. Check references only after acquiring it so a concurrent
+            // purchase cannot be orphaned between the check and deletion.
+            $current = $this->ci->Provider_model->find_for_update($id);
+            if (!$current) {
+                $this->ci->db->trans_rollback();
+                return array('ok' => false, 'error' => 'Unknown provider.');
+            }
+            if (strtoupper((string)$current->api_type) === 'PRESTMIT'
+                && $this->ci->db->where('provider_id', $id)->where('service_domain', 'GIFTCARD')
+                    ->count_all_results('service_transactions') > 0) {
+                $this->ci->db->trans_rollback();
+                return array('ok' => false, 'error' => 'This Prestmit provider has gift-card purchase history. Disable it instead.');
+            }
+            if (strtoupper((string)$current->api_type) === 'HEROSMS'
+                && (($this->ci->db->table_exists('number_products')
+                        && $this->ci->db->where('provider_id', $id)->count_all_results('number_products') > 0)
+                    || ($this->ci->db->table_exists('service_transactions')
+                        && $this->ci->db->where('provider_id', $id)->where('service_domain', 'NUMBER')
+                            ->count_all_results('service_transactions') > 0))) {
+                $this->ci->db->trans_rollback();
+                return array('ok' => false, 'error' => 'This HeroSMS provider has catalogue rows or number history. Deactivate its number products instead of deleting it.');
+            }
+            if ($this->ci->db->table_exists('giftcard_sales')
+                && $this->ci->db->where('provider_id', $id)->count_all_results('giftcard_sales') > 0) {
+                $this->ci->db->trans_rollback();
+                return array('ok' => false, 'error' => 'This provider has gift-card sale history and cannot be deleted. Disable it instead.');
+            }
 
-        $counts = array(
-            'synced_services' => (int)$this->ci->db->where('provider_id', $id)->count_all_results('provider_services'),
-            'panel_services'  => (int)$this->ci->db->where('provider_id', $id)->count_all_results('services'),
-            'orders'          => (int)$this->ci->db->where('provider_id', $id)->count_all_results('orders'),
-        );
-
-        $this->ci->db->trans_start();
-
-        // Mirrors of the upstream account — deleted, like the cascades say.
-        foreach (array('provider_services', 'provider_sync_logs', 'provider_health_logs',
-                       'provider_orders', 'provider_transactions') as $table) {
-            if (!$this->ci->db->table_exists($table)) continue;
-            $this->ci->db->where('provider_id', $id)->delete($table);
-        }
-
-        // History and sellable catalogue — kept, link removed. A panel service
-        // that followed the provider's pricing stops following (there is
-        // nothing left to follow); its rate is untouched.
-        $unlink = array('orders', 'refills', 'cancellation_requests',
-                        'subscriptions', 'service_transactions', 'vtu_products',
-                        'number_products', 'identity_products', 'giftcard_products');
-        foreach ($unlink as $table) {
-            if (!$this->ci->db->table_exists($table)) continue;
-            $this->ci->db->where('provider_id', $id)->update($table, array('provider_id' => null));
-        }
-        $this->ci->db->where('provider_id', $id)->update('services', array(
-            'provider_id'     => null,
-            'auto_price_sync' => 0,
-        ));
-
-        $this->ci->db->where('id', $id)->delete('providers');
-
-        $this->ci->db->trans_complete();
-        if ($this->ci->db->trans_status() === false) {
+            $counts = array(
+                'synced_services' => (int)$this->ci->db->where('provider_id', $id)->count_all_results('provider_services'),
+                'panel_services'  => (int)$this->ci->db->where('provider_id', $id)->count_all_results('services'),
+                'orders'          => (int)$this->ci->db->where('provider_id', $id)->count_all_results('orders'),
+            );
+            // Mirrors are removed; customer history and panel products are
+            // kept but unlinked, matching the schema's FK actions.
+            foreach (array('provider_services', 'provider_sync_logs', 'provider_health_logs',
+                           'provider_orders', 'provider_transactions') as $table) {
+                if (!$this->ci->db->table_exists($table)) continue;
+                if (!$this->ci->db->where('provider_id', $id)->delete($table)) throw new RuntimeException('Delete failed');
+            }
+            foreach (array('orders', 'refills', 'cancellation_requests', 'subscriptions', 'service_transactions',
+                           'vtu_products', 'number_products', 'identity_products', 'giftcard_products') as $table) {
+                if (!$this->ci->db->table_exists($table)) continue;
+                if (!$this->ci->db->where('provider_id', $id)->update($table, array('provider_id' => null))) {
+                    throw new RuntimeException('Unlink failed');
+                }
+            }
+            if (!$this->ci->db->where('provider_id', $id)->update('services', array(
+                    'provider_id' => null, 'auto_price_sync' => 0))
+                || !$this->ci->db->where('id', $id)->delete('providers')
+                || $this->ci->db->trans_status() === false || !$this->ci->db->trans_commit()) {
+                throw new RuntimeException('Delete failed');
+            }
+            return array('ok' => true, 'counts' => $counts, 'error' => null);
+        } catch (Throwable $e) {
+            $this->ci->db->trans_rollback();
+            log_message('error', 'Provider delete failed');
             return array('ok' => false, 'error' => 'The delete failed and was rolled back.');
         }
-
-        return array('ok' => true, 'counts' => $counts, 'error' => null);
     }
 
     /**
@@ -1090,7 +1110,20 @@ class ProviderSyncService {
                 'client_secret' => trim((string)($input['client_secret'] ?? '')),
             ));
         }
-        return $input['api_key'];
+        return (string)($input['api_key'] ?? '');
+    }
+
+    /** The account's denomination must be chosen, never guessed from prices. */
+    private function herosms_currency(array $input) {
+        $value = trim((string)($input['herosms_currency'] ?? ''));
+        if ($value === '') {
+            foreach (array('HEROSMS_CURRENCY', 'VP_HEROSMS_CURRENCY') as $key) {
+                $env = getenv($key);
+                if ($env !== false && trim((string)$env) !== '') { $value = trim((string)$env); break; }
+            }
+        }
+        if ($value === '') $value = trim((string)($input['currency'] ?? ''));
+        return strtoupper($value);
     }
 
     /** Reloadly cannot mint a token without both halves of the pair. */
@@ -1127,7 +1160,14 @@ class ProviderSyncService {
         $errors = array();
         if (empty($input['name']) || mb_strlen($input['name']) < 2) $errors[] = 'Name is required.';
         if (empty($input['api_url']) || !filter_var($input['api_url'], FILTER_VALIDATE_URL)) $errors[] = 'A valid API URL is required.';
-        if (empty($input['api_key'])) $errors[] = 'API key is required.';
+        $hero_env_key = false;
+        if (strtoupper((string)($input['api_type'] ?? '')) === 'HEROSMS') {
+            foreach (array('HEROSMS_API_KEY', 'VP_HEROSMS_API_KEY') as $env_key) {
+                $value = getenv($env_key);
+                if ($value !== false && trim((string)$value) !== '') { $hero_env_key = true; break; }
+            }
+        }
+        if (empty($input['api_key']) && !$hero_env_key) $errors[] = 'API key is required.';
         // The whitelist is the registry, not a second hardcoded list: adding
         // an adapter must not require remembering to edit this line.
         if (isset($input['api_type'])
@@ -1165,6 +1205,20 @@ class ProviderSyncService {
         }
         if (isset($input['api_type']) && strtoupper($input['api_type']) === 'FIVESIM') {
             foreach ($this->fivesim_url_errors($input) as $e) $errors[] = $e;
+        }
+        if (isset($input['api_type']) && strtoupper($input['api_type']) === 'HEROSMS') {
+            require_once __DIR__.'/HeroSmsAdapter.php';
+            try {
+                HeroSmsAdapter::normalize_base($input['api_url'] ?? '');
+            } catch (Exception $e) {
+                $errors[] = $e->getMessage();
+            }
+            if (!empty($input['api_key']) && preg_match('/[\r\n\x00]/', (string)$input['api_key'])) {
+                $errors[] = 'HeroSMS API key contains invalid characters.';
+            }
+            if (!in_array($this->herosms_currency($input), array('USD', 'EUR', 'CNY'), true)) {
+                $errors[] = 'Choose the HeroSMS account currency (USD, EUR or CNY).';
+            }
         }
         if (isset($input['timeout_ms']) && ((int)$input['timeout_ms'] < 1000 || (int)$input['timeout_ms'] > 60000)) {
             $errors[] = 'Timeout must be between 1000 and 60000 ms.';
@@ -1221,6 +1275,10 @@ class ProviderSyncService {
     public function update_credentials($provider, array $input) {
         $input['name'] = $provider->name;
         $input['api_type'] = $provider->api_type;
+        if (strtoupper((string)$provider->api_type) === 'HEROSMS') {
+            $policy = json_decode((string)($provider->retry_policy ?? ''), true);
+            $input['currency'] = $policy['herosms']['currency'] ?? ($provider->currency ?? '');
+        }
         // An empty key field means "keep the stored key" (URL-only change).
         // The stored key is never echoed back, so rotation still requires
         // pasting the new one.
@@ -1239,6 +1297,10 @@ class ProviderSyncService {
             $errors[] = 'Switching Prestmit environments requires that environment’s key, secret and PIN.';
         }
         if ($errors) return array('ok' => false, 'errors' => $errors);
+
+        if (strtoupper((string)$provider->api_type) === 'HEROSMS') {
+            return $this->update_hero_credentials($provider, $input, $rotate_key);
+        }
 
         if (strtoupper($provider->api_type) === 'PRESTMIT'
             && rtrim(trim((string)$input['api_url']), '/') !== rtrim($provider->api_url, '/')
@@ -1265,7 +1327,6 @@ class ProviderSyncService {
         if ($rotate_key) {
             $data['api_key_encrypted'] = $this->ci->encryptionservice->encrypt($this->credential_payload($input));
         }
-
         $this->ci->load->model('Audit_log_model');
         $this->ci->Provider_model->update_provider($provider->id, $data);
         $provider = $this->ci->Provider_model->find_by_id($provider->id);
@@ -1281,5 +1342,70 @@ class ProviderSyncService {
         $probe = $this->test_connection($provider);
 
         return array('ok' => true, 'provider' => $provider, 'probe' => $probe);
+    }
+
+    /**
+     * Serialize an account change with the purchase dispatch marker. The lock
+     * covers the fresh provider row, open-purchase check, live-reservation
+     * check and update; the network probe happens only after commit.
+     */
+    private function update_hero_credentials($provider, array $input, $rotate_key) {
+        if (!$this->ci->db->trans_begin()) {
+            return array('ok' => false, 'errors' => array('Could not start the provider update.'));
+        }
+        try {
+            $current = $this->ci->Provider_model->find_for_update($provider->id);
+            if (!$current || strtoupper((string)$current->api_type) !== 'HEROSMS') {
+                $this->ci->db->trans_rollback();
+                return array('ok' => false, 'errors' => array('The provider changed; reload and try again.'));
+            }
+            $policy = json_decode((string)($current->retry_policy ?? ''), true);
+            $policy = is_array($policy) ? $policy : array();
+            $currency = $this->herosms_currency($input);
+            $old_currency = strtoupper((string)($policy['herosms']['currency'] ?? ($current->currency ?? '')));
+            $changing_account = $rotate_key || $currency !== $old_currency;
+            if ($changing_account) {
+                $unresolved = $this->ci->db->where('provider_id', $current->id)->where('service_domain', 'NUMBER')
+                    ->where_in('status', array('PENDING', 'PROCESSING'))->count_all_results('service_transactions');
+                // A SUCCESSFUL transaction can still hold an activation and
+                // receive more codes. Check the reservation, not just the sale.
+                $live = $this->ci->db->from('virtual_numbers')
+                    ->join('service_transactions', 'service_transactions.id = virtual_numbers.service_transaction_id', 'inner')
+                    ->where('service_transactions.provider_id', $current->id)
+                    ->where('service_transactions.service_domain', 'NUMBER')
+                    ->where_in('virtual_numbers.status', array('RESERVED', 'RECEIVED'))
+                    ->where('virtual_numbers.provider_order_id IS NOT NULL', null, false)
+                    ->count_all_results();
+                if ($unresolved || $live) {
+                    $this->ci->db->trans_rollback();
+                    return array('ok' => false, 'errors' => array(
+                        'This HeroSMS provider has unresolved purchases or live number reservations. Resolve them before changing its key or currency.'));
+                }
+            }
+            $before = array('api_url' => $current->api_url);
+            if (!isset($policy['herosms']) || !is_array($policy['herosms'])) $policy['herosms'] = array();
+            $policy['herosms']['currency'] = $currency;
+            $data = array('api_url' => rtrim(trim($input['api_url']), '/'), 'currency' => $currency,
+                'retry_policy' => json_encode($policy), 'updated_at' => gmdate('Y-m-d H:i:s'));
+            if ($rotate_key) $data['api_key_encrypted'] = $this->ci->encryptionservice->encrypt($this->credential_payload($input));
+            $this->ci->load->model('Audit_log_model');
+            if (!$this->ci->Provider_model->update_provider($current->id, $data)
+                || !$this->ci->Audit_log_model->record(
+                    (isset($this->ci->authservice) && $this->ci->authservice) ? $this->ci->authservice->id() : null,
+                    'provider.credentials', 'providers', $current->public_id, $before,
+                    array('api_url' => $data['api_url'], 'key_rotated' => $rotate_key),
+                    $this->ci->input->ip_address(), $this->ci->input->user_agent(),
+                    method_exists($this->ci, 'request_id') ? $this->ci->request_id() : null)
+                || $this->ci->db->trans_status() === false || !$this->ci->db->trans_commit()) {
+                $this->ci->db->trans_rollback();
+                return array('ok' => false, 'errors' => array('Could not save and audit the provider update.'));
+            }
+        } catch (Throwable $e) {
+            $this->ci->db->trans_rollback();
+            log_message('error', 'Could not update HeroSMS credentials');
+            return array('ok' => false, 'errors' => array('Could not save and audit the provider update.'));
+        }
+        $updated = $this->ci->Provider_model->find_by_id($provider->id);
+        return array('ok' => true, 'provider' => $updated, 'probe' => $this->test_connection($updated));
     }
 }

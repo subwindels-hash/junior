@@ -29,7 +29,7 @@ class Otp_message_model extends MY_Model {
             return false;
         }
 
-        $this->db->insert($this->table, array(
+        $inserted = $this->db->insert($this->table, array(
             'virtual_number_id'   => $virtual_number_id,
             'provider_message_id' => $provider_message_id,
             'sender'              => isset($sms['sender']) ? mb_substr((string)$sms['sender'], 0, 64) : null,
@@ -39,6 +39,7 @@ class Otp_message_model extends MY_Model {
             'received_at'         => $sms['received_at'] ?? $this->now_utc(),
             'created_at'          => $this->now_utc(),
         ));
+        if (!$inserted) throw new RuntimeException('Could not store the provider message.');
         return true;
     }
 

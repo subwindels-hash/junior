@@ -52,7 +52,7 @@ MYPANEL=/var/www/marvysocials
 */1  * * * *  cd $MYPANEL && "$PHP" index.php cron email_queue
 
 # --- every 10 minutes ---------------------------------------------------------
-*/10 * * * *  cd $MYPANEL && "$PHP" index.php cron service_recovery   # refunds purchases no worker can settle (no provider reference / vendor stopped answering)
+*/10 * * * *  cd $MYPANEL && "$PHP" index.php cron service_recovery   # generic stuck purchases; in-flight numbers need their own worker or staff review
 */10 * * * *  cd $MYPANEL && "$PHP" index.php cron earnings_release   # releases held referral earnings once the holding period elapses
 */10 * * * *  cd $MYPANEL && "$PHP" index.php cron affiliate_payouts  # pays referral commissions past their hold window
 

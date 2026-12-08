@@ -33,7 +33,7 @@ class Numbers extends Admin_Controller {
         $this->load->library(array('TransactionEngine', 'NumberService'));
         $this->load->model(array(
             'Service_transaction_model', 'Virtual_number_model', 'Otp_message_model',
-            'Service_transaction_status_history_model', 'Provider_transaction_model',
+            'Service_transaction_status_history_model', 'Provider_transaction_model', 'Provider_model',
             'Number_country_model', 'Number_service_model', 'Audit_log_model',
         ));
     }
@@ -78,6 +78,7 @@ class Numbers extends Admin_Controller {
             'permissions'    => $this->auth->permissions(),
             'tx'             => $tx,
             'number'         => $number,
+            'provider'       => $tx->provider_id ? $this->Provider_model->find_by_id($tx->provider_id) : null,
             'messages'       => $number ? $this->Otp_message_model->for_number($number->id) : array(),
             'country'        => $number && $number->country_id
                 ? $this->Number_country_model->find_by_id($number->country_id) : null,
@@ -110,9 +111,13 @@ class Numbers extends Admin_Controller {
         $after = array('reservation' => $res['state'], 'new_messages' => $res['new_messages'] ?? 0);
         $this->audit('numbers.rechecked', $tx, $before, $after);
 
-        $this->session->set_flashdata('success', !empty($res['new_messages'])
-            ? $res['new_messages'].' new message(s) collected — the reservation is '.$res['state'].'.'
-            : 'No new codes. The reservation is '.$res['state'].'.');
+        if (!empty($res['incomplete'])) {
+            $this->session->set_flashdata('error', 'A message was collected, but the vendor inbox is incomplete. Re-check or inspect the vendor account.');
+        } else {
+            $this->session->set_flashdata('success', !empty($res['new_messages'])
+                ? $res['new_messages'].' new message(s) collected — the reservation is '.$res['state'].'.'
+                : 'No new codes. The reservation is '.$res['state'].'.');
+        }
         redirect('admin/numbers/'.$tx->public_id);
     }
 
@@ -137,22 +142,50 @@ class Numbers extends Admin_Controller {
         redirect('admin/numbers/'.$tx->public_id);
     }
 
+    /** POST /admin/numbers/:id/reconcile — attach a verified HeroSMS activation. */
+    public function reconcile($public_id) {
+        list($tx, $number) = $this->guard($public_id, 'numbers.manage');
+        $result = $this->numberservice->reconcile_herosms($tx->id,
+            trim((string)$this->input->post('activation_id', true)), array(
+                'actor_id' => (int)$this->current_user->id,
+                'reason' => mb_substr(trim((string)$this->input->post('reason', true)), 0, 255),
+                'verified' => (string)$this->input->post('identity_checked', true) === '1',
+                'ip' => $this->input->ip_address(), 'user_agent' => $this->input->user_agent(),
+                'request_id' => $this->request_id,
+            ));
+        if (empty($result['ok'])) return $this->fail($tx, $result['error'] ?? 'Could not verify the activation.');
+        $this->session->set_flashdata('success', 'Verified HeroSMS activation attached. The customer can check for messages.');
+        redirect('admin/numbers/'.$tx->public_id);
+    }
+
     /** POST /admin/numbers/:id/refund — return the charge to the wallet. */
     public function refund($public_id) {
-        list($tx, $number) = $this->guard($public_id, 'numbers.refund');
-        $reason = trim((string)$this->input->post('reason', true));
+        list($tx, $number) = $this->guard($public_id, 'numbers.refund', false);
+        $reason = mb_substr(trim((string)$this->input->post('reason', true)), 0, 255);
+        $provider = $tx->provider_id ? $this->Provider_model->find_by_id($tx->provider_id) : null;
+        $meta = json_decode((string)($tx->metadata ?? ''), true) ?: array();
+        $extra = $number ? json_decode((string)($number->extra ?? ''), true) : null;
+        $review = !$provider || ($meta['provider_api_type'] ?? '') === 'HEROSMS'
+            || strtoupper((string)($provider->api_type ?? '')) === 'HEROSMS'
+            || (is_array($extra) && !empty($extra['reconciliation_required']));
+        $checked = (string)$this->input->post('vendor_checked', true) === '1';
+        if ($review && ($reason === '' || !$checked)) {
+            return $this->fail($tx, 'Check the vendor account first, confirm it below, and record a refund reason.');
+        }
 
-        $before = array('status' => $tx->status, 'refunded_amount' => $tx->refunded_amount);
         $result = $this->transactionengine->transition(
-            $tx->id, 'REFUNDED', 'ADMIN', $reason ?: 'Refunded by staff'
+            $tx->id, 'REFUNDED', 'ADMIN', $reason ?: 'Refunded by staff',
+            array('number_manual_refund' => true, 'number_vendor_checked' => $checked,
+                  'number_audit' => array('actor_id' => (int)$this->current_user->id,
+                      'ip' => $this->input->ip_address(), 'user_agent' => $this->input->user_agent(),
+                      'request_id' => $this->request_id))
         );
         if (empty($result['ok'])) {
             return $this->fail($tx, $result['error'] ?? 'Could not refund this reservation.');
         }
 
         $refunded = $result['refunded'] ?? null;
-        $this->audit('numbers.refunded', $tx, $before,
-            array('status' => 'REFUNDED', 'refunded' => $refunded, 'reason' => $reason));
+        // The engine wrote numbers.refunded inside the ledger transaction.
         $this->session->set_flashdata('success', $refunded
             ? 'Reservation refunded — '.marvy_money($refunded).' returned to the wallet.'
             : 'Reservation marked refunded. No money moved: nothing was charged.');
@@ -162,13 +195,13 @@ class Numbers extends Admin_Controller {
     /* ----------------------------- helpers ----------------------------- */
 
     /** POST-only + permission + existence, shared by every mutation. */
-    private function guard($public_id, $perm) {
+    private function guard($public_id, $perm, $require_number = true) {
         if ($this->input->method(true) !== 'POST') show_404();
         $this->require_perm($perm);
         $tx = $this->Service_transaction_model->admin_find($public_id, self::DOMAIN);
         if (!$tx) show_404();
         $number = $this->Virtual_number_model->for_transaction($tx->id);
-        if (!$number) show_404();
+        if (!$number && $require_number) show_404();
         return array($tx, $number);
     }
 

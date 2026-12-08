@@ -110,10 +110,11 @@ creation, and **no symlinks**: the CodeIgniter framework ships inside the
 package as real files at *both* locations the front controller auto-detects
 (`system/` first, then `vendor/codeigniter/framework/system`), plus a fallback
 `vendor/autoload.php` so the request path never needs the package manager.
-`database/marvysocials.sql` is the complete initialised database
-(schema, indexes, foreign keys, roles, permissions, settings, catalogues **and**
-the first-login accounts), `application/core/Env.php` reads `.env` without
-phpdotenv, and the runtime directories are created on the first request.
+`database/marvysocials.sql` contains the initial schema, indexes, foreign keys,
+roles, permissions, settings and catalogues, but **no user accounts**. Create
+the first administrator through `/setup` with `VP_SETUP_TOKEN` as described in
+the guide. `application/core/Env.php` reads `.env` without phpdotenv, and the
+runtime directories are created on the first request.
 `deploy-verify.php` (browser or CLI) checks PHP version, required extensions,
 the framework path, writable directories, `.env` and a live MySQL connection —
 if anything is missing it prints the exact cPanel click-path that fixes it.
@@ -147,7 +148,7 @@ docker compose up -d mysql redis
 # first-boot tasks run as one-off containers: the web container's deploy gate
 # correctly refuses to serve an unmigrated database, so migrate/seed first.
 docker compose run --rm app php index.php deploy storage
-docker compose run --rm app php index.php migrate       # database schema (19 migrations)
+docker compose run --rm app php index.php migrate       # database schema (through the current migration)
 docker compose run --rm app php index.php seed core     # roles, permissions, settings (no accounts)
 docker compose run --rm app php index.php seed demo     # demo tenancy (dev only)
 docker compose up -d        # app + cron + nginx + mailhog + minio join
@@ -166,8 +167,8 @@ deployment is unsafe. The separate `cron` container installs
 > `APP_ENV=production` (override only with `--force`). The demo password comes
 > from `DEMO_PASSWORD`, never a hardcoded default.
 >
-> **No seed creates a staff account.** Both `seed core` and `seed demo` create
-> customers only; there is no seeded administrator and no seeded STAFF login.
+> **No seed creates a staff account.** `seed core` creates no users; the
+> development-only demo seed can create customers, not administrator or STAFF logins.
 > Create the first administrator through `/setup` with `VP_SETUP_TOKEN` (see
 > `docs/cpanel-deployment.md`), then add staff from the admin panel.
 > The `tools/devserver/*_check.mjs` scripts sign in as username `admin` with
@@ -436,6 +437,7 @@ Sandbox vs production endpoints are chosen by the base URL env var.
 | SMM panels (any JAP-format API) | `StandardSmmAdapter` | n/a — the vendor decides | per-provider `api_url`/`api_key` (Admin → Providers) |
 | VTU: airtime/data/cable/electricity/education | `VtpassAdapter` | `sandbox.vtpass.com` → `vtpass.com` | `VTPASS_*` |
 | Virtual numbers / OTP | `FiveSimAdapter` | `FIVESIM_BASE_URL` (current 5sim protocol, `https://5sim.net/v1` only — the deprecated API1/`handler_api` protocol is refused) | `FIVESIM_API_KEY` (the dashboard key "API key for 5sim protocol", **not** the one labelled Deprecated API), `FIVESIM_RATE_TO_BASE` |
+| Virtual numbers / SMS activations | `HeroSmsAdapter` | HeroSMS customer API at `https://hero-sms.com/api/v1` | Customer API key, account currency and rate; see [HeroSMS setup and limitations](docs/module-herosms-provider.md) |
 | KYC / identity (NIN, BVN) | `DojahAdapter` | `sandbox.dojah.io` → `api.dojah.io` | `DOJAH_*` (billable per lookup) |
 | Gift cards | `ReloadlyAdapter` | `giftcards-sandbox.reloadly.com` → `giftcards.reloadly.com` | `RELOADLY_*` (OAuth2, token cached, audience pinned to base URL) |
 | Gift-card buying / e-code and physical sales | `PrestmitAdapter` | `dev-api.prestmit.io` → `api.prestmit.io` (sandbox blocked in production) | encrypted credentials in Admin → Providers; selling additionally requires `PRESTMIT_SELL_*` opt-in configuration |

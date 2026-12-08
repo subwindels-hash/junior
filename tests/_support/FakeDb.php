@@ -903,6 +903,7 @@ class FakeDb
     }
 
     public function trans_status() { return $this->trans_ok; }
+    public function trans_active() { return $this->trans_depth > 0; }
 
     public function count($table) { return isset($this->rows[$table]) ? count($this->rows[$table]) : 0; }
 

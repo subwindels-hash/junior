@@ -49,9 +49,16 @@ REQUIRED=(
   application/core/Env.php
   application/config/config.php
   application/config/database.php
+  application/libraries/HeroSmsAdapter.php
+  application/migrations/048_number_activation_claims.php
+  application/models/Number_activation_claim_model.php
   database/marvysocials.sql
   database/upgrade-042-deposit-currency.sql
+  database/upgrade-046-prestmit.sql
+  database/upgrade-047-prestmit-payouts.sql
+  database/upgrade-048-number-claims.sql
   database/upgrade-branding-windels-social-panel.sql
+  docs/module-herosms-provider.md
   system/core/CodeIgniter.php
   vendor/autoload.php
   vendor/codeigniter/framework/system/core/CodeIgniter.php
@@ -103,9 +110,16 @@ required = [
     "vendor/codeigniter/framework/system/core/CodeIgniter.php",
     "index.php",
     "deploy-verify.php",
+    "application/libraries/HeroSmsAdapter.php",
+    "application/migrations/048_number_activation_claims.php",
+    "application/models/Number_activation_claim_model.php",
     "database/marvysocials.sql",
     "database/upgrade-042-deposit-currency.sql",
+    "database/upgrade-046-prestmit.sql",
+    "database/upgrade-047-prestmit-payouts.sql",
+    "database/upgrade-048-number-claims.sql",
     "database/upgrade-branding-windels-social-panel.sql",
+    "docs/module-herosms-provider.md",
 ]
 # Unix symlink: S_IFLNK = 0o120000 in the upper 16 bits of external_attr.
 S_IFMT = 0o170000

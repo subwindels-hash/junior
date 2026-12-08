@@ -71,8 +71,13 @@ class Numbers extends Auth_Controller {
             return redirect('dashboard/numbers');
         }
 
-        $this->session->set_flashdata('success',
-            'Number reserved. Send your code to it now — the reservation expires shortly.');
+        if (!empty($result['uncertain'])) {
+            $this->session->set_flashdata('error',
+                'Your purchase is being checked. Do not buy another for the same request; contact support with this reference.');
+        } else {
+            $this->session->set_flashdata('success',
+                'Number reserved. Send your code to it now — the reservation expires shortly.');
+        }
         redirect('dashboard/numbers/'.$result['transaction']->public_id);
     }
 
@@ -98,6 +103,8 @@ class Numbers extends Auth_Controller {
         $res = $this->numberservice->poll($number, 'CUSTOMER');
         if (empty($res['ok'])) {
             $this->session->set_flashdata('error', $res['error']);
+        } elseif (!empty($res['incomplete'])) {
+            $this->session->set_flashdata('error', 'A message arrived, but the vendor inbox is incomplete. Check again or contact support.');
         } elseif (!empty($res['new_messages'])) {
             $this->session->set_flashdata('success',
                 $res['new_messages'] == 1 ? 'A code arrived.' : $res['new_messages'].' new messages arrived.');
@@ -144,8 +151,8 @@ class Numbers extends Auth_Controller {
             $this->session->set_flashdata('error', $res['error']);
         } else {
             $this->session->set_flashdata('success', $res['refunded']
-                ? 'Reported as unusable — '.marvy_money($res['refunded']).' returned to your wallet.'
-                : 'Reported as unusable.');
+                ? 'Reservation ended — '.marvy_money($res['refunded']).' returned to your wallet.'
+                : 'Reservation ended.');
         }
         redirect('dashboard/numbers/'.$public_id);
     }
@@ -208,7 +215,8 @@ class Numbers extends Auth_Controller {
         $out = array();
         foreach ($rows as $t) {
             $number = $numbers[$t->id] ?? null;
-            if (!$number || !in_array($number->status, array('RESERVED','RECEIVED'), true)) continue;
+            if (!$number || !in_array($number->status, array('RESERVED','RECEIVED'), true)
+                || in_array($t->status, array('FAILED','CANCELLED','REFUNDED'), true)) continue;
             $out[] = array('tx' => $t, 'number' => $number);
         }
         return $out;
