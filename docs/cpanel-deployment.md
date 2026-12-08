@@ -11,21 +11,34 @@ updates use the included release-specific upgrade files described below.
 
 ### Updating an existing installation
 
-1. Export a complete database backup in phpMyAdmin.
-2. Upload/extract the updated application package, preserving the current
-   `.env`, user uploads, and storage data.
-3. In phpMyAdmin, select the existing database and import
-   `database/upgrade-042-deposit-currency.sql` (if the deposit-currency columns
-   have not already been added).
-4. Import `database/upgrade-branding-windels-social-panel.sql` to refresh legacy
-   default name and colour values while preserving custom settings.
-5. Open `/deploy-verify.php`; confirm every schema check passes, then delete the
-   verifier.
+1. Export a complete database backup in phpMyAdmin. Pause application requests
+   and workers on **every** node while upgrading; do not mix old and new
+   number-purchase code against the same database.
+2. Upload/extract the updated application package on every node, preserving
+   the current `.env`, user uploads, and storage data.
+3. Check the single `version` row in the existing database's `migrations`
+   table. The preferred upgrade is `php index.php migrate latest` if you have
+   CLI access. For a phpMyAdmin-only upgrade starting at version 044 or later,
+   import these files **in order**, only when their starting version applies:
+   - 044 or 045 → `database/upgrade-046-prestmit.sql` → 046
+   - 046 → `database/upgrade-047-prestmit-payouts.sql` → 047
+   - 047 → `database/upgrade-048-number-claims.sql` → 048
 
-The upgrade is repeatable and preserves all live records. Until it is imported,
-Admin → Payments falls back to legacy totals and displays an upgrade warning
-instead of failing with a blank HTTP 500 page. New deposits should not be
-accepted until the schema check is green.
+   Read each file's result and confirm the resulting migration version before
+   proceeding; an out-of-sequence script deliberately does nothing. Older
+   databases must first apply every missing migration through 044 (prefer the
+   CLI migration runner). The separate `database/upgrade-042-deposit-currency.sql` is
+   only a repair for migration 042, not a replacement for intervening
+   migrations. Do not import the fresh-install SQL over a live database.
+4. Optionally import `database/upgrade-branding-windels-social-panel.sql` to
+   refresh legacy default name and colour values while preserving custom ones.
+5. Open `/deploy-verify.php`; confirm every schema check passes, then delete the
+   verifier. Resume requests and workers only after the database and every
+   application node are upgraded.
+
+The version-specific scripts are repeatable after interruption; MySQL DDL can
+commit independently, so always inspect the result. Backups and a staging
+rehearsal are essential.
 
 ---
 
@@ -85,8 +98,8 @@ Write down the three prefixed values: **database name**, **user name**,
 That single file creates everything: all tables, columns, indexes and foreign
 keys, the migration bookkeeping, roles, permissions, application settings,
 feature flags, payment methods, email templates, FAQs, currencies, the VTU /
-numbers / identity / gift card catalogues, marketplace categories — and the
-first-login accounts (SUPER_ADMIN, customer, staff).
+numbers / identity / gift card catalogues and marketplace categories. It
+contains no user accounts; create the first administrator in step 6.
 
 **There is no migration step and no seed step afterwards.** The database is
 finished when the import finishes.
@@ -165,6 +178,11 @@ administrator as follows:
 
 1. Generate a high-entropy secret (for example, 32 random bytes encoded as
    hex) and set `VP_SETUP_TOKEN` in the server's `.env`. Keep it private.
+   Enforce HTTPS at the web server or trusted edge before entering it.
+   The app accepts forwarded HTTPS headers without authenticating the proxy;
+   restrict origin access to the trusted proxy and make that proxy strip and
+   replace client-supplied forwarding headers. Do not expose the origin over
+   untrusted plaintext HTTP.
 2. Visit `https://yourdomain.com/setup`. Enter the token in the form, together
    with the new administrator's username, email and password (12 characters
    minimum). Never put the token in a URL.
@@ -342,7 +360,10 @@ application-deployment.zip
 ├── storage/                  logs/ and cache/ (writable, pre-guarded)
 ├── cron/                     crontab example for cPanel → Cron Jobs
 └── database/
-    └── marvysocials.sql           the complete database: schema + data + accounts
+    ├── marvysocials.sql           new-install schema + core data, no accounts
+    ├── upgrade-046-prestmit.sql
+    ├── upgrade-047-prestmit-payouts.sql
+    └── upgrade-048-number-claims.sql
 ```
 
 `index.php` auto-detects the framework in `system/` first and

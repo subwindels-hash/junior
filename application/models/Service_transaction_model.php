@@ -41,6 +41,13 @@ class Service_transaction_model extends MY_Model {
         return $this->db->where('idempotency_key',$key)->get($this->table)->row();
     }
 
+    /** Legacy NUMBER references may exist even when no number row was saved. */
+    public function numbers_with_provider_references(array $references){
+        if (!$references) return array();
+        return $this->db->where('service_domain', 'NUMBER')->where_in('provider_reference', $references)
+            ->get($this->table)->result();
+    }
+
     public function find_public_for_user($public_id, $user_id){
         return $this->db->where('public_id',$public_id)->where('user_id',$user_id)
                         ->get($this->table)->row();
@@ -235,7 +242,8 @@ class Service_transaction_model extends MY_Model {
      *   - PROCESSING with no `provider_reference` (the vendor accepted the
      *     purchase but returned nothing to poll with, or the process died) —
      *     `pending_provider_sync()` filters those out by definition;
-     *   - PENDING, where the charge never completed.
+     *   - PENDING, before dispatch. Older NUMBER rows may still have an
+     *     unlinked debit, which the refund boundary checks before closing.
      *
      * Both leave a customer charged for something nobody will ever look at
      * again. Deliberately two plain queries rather than one clause with nested
@@ -246,8 +254,14 @@ class Service_transaction_model extends MY_Model {
      * @param string $hard_cutoff UTC datetime — ANY in-flight row older than this
      */
     public function stuck($soft_cutoff, $hard_cutoff, $limit = 100){
+        // In-flight number purchases are handled by their own vendor-aware
+        // worker or reviewed by staff. Age alone cannot establish whether a
+        // number was bought/refunded upstream. Exclude them in SQL, before
+        // LIMIT, so an unresolved queue cannot starve unrelated recoveries.
+        // PENDING numbers have not entered provider dispatch and remain eligible.
         $unpollable = $this->db
             ->where_in('status', array('PENDING', 'PROCESSING'))
+            ->group_start()->where('service_domain !=', 'NUMBER')->or_where('status', 'PENDING')->group_end()
             ->where('created_at <', $soft_cutoff)
             ->group_start()
                 ->where('provider_reference IS NULL', null, false)
@@ -259,6 +273,7 @@ class Service_transaction_model extends MY_Model {
 
         $abandoned = $this->db
             ->where_in('status', array('PENDING', 'PROCESSING'))
+            ->group_start()->where('service_domain !=', 'NUMBER')->or_where('status', 'PENDING')->group_end()
             ->where('created_at <', $hard_cutoff)
             ->order_by('created_at', 'ASC')
             ->limit($limit)

@@ -439,6 +439,27 @@ class CpanelDeploymentTest extends TestCase
             'the complete seeded database is not an existing-install upgrade');
     }
 
+    public function testCurrentUpgradeAndFirstAdminInstructionsArePresent()
+    {
+        foreach (array('docs/cpanel-deployment.md', 'database/README.md', 'README-DEPLOYMENT.txt',
+                       'tools/build_deployment_package.sh', 'tools/validate_deployment_zip.sh') as $file) {
+            $text = file_get_contents(self::$root.'/'.$file);
+            $this->assertStringContainsString('upgrade-047-prestmit-payouts.sql', $text, $file);
+            $this->assertStringContainsString('upgrade-048-number-claims.sql', $text, $file);
+        }
+        foreach (array('docs/cpanel-deployment.md', 'database/README.md', 'INSTALLATION.md', 'README.md') as $file) {
+            $text = file_get_contents(self::$root.'/'.$file);
+            $this->assertStringNotContainsString('first-login accounts', $text, $file);
+            $this->assertStringNotContainsString('First-login credentials are printed', $text, $file);
+            $this->assertStringContainsString('VP_SETUP_TOKEN', $text, $file);
+        }
+        foreach (array('application/libraries/InstallCheck.php', 'database/schema_verification.php') as $file) {
+            $text = file_get_contents(self::$root.'/'.$file);
+            $this->assertStringNotContainsStringIgnoringCase('re-import database/marvysocials.sql', $text, $file);
+            $this->assertStringContainsString('do not import the new-install SQL over live data', $text, $file);
+        }
+    }
+
     public function testBrandingRefreshUpdatesOnlyLegacyDefaults()
     {
         $path = self::$root.'/database/upgrade-branding-windels-social-panel.sql';
@@ -465,7 +486,9 @@ class CpanelDeploymentTest extends TestCase
         $src = file_get_contents($script);
 
         foreach (array('index.php', 'application', 'assets', 'database/marvysocials.sql',
-                       'database/upgrade-042-deposit-currency.sql',
+                       'database/upgrade-042-deposit-currency.sql', 'database/upgrade-046-prestmit.sql',
+                       'database/upgrade-047-prestmit-payouts.sql', 'database/upgrade-048-number-claims.sql',
+                       'docs/module-herosms-provider.md',
                        'database/upgrade-branding-windels-social-panel.sql', '.env.example', '.htaccess') as $needed) {
             $this->assertStringContainsString($needed, $src, "the package must contain {$needed}");
         }
@@ -571,6 +594,8 @@ class CpanelDeploymentTest extends TestCase
 
         foreach (array('index.php', '.htaccess', '.env.example', 'system/core/CodeIgniter.php',
                        'database/marvysocials.sql', 'database/upgrade-042-deposit-currency.sql',
+                       'database/upgrade-046-prestmit.sql', 'database/upgrade-047-prestmit-payouts.sql',
+                       'database/upgrade-048-number-claims.sql', 'docs/module-herosms-provider.md',
                        'database/upgrade-branding-windels-social-panel.sql', 'README-DEPLOYMENT.txt') as $entry) {
             $this->assertNotFalse($zip->locateName($entry), "the package is missing {$entry}");
         }
@@ -680,7 +705,7 @@ class CpanelDeploymentTest extends TestCase
             // Only the directories a running panel reads are packaged.
             $included_prefix = array(
                 'application/', 'assets/', 'storage/', 'cron/', 'database/', 'docs/cpanel-deployment.md', 'docs/module-prestmit-provider.md',
-                'docs/module-prestmit-sell.md', 'docs/prestmit-completion-audit.md',
+                'docs/module-herosms-provider.md', 'docs/module-prestmit-sell.md', 'docs/prestmit-completion-audit.md',
             );
                 $included_root = array('.htaccess', '.env.example', 'index.php', 'deploy-verify.php');
             $root_ok = in_array($rel, $included_root, true);

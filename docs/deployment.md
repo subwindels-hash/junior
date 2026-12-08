@@ -42,7 +42,7 @@ composer install --no-dev --optimize-autoloader
 cp .env.example .env
 $EDITOR .env                       # see "Required settings" below
 
-php index.php migrate              # apply the 19 migrations (001–019; 018 retires legacy withdrawal tables, 019 legacy marketplace vendors)
+php index.php migrate              # apply migrations through the current version
 php index.php seed core            # roles, permissions, settings
 php index.php deploy check         # verify before serving traffic
 ```
@@ -59,9 +59,10 @@ entirely and import the one complete database file:
 mysql -u user -p dbname < database/marvysocials.sql   # or phpMyAdmin → Import
 ```
 
-It contains the schema, the migration bookkeeping (so a later `migrate` applies
-only what came afterwards), all core seed data and a first administrator.
-Regenerate it after any migration or seeder change:
+It contains the schema, migration bookkeeping (so a later `migrate` applies
+only what came afterwards) and core seed data, but no user accounts. Create
+the first administrator using the HTTPS `/setup` flow and a private
+`VP_SETUP_TOKEN`. Regenerate the SQL after any migration or seeder change:
 
 ```bash
 php tools/build_production_sql.php          # writes database/marvysocials.sql
@@ -205,11 +206,15 @@ database — an untested backup is a hypothesis.
 
 ## TLS
 
-Terminate TLS at the reverse proxy or load balancer. The application marks
-cookies `Secure` and sends HSTS only when `APP_ENV=production` *and* the request
-is genuinely HTTPS, so a misconfigured proxy shows up as failed logins rather
-than as silent downgrade. If TLS terminates upstream, forward
-`X-Forwarded-Proto`.
+Terminate TLS at the web server, reverse proxy or load balancer and enforce
+HTTPS before the application receives credentials. The application recognizes
+forwarded HTTPS headers without authenticating the sender. If TLS terminates
+upstream, restrict origin access to trusted proxies and make the proxy strip
+and replace all client-supplied HTTPS/forwarding headers (including
+`X-Forwarded-Proto`, `X-Forwarded-Ssl` and `CF-Visitor`). Do not expose the
+origin over untrusted plaintext HTTP; a spoofed header can otherwise make the
+application treat a plaintext request as secure. Verify redirects, HSTS and
+secure cookies on the deployed host.
 
 `docker/nginx/nginx.conf` is an HTTP-only development config. For production
 use `docker/nginx/nginx.prod.conf` (wired by `docker-compose.production.yml`):

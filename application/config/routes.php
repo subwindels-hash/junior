@@ -236,6 +236,7 @@ $route['admin/numbers'] = 'admin/numbers/index';
 $route['admin/numbers/(:any)/recheck'] = 'admin/numbers/recheck/$1';
 $route['admin/numbers/(:any)/release'] = 'admin/numbers/release/$1';
 $route['admin/numbers/(:any)/refund'] = 'admin/numbers/refund/$1';
+$route['admin/numbers/(:any)/reconcile'] = 'admin/numbers/reconcile/$1';
 $route['admin/numbers/(:any)'] = 'admin/numbers/detail/$1';
 $route['admin/identity'] = 'admin/identity/index';
 // Action routes must precede the catch-all detail route below.

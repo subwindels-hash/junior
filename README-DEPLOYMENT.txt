@@ -21,8 +21,8 @@ below when the domain already has customer or transaction data.
 3. IMPORT THE DATABASE
    cPanel -> phpMyAdmin -> select the new database -> Import ->
    choose database/marvysocials.sql -> Go.
-   This creates every table and all the data the panel needs. Nothing else has
-   to run afterwards.
+   This creates the schema and required core data, but NO user accounts.
+   No migration or seed command has to run afterwards.
 
 4. CONFIGURE .env
    In File Manager, copy .env.example to .env and edit it:
@@ -46,19 +46,29 @@ below when the domain already has customer or transaction data.
 6. OPEN THE SITE
    https://yourdomain.com
 
-EXISTING INSTALLATION UPDATE (preserves all live data)
-   1. Export a database backup in phpMyAdmin.
-   2. Upload/extract the new application package over the application files.
-      Keep the existing .env and storage uploads.
-   3. In phpMyAdmin select the EXISTING database and import:
-         database/upgrade-042-deposit-currency.sql (if not already applied)
-         database/upgrade-branding-windels-social-panel.sql
-      Do NOT import marvysocials.sql over a live database; that file is the
-      complete new-install database and includes seed records.
-   4. Open /deploy-verify.php. When every check is green, delete that file.
+EXISTING INSTALLATION UPDATE
+   1. Export a database backup. Pause application requests and workers on ALL
+      nodes; do not mix old and new number-purchase code during the upgrade.
+   2. Upload/extract the new application package on every node. Preserve the
+      existing .env, uploads and storage data.
+   3. Check the existing migrations.version. Prefer `php index.php migrate latest`.
+      In phpMyAdmin, from version 044 or later, apply in order as needed:
+         044/045 -> database/upgrade-046-prestmit.sql -> 046
+         046     -> database/upgrade-047-prestmit-payouts.sql -> 047
+         047     -> database/upgrade-048-number-claims.sql -> 048
+      Check the result after each step; out-of-sequence scripts do nothing.
+      Older versions need every missing migration through 044 first. The 042
+      repair does not replace intervening migrations. Optionally apply
+      database/upgrade-branding-windels-social-panel.sql for legacy branding.
+      Do NOT import marvysocials.sql over a live database.
+   4. Open /deploy-verify.php. When every check is green, delete that file;
+      resume requests and workers only after all nodes and the DB are upgraded.
 
 FIRST LOGIN
    Set a high-entropy VP_SETUP_TOKEN (at least 32 characters) in .env.
+   Enforce HTTPS at the web server/edge. Forwarded HTTPS headers are trusted:
+   restrict origin access to your trusted proxy and strip/replace headers from
+   clients; never expose the origin over untrusted plaintext HTTP.
    Visit https://yourdomain.com/setup, enter the token and create the first
    administrator. Remove the token, then sign in at /admin/login.
    Existing administrators are never replaced; use /forgot-password instead.

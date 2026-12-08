@@ -35,9 +35,10 @@ class ProviderDeleteTest extends TestCase
         require_once self::$root.'/application/helpers/marvy_helper.php';
     }
 
-    private function app()
+    private function app($failing_delete = false)
     {
         $app = new IntegrationHarness();
+        if ($failing_delete) $app->db = new ProviderDeleteFailDb(IntegrationHarness::ddl());
         $app->seed_minimal();
         $app->model(array('User_model', 'Provider_model', 'Provider_service_model'));
         // The harness pre-registers a ProviderSyncService fake for adapter
@@ -143,6 +144,23 @@ class ProviderDeleteTest extends TestCase
         $this->assertSame('PROCESSING', $orders[0]['status']);
     }
 
+    public function testDeleteFailureRollsBackEarlierMirrorDeletesAndUnlinks()
+    {
+        foreach (array('return_false', 'throw') as $mode) {
+            $app = $this->app(true);
+            list($provider,) = $this->world($app);
+            $app->db->failure = $mode;
+            $res = $app->real_providersync->delete_provider($provider);
+            $this->assertFalse($res['ok']);
+            $this->assertCount(2, array_filter($app->rows('provider_services'), function ($row) use ($provider) {
+                return (int)$row['provider_id'] === (int)$provider->id;
+            }));
+            $this->assertNotNull($app->Provider_model->find_by_id($provider->id));
+            $this->assertSame((int)$provider->id, (int)$app->rows('orders')[0]['provider_id']);
+            $this->assertTrue($app->real_providersync->delete_provider($provider)['ok']);
+        }
+    }
+
     public function testDeleteRefusesAnUnknownProvider()
     {
         $app = $this->app();
@@ -163,5 +181,22 @@ class ProviderDeleteTest extends TestCase
             'the delete must be POST-only behind providers.manage');
         $this->assertStringContainsString("'provider.deleted'", $src,
             'the delete must be audited');
+    }
+}
+
+/** Fail after one mirror table has already been deleted. */
+class ProviderDeleteFailDb extends FakeDb
+{
+    public $failure = null;
+    public function delete($table)
+    {
+        $result = parent::delete($table);
+        if ($table === 'provider_sync_logs' && $this->failure) {
+            $mode = $this->failure;
+            $this->failure = null;
+            if ($mode === 'throw') throw new RuntimeException('simulated provider delete failure');
+            return false;
+        }
+        return $result;
     }
 }

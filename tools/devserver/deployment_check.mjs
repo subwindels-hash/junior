@@ -9,13 +9,14 @@
  *   1. extract application-deployment.zip into an empty account,
  *   2. import database/marvysocials.sql into a brand new, empty database,
  *   3. write .env,
- *   4. open the site and sign in with the credentials in the file's header.
+ *   4. create the first administrator using the documented setup token,
+ *      register a customer, and sign in.
  *
  * This does exactly that, against the extracted tree — never the working copy
  * — with its own database and its own web server, and then asks for pages.
- * If the shipped SQL is incomplete, or a file the site needs was left out of
- * the archive, or the documented password does not work, it fails here rather
- * than on somebody's live domain.
+ * If the shipped SQL is incomplete, the package is missing a file, or the
+ * documented first-admin bootstrap fails, it fails here rather than on a live
+ * domain.
  *
  *   node tools/devserver/deployment_check.mjs
  */
@@ -23,6 +24,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import { randomBytes } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Client } from './client.mjs';
@@ -34,8 +36,10 @@ const WEB_PORT = parseInt(arg('--port', '8090'), 10);
 const DB_PORT = parseInt(arg('--db-port', '3410'), 10);
 const KEEP = argv.includes('--keep');
 
-const ADMIN_PASSWORD = 'ChangeMe!Admin2026';   // documented in the SQL header
-const DEMO_PASSWORD = 'MarvyDemo#2026!';
+// Disposable test-only secrets. The production SQL deliberately ships NO users.
+const SETUP_TOKEN = randomBytes(32).toString('hex');
+const ADMIN_PASSWORD = 'Deploy-admin-' + randomBytes(12).toString('hex');
+const CUSTOMER_PASSWORD = 'Deploy-customer-' + randomBytes(12).toString('hex');
 
 const results = [];
 function check(label, ok, detail = '') {
@@ -99,7 +103,7 @@ check('every statement in the dump applies',
 const { DatabaseSync } = await import('node:sqlite');
 const fresh = new DatabaseSync(dbFile);
 const rows = (t) => { try { return fresh.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n; } catch { return -1; } };
-check('the schema is there', rows('users') >= 3 && rows('settings') > 20,
+check('the schema is seeded without default users', rows('users') === 0 && rows('settings') > 20,
   `users=${rows('users')} settings=${rows('settings')}`);
 check('migration bookkeeping is recorded, so nothing replays',
   rows('migrations') >= 1, `migrations=${rows('migrations')}`);
@@ -161,6 +165,11 @@ const env = [
   `VP_DB_DSN=mysql:host=127.0.0.1;port=${DB_PORT};dbname=marvysocials;charset=utf8mb4`,
   'VP_ENCRYPTION_KEY=' + 'a1b2c3d4'.repeat(8),
   'VP_AUTH_SECRET=' + 'deploysecret'.repeat(3),
+  `VP_SETUP_TOKEN=${SETUP_TOKEN}`,
+  // The disposable dev server speaks HTTP. We simulate a TLS-terminating
+  // proxy for the setup POST only; real production should use HTTPS and the
+  // automatic secure-cookie setting, not this test-only override.
+  'VP_COOKIE_SECURE=false',
   'VP_DEBUG=false',
   // Production sends `SET sql_mode=STRICT_ALL_TABLES` as a connection init
   // command, which real MySQL answers and this sandbox's dev database cannot.
@@ -221,42 +230,70 @@ check('deploy-verify passes everything the sandbox can answer',
   passed >= 35, `passed=${passed}`);
 // Each FAIL must be one of the two schema-shape checks; anything else is a
 // real deployment defect, whatever the count.
-const flat = verify.text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-const failReasons = [...flat.matchAll(/FAIL\s+([^.]{0,90})/g)].map((m) => m[1].trim());
-const schemaShape = failReasons.every((r) => /type mismatch|missing index|missing column|foreign key/i.test(r));
+const failReasons = [...verify.text.matchAll(/<div class="row fail">([\s\S]*?)<\/div>/gi)]
+  .map((m) => m[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+if (failedCount) for (const reason of failReasons) console.log(`   note    sandbox-only schema check: ${reason}`);
+// A parser that finds no rows must not silently approve a failed deployment.
+const schemaShape = failReasons.length === failedCount && failReasons.every((r) =>
+  /^FAIL\s+0 missing column\(s\), \d+ type mismatch\(es\)/i.test(r)
+  || /^FAIL\s+\d+ missing index\(es\), \d+ missing foreign key\(s\)/i.test(r));
 check('the only failures are the schema-shape checks SQLite cannot satisfy',
   failedCount === 0 || schemaShape, `failed=${failedCount}: ${failReasons.join(' | ')}`);
 check('the writable, extension and connection checks all pass',
   !/FAIL[\s\S]{0,80}(writable|extension|connection|\.env)/i.test(verify.text.replace(/<[^>]*>/g, ' ')));
 
-console.log('\n── Signing in with the credentials printed in the SQL file');
+console.log('\n── Creating the first administrator and a customer');
 const admin = new Client(`http://127.0.0.1:${WEB_PORT}`);
+let setupForm = await admin.get('/setup');
+check('first-admin setup is available on the empty database',
+  setupForm.status === 200 && /Create first administrator/i.test(setupForm.text));
+const csrf = admin.csrfFrom(setupForm.text);
+const setupBody = new URLSearchParams({ username: 'deployadmin', email: 'admin@example.test',
+  password: ADMIN_PASSWORD, password_confirm: ADMIN_PASSWORD, setup_token: SETUP_TOKEN });
+if (csrf) setupBody.append(csrf.name, csrf.value);
+// This disposable HTTP server is standing in for a TLS-terminating proxy.
+// Do not follow this single redirect: the simulated request emits an https URL,
+// while the local test server intentionally has no TLS listener.
+const bootstrap = await admin.raw('/setup/admin', { method: 'POST',
+  headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-proto': 'https' },
+  body: setupBody.toString() });
+check('the documented setup-token flow creates an administrator',
+  bootstrap.status === 302 && /\/admin\/login/.test(bootstrap.headers.get('location') || ''),
+  `status=${bootstrap.status} location=${bootstrap.headers.get('location')}`);
 await admin.get('/admin/login');
 const alogin = await admin.postForm('/admin/login',
-  { identifier: 'admin', password: ADMIN_PASSWORD });
-check('the documented administrator password works',
-  /\/admin/.test(alogin.url) && !/login/.test(alogin.url), alogin.url);
+  { identifier: 'deployadmin', password: ADMIN_PASSWORD });
+check('the new administrator can sign in',
+  /\/admin(?:\/?$|\?)/.test(alogin.url) && !/login/.test(alogin.url), alogin.url);
 const dash = await admin.get('/admin');
-check('the admin dashboard renders on a fresh install',
-  dash.status === 200 && !/Fatal error|Database Error/i.test(dash.text), `status=${dash.status}`);
-for (const url of ['/admin/orders', '/admin/settings', '/admin/customers', '/admin/services']) {
+check('the authenticated admin dashboard renders on a fresh install',
+  dash.status === 200 && !/\/login/.test(dash.url) && !/Fatal error|Database Error/i.test(dash.text),
+  `status=${dash.status} url=${dash.url}`);
+for (const url of ['/admin/orders', '/admin/settings', '/admin/customers', '/admin/services',
+                   '/admin/providers', '/admin/catalogue/numbers', '/admin/numbers']) {
   const page = await admin.get(url);
-  check(`${url} renders`, page.status === 200 && !/Fatal error|Database Error/i.test(page.text),
-    `status=${page.status}`);
+  check(`${url} renders`, page.status === 200 && !/\/login/.test(page.url)
+    && !/Fatal error|Database Error/i.test(page.text), `status=${page.status} url=${page.url}`);
 }
 
 const cust = new Client(`http://127.0.0.1:${WEB_PORT}`);
-await cust.get('/login');
-const clogin = await cust.postForm('/login', { identifier: 'demo', password: DEMO_PASSWORD });
-check('the documented customer password works', /\/dashboard/.test(clogin.url), clogin.url);
-const cdash = await cust.get('/dashboard');
-check('the customer dashboard renders', cdash.status === 200
-  && !/Fatal error|Database Error/i.test(cdash.text), `status=${cdash.status}`);
+await cust.get('/register');
+const registration = await cust.postForm('/register', { username: 'deploycustomer',
+  email: 'customer@example.test', password: CUSTOMER_PASSWORD,
+  password_confirm: CUSTOMER_PASSWORD, terms: '1' });
+check('a new customer can register and sign in',
+  /\/dashboard(?:\/?$|\?)/.test(registration.url), registration.url);
+for (const url of ['/dashboard', '/dashboard/numbers']) {
+  const page = await cust.get(url);
+  check(`${url} renders for the authenticated customer`, page.status === 200
+    && !/\/login/.test(page.url) && !/Fatal error|Database Error/i.test(page.text),
+    `status=${page.status} url=${page.url}`);
+}
 
 console.log('\n── The install surface is closed on a fresh deployment');
 const setup = await site.get('/setup');
-check('the setup wizard is not open to the public',
-  [403, 404].includes(setup.status) || /token/i.test(setup.text), `status=${setup.status}`);
+check('first-admin setup is closed after bootstrapping',
+  [403, 404].includes(setup.status) || /setup is closed/i.test(setup.text), `status=${setup.status}`);
 // Two questions, because they have two different answers. What the HOST does
 // is decided by the shipped .htaccess, which is what a cPanel account obeys;
 // what this sandbox does is decided by the dev server. Both must refuse.

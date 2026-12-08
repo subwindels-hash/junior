@@ -81,7 +81,7 @@ foreach ($CHECK->rows() as $r) {
 echo str_repeat('-', 68) . "\n";
 if ($counts['fail']) {
     echo "RESULT: FAIL — the live database does not match database/marvysocials.sql.\n";
-    echo "Fix:    re-import database/marvysocials.sql through phpMyAdmin (idempotent).\n";
+    echo "Fix:    back up and apply the missing migrations; do not import the new-install SQL over live data.\n";
     exit(1);
 }
 echo "RESULT: PASS — every table, column, index and foreign key matches the shipped schema.\n";

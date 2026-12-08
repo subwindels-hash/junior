@@ -43,9 +43,14 @@ class SecureHttpClient {
         // Callers may override the retry budget per request. Mutating calls
         // (a number purchase) pass max_retries=0: a retried buy can double-order
         // when the first attempt actually reached the vendor and only the
-        // response was lost — fail fast and let the caller refund instead.
+        // response was lost. The caller must reconcile an uncertain outcome;
+        // a transport failure alone is not proof that a refund is safe.
         $max = isset($options['max_retries']) ? (int)$options['max_retries'] : $this->max_retries;
         $request_id = $options['request_id'] ?? marvy_request_id();
+        // Some APIs require credentials in the query string. Never put that
+        // query, or a transport error that might echo it, into application logs.
+        $sensitive_query = !empty($options['sensitive_query']);
+        $log_url = $sensitive_query ? strtok((string)$url, '?').'?[redacted]' : $url;
 
         $rejection = $this->reject_url($url);
         if ($rejection !== null) {
@@ -83,7 +88,7 @@ class SecureHttpClient {
             curl_close($ch);
 
             if ($errno===0 && $http_code < 500) {
-                log_message('debug', 'SecureHttpClient '.$method.' '.$url.' -> '.$http_code.' rid='.$request_id);
+                log_message('debug', 'SecureHttpClient '.$method.' '.$log_url.' -> '.$http_code.' rid='.$request_id);
                 return array('http_code'=>$http_code,'body'=>$body,'request_id'=>$request_id);
             }
             // The server answered with a 5xx (or transport failed). Keep the
@@ -92,8 +97,8 @@ class SecureHttpClient {
             // http_code 0 made every 500 read as a connection failure.
             $last_body    = $errno === 0 ? $body : null;
             $last_code    = $errno === 0 ? (int)$http_code : 0;
-            $last_error = $error ?: ('HTTP '.$http_code);
-            log_message('error', 'SecureHttpClient retry '.$attempt.' '.$method.' '.$url.' error='.$last_error.' rid='.$request_id);
+            $last_error = $sensitive_query ? 'Network request failed' : ($error ?: ('HTTP '.$http_code));
+            log_message('error', 'SecureHttpClient retry '.$attempt.' '.$method.' '.$log_url.' error='.$last_error.' rid='.$request_id);
             if ($attempt < $max) usleep(($backoffs[$attempt] ?? 4000)*1000);
         } while (++$attempt <= $max);
 

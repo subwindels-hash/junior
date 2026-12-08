@@ -119,6 +119,7 @@ node tools/devserver/physical_order_refund_check.mjs --admin-password <pw> # shi
 node tools/devserver/seed_load.mjs                              # a year of trading, for measurement (--clean removes it)
 node tools/devserver/perf_check.mjs           --admin-password <pw>   # query cost of every heavy screen under that load
 node tools/devserver/deployment_check.mjs                       # extract the zip, import the SQL, boot it, sign in
+node tools/devserver/herosms_check.mjs                           # isolated package + fake HeroSMS purchase/recovery flow
 node tools/devserver/pricing_check.mjs        --admin-password <pw>   # coupon limits, minimum spend, batched pricing
 node tools/devserver/chrome_check.mjs         --admin-password <pw>   # one menu everywhere, navy chrome, announcement, cron screen, contact map
 node tools/devserver/attachment_check.mjs     --admin-password <pw>   # who may read a support attachment: owner, stranger, staff, internal note
@@ -130,6 +131,12 @@ node tools/devdb/import_sql.cjs --port 3410 --file database/marvysocials.sql  # 
 `tools/devserver/fake_smm_panel.mjs` on localhost and need
 `HTTP_ALLOW_PRIVATE_HOSTS=true` in `.env` — `SecureHttpClient` refuses
 non-public hosts by default (SSRF protection). Never set that in production.
+
+`herosms_check.mjs` is self-contained: it extracts the current deployment ZIP,
+creates a disposable database and users, and redirects the HeroSMS transport
+**only in that extracted copy** to a local fake. It checks the real HTTP admin,
+customer and worker flows without a live API key or purchase. Its SQLite-backed
+devdb is not a substitute for testing MySQL locks or the real HeroSMS API.
 
 ## One command for all of it
 

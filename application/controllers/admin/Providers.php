@@ -41,7 +41,7 @@ class Providers extends Admin_Controller {
         $counts = array();
         if ($providers) {
             $ids = array_map(function($p){ return $p->id; }, $providers);
-            foreach (array('provider_services', 'vtu_products') as $table) {
+            foreach (array('provider_services', 'vtu_products', 'number_products') as $table) {
                 if (!$this->db->table_exists($table)) continue;
                 $rows = $this->db
                     ->select('provider_id, COUNT(*) AS c', false)
@@ -97,6 +97,10 @@ class Providers extends Admin_Controller {
             $this->load->model('Vtu_product_model');
             $services = $this->Vtu_product_model->paginated_for_provider($provider->id, $limit, ($page-1)*$limit);
             $total    = $this->Vtu_product_model->count_for_provider($provider->id);
+        } elseif ($family === Provider_manager::FAMILY_NUMBER) {
+            $this->load->model('Number_product_model');
+            $services = $this->Number_product_model->paginated_for_provider($provider->id, $limit, ($page-1)*$limit);
+            $total    = $this->Number_product_model->count_for_provider($provider->id);
         } else {
             $services = $this->Provider_service_model->paginated_for_provider($provider->id, $limit, ($page-1)*$limit);
             $total    = $this->Provider_service_model->count_for_provider($provider->id);
@@ -183,7 +187,9 @@ class Providers extends Admin_Controller {
             }
             $msg .= " ({$res['latency_ms']} ms).";
             if (!empty($res['inserted'])) {
-                $msg .= ' New products arrive inactive and priced at cost — review and activate them in Admin > Catalogue.';
+                $msg .= ProviderSyncService::family($provider) === Provider_manager::FAMILY_NUMBER
+                    ? ' New number products arrive inactive and unpriced — set a price and activate them in Admin > Catalogue.'
+                    : ' New products arrive inactive and priced at cost — review and activate them in Admin > Catalogue.';
             }
             if (!empty($res['paused'])) {
                 $msg .= ' '.$res['paused'].' active product'.($res['paused'] === 1 ? ' was' : 's were')

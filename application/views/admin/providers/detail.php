@@ -1,6 +1,7 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed');
 $p = $provider;
 $is_vtu = (isset($family) && $family === 'VTU');
+$is_number = (isset($family) && $family === 'NUMBER');
 $can_manage_services = (isset($family) && $family === 'SMM')
     && (in_array('*', $permissions ?? array(), true)
         || in_array('services.manage', $permissions ?? array(), true));
@@ -44,8 +45,10 @@ $has = function ($permission) use ($permissions) {
         <div><dt class="muted text-xs">Last sync</dt><dd class="text-sm"><?=$p->last_successful_sync_at?date('M j, H:i',strtotime($p->last_successful_sync_at)):'never'?></dd></div>
         <div><dt class="muted text-xs">Timeout</dt><dd class="mono text-sm"><?=(int)$p->timeout_ms?> ms</dd></div>
         <div><dt class="muted text-xs">Sync every</dt><dd class="mono text-sm"><?=(int)$p->sync_interval_minutes?> min</dd></div>
+        <?php if (!$is_number): ?>
         <div><dt class="muted text-xs">Markup</dt><dd class="mono text-sm"><?=rtrim(rtrim(number_format(ProviderSyncService::markup_percent($p), 2, '.', ''), '0'), '.')?>%</dd></div>
         <div><dt class="muted text-xs">Flat add-on</dt><dd class="mono text-sm"><?=marvy_money($p->markup, $p->currency)?></dd></div>
+        <?php endif; ?>
       </dl>
 
       <?php if ($has('providers.sync')): ?>
@@ -62,7 +65,7 @@ $has = function ($permission) use ($permissions) {
           <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
           <button class="btn btn-primary" type="submit">⇅ Sync services</button>
         </form>
-        <?php if ($can_manage_services && !$is_vtu): ?>
+        <?php if ($can_manage_services && !$is_vtu && !$is_number): ?>
         <button class="btn btn-secondary" type="button" data-dialog-open="ws-import-services">⇥ Import all services…</button>
         <?php endif; ?>
       </div>
@@ -72,6 +75,11 @@ $has = function ($permission) use ($permissions) {
         product list (variations) into the VTU catalogue. New products arrive
         inactive and priced at cost; airtime and electricity are variable-amount
         and stay hand-configured in Admin &gt; Catalogue.
+      </p>
+      <?php elseif ($is_number): ?>
+      <p class="hint text-xs muted mt-2 mb-0">
+        Sync imports available number offers into Admin &gt; Catalogue &gt; Virtual numbers.
+        New rows are inactive and unpriced: set a selling price and activate each one before customers can buy.
       </p>
       <?php endif; ?>
       <?php endif; ?>
@@ -105,7 +113,7 @@ $has = function ($permission) use ($permissions) {
         </form>
       </div>
       <?php endif; ?>
-      <?php if ($has('providers.manage')): ?>
+      <?php if ($has('providers.manage') && !$is_number): ?>
       <?php
         $__percent = ProviderSyncService::markup_percent($p);
         $__example_cost = 20;
@@ -180,12 +188,14 @@ $has = function ($permission) use ($permissions) {
     </div>
 
     <div class="card">
-      <h3 class="card-title"><?=$is_vtu ? 'VTU catalogue' : 'Provider services'?></h3>
+      <h3 class="card-title"><?=$is_vtu ? 'VTU catalogue' : ($is_number ? 'Virtual number catalogue' : 'Provider services')?></h3>
       <?php if (empty($services)): ?>
         <p class="muted mt-2">
           <?php if ($is_vtu): ?>
             No products synced yet. Run “Sync services” to pull this vendor’s bundles,
             packages and PIN types into the VTU catalogue.
+          <?php elseif ($is_number): ?>
+            No number offers synced yet. Run “Sync services”, then price and activate products in the catalogue.
           <?php else: ?>
             No services synced yet. Run “Sync services” to pull the provider catalog.
           <?php endif; ?>
@@ -216,6 +226,33 @@ $has = function ($permission) use ($permissions) {
           </tbody>
         </table>
       </div>
+      <?php elseif ($is_number): ?>
+      <p class="muted text-sm mt-2">Number offers are imported inactive and unpriced.
+        Set your selling prices and activate them in <a href="<?=site_url('admin/catalogue/numbers')?>">Virtual numbers catalogue</a>.</p>
+      <div class="overflow-x-auto mt-3">
+        <table class="table">
+          <thead><tr><th>Catalogue code</th><th>Vendor product</th><th>Stock</th><th>Cost</th><th>Price</th><th>Status</th></tr></thead>
+          <tbody>
+          <?php foreach ($services as $s): ?>
+            <tr>
+              <td class="mono text-xs"><?=htmlspecialchars((string)$s->code)?></td>
+              <td class="mono text-xs"><?=htmlspecialchars((string)$s->provider_product)?></td>
+              <td><?=$s->stock === null ? '—' : number_format((int)$s->stock)?></td>
+              <td class="mono"><?=$s->provider_cost !== null ? marvy_money($s->provider_cost, marvy_base_currency()) : '—'?></td>
+              <td class="mono"><?=$s->price !== null ? marvy_money($s->price, marvy_base_currency()) : '—'?></td>
+              <td><span class="badge <?=(int)$s->is_active ? 'badge-success' : 'badge-default'?>"><?=(int)$s->is_active ? 'ACTIVE' : 'INACTIVE'?></span></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+      <?php if ($total_pages > 1): ?>
+      <nav class="row justify-between mt-4" aria-label="Pagination">
+        <a class="btn btn-ghost btn-sm <?=$page<=1?'is-disabled':''?>" href="?page=<?=max(1,$page-1)?>">← Previous</a>
+        <span class="text-sm muted">Page <?=$page?>/<?=$total_pages?></span>
+        <a class="btn btn-ghost btn-sm <?=$page>=$total_pages?'is-disabled':''?>" href="?page=<?=min($total_pages,$page+1)?>">Next →</a>
+      </nav>
+      <?php endif; ?>
       <?php else: ?>
       <p class="muted text-sm mt-2">
         These are the provider's own services — the raw mirror of a sync. Customers only ever see
@@ -312,9 +349,25 @@ $has = function ($permission) use ($permissions) {
       </p>
     <?php endif; ?>
     <label class="field"><span class="label">API key (the new one)</span>
-      <input class="input" name="api_key" autocomplete="off"
+      <input class="input" type="password" name="api_key" autocomplete="new-password"
              placeholder="Paste the new key — stored encrypted, never displayed">
     </label>
+    <?php if ($p->api_type === 'HEROSMS'):
+      $__hero_policy = json_decode((string)($p->retry_policy ?? ''), true) ?: array();
+      $__hero_currency = $__hero_policy['herosms']['currency'] ?? $p->currency;
+    ?>
+      <p class="text-xs muted">Use the customer API key, not the separate partner-dashboard key.
+        The server environment overrides the stored key and currency when configured. Resolve all
+        in-flight purchases and close live reservations before changing the account, key or currency;
+        reservations remain bound to the credential that bought them.</p>
+      <label class="field"><span class="label">HeroSMS account currency</span>
+        <select class="select" name="herosms_currency">
+          <?php foreach (array('USD', 'EUR', 'CNY') as $__currency): ?>
+            <option value="<?=$__currency?>" <?=$__hero_currency === $__currency ? 'selected' : ''?>><?=$__currency?></option>
+          <?php endforeach; ?>
+        </select>
+      </label>
+    <?php endif; ?>
     <?php if ($p->api_type === 'PRESTMIT'): ?>
       <p class="text-xs muted">Sell-workflow provider ID: <strong><?=htmlspecialchars((string)$p->id)?></strong>. Supply key, secret and PIN together to rotate credentials.
         Use only the official sandbox or live partner API URL. Switching environments requires new credentials.</p>
@@ -326,9 +379,12 @@ $has = function ($permission) use ($permissions) {
       </label>
     <?php endif; ?>
     <p class="text-xs muted">
-      Saved keys are encrypted at rest, and the connection is tested in the same
-      action. On hosts that manage secrets by environment variable, set
-      <span class="mono">FIVESIM_API_KEY</span> — it wins over the stored key.
+      Saved keys are encrypted at rest, and the connection is tested in the same action.
+      <?php if ($p->api_type === 'FIVESIM'): ?>
+        <span class="mono">FIVESIM_API_KEY</span> overrides the stored key.
+      <?php elseif ($p->api_type === 'HEROSMS'): ?>
+        <span class="mono">HEROSMS_API_KEY</span> overrides the stored key.
+      <?php endif; ?>
     </p>
     <div class="row" style="justify-content:flex-end;gap:.5rem">
       <button type="button" class="btn btn-ghost" data-dialog-close="ws-credentials">Cancel</button>
@@ -338,7 +394,7 @@ $has = function ($permission) use ($permissions) {
 </dialog>
 <?php endif; ?>
 
-<?php if ($can_manage_services && empty($is_vtu)): ?>
+<?php if ($can_manage_services && empty($is_vtu) && empty($is_number)): ?>
 <dialog id="ws-import-services" class="ws-dialog" data-dialog-light-dismiss>
   <?=form_open('admin/providers/'.$p->public_id.'/import', array('class'=>'stack'))?>
     <h3 class="card-title mb-0">Import every synced service</h3>

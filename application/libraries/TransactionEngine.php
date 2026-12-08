@@ -221,7 +221,15 @@ class TransactionEngine {
 
         // 2. Domain-specific detail row (vtu_transactions, number_orders, ...).
         if (isset($spec['detail']) && is_callable($spec['detail'])) {
-            call_user_func($spec['detail'], $tx_id);
+            try {
+                call_user_func($spec['detail'], $tx_id);
+            } catch (Throwable $e) {
+                // A domain row must exist before any debit or vendor call.
+                log_message('error', 'TransactionEngine detail creation failed: '.$e->getMessage());
+                $this->transition($tx_id, 'FAILED', 'SYSTEM', 'Could not record purchase details', array('refund' => false));
+                if ($coupon_reservation) $this->release_coupon($coupon_reservation);
+                return $this->fail_result('Could not record purchase details. Nothing was charged.', 'DETAIL_FAILED');
+            }
         }
 
         // Link the reserved slot BEFORE any charge or provider call. A crash
@@ -240,33 +248,47 @@ class TransactionEngine {
             }
         }
 
-        // 3. Charge. LedgerService is idempotent and holds the row lock.
-        //    A 100%-off coupon skips the ledger entry entirely: a zero-value
-        //    wallet row is noise, not accounting.
-        if (bccomp($amount, '0', 8) > 0) {
-            $charge = $this->ci->ledgerservice->charge(
-                $wallet->id, $amount, self::REFERENCE_TYPE, $tx_id,
-                $idem ? $idem.':charge' : null,
-                array('domain' => $spec['service_domain'], 'type' => $spec['service_type'])
-            );
-            if (empty($charge['ok'])) {
-                $reason = isset($charge['error']) ? $charge['error'] : 'Charge failed';
-                $this->transition($tx_id, 'FAILED', 'SYSTEM', $reason, array('refund' => false));
+        // 3. NUMBER purchases commit their charge, ledger link and PROCESSING
+        // state together before dispatch. A crash or failed link must not leave
+        // a charged PENDING row that recovery mistakes for an unpaid purchase.
+        // The database transaction ends before the provider HTTP call.
+        if (($spec['service_domain'] ?? '') === 'NUMBER') {
+            $prepared = $this->prepare_number_dispatch($wallet, $amount, $tx_id, $idem, $spec);
+            if (empty($prepared['ok'])) {
+                if (!empty($prepared['uncertain'])) return $this->number_review_result($tx_id);
+                $closed = $this->transition($tx_id, 'FAILED', 'SYSTEM', $prepared['error'], array('refund' => false));
+                if (empty($closed['ok'])) return $this->number_review_result($tx_id);
                 if ($coupon_reservation) $this->release_coupon($coupon_reservation);
-                return $this->fail_result($reason,
-                    $reason === 'INSUFFICIENT_BALANCE' ? 'INSUFFICIENT_BALANCE' : 'CHARGE_FAILED');
+                return $this->fail_result($prepared['error'], $prepared['code']);
             }
-            // LedgerService returns the wallet transaction's public_id on a fresh
-            // charge, and the row itself when it recognises a duplicate. Resolve
-            // either into the id, so the debit is always traceable from here.
-            $wallet_tx_id = $this->resolve_wallet_tx_id($charge);
-            if ($wallet_tx_id) {
-                $this->ci->Service_transaction_model->update_fields($tx_id, array(
-                    'wallet_transaction_id' => $wallet_tx_id,
-                ));
+        } else {
+            // Existing non-number domains keep their original charge flow.
+            if (bccomp($amount, '0', 8) > 0) {
+                $charge = $this->ci->ledgerservice->charge(
+                    $wallet->id, $amount, self::REFERENCE_TYPE, $tx_id,
+                    $idem ? $idem.':charge' : null,
+                    array('domain' => $spec['service_domain'], 'type' => $spec['service_type'])
+                );
+                if (empty($charge['ok'])) {
+                    $reason = isset($charge['error']) ? $charge['error'] : 'Charge failed';
+                    $this->transition($tx_id, 'FAILED', 'SYSTEM', $reason, array('refund' => false));
+                    if ($coupon_reservation) $this->release_coupon($coupon_reservation);
+                    return $this->fail_result($reason,
+                        $reason === 'INSUFFICIENT_BALANCE' ? 'INSUFFICIENT_BALANCE' : 'CHARGE_FAILED');
+                }
+                $wallet_tx_id = $this->resolve_wallet_tx_id($charge);
+                if ($wallet_tx_id) {
+                    $this->ci->Service_transaction_model->update_fields($tx_id, array(
+                        'wallet_transaction_id' => $wallet_tx_id,
+                    ));
+                }
+            }
+            $processing = $this->transition($tx_id, 'PROCESSING', 'SYSTEM', null, array('refund' => false));
+            if (empty($processing['ok'])) {
+                $this->transition($tx_id, 'FAILED', 'SYSTEM', 'Could not start provider dispatch');
+                return $this->fail_result('Could not start the purchase', 'PROCESSING_FAILED');
             }
         }
-        $this->transition($tx_id, 'PROCESSING', 'SYSTEM', null, array('refund' => false));
 
         // 4. Provider call. A failure requests a refund, but uncertain Prestmit
         // purchases may remain PROCESSING. Never assume a transition succeeded.
@@ -282,12 +304,25 @@ class TransactionEngine {
             // the request died as a 500. The money mattered more than the
             // stack trace, and both are now handled.
             log_message('error', 'TransactionEngine dispatch threw: '.$e->getMessage());
-            $this->transition($tx_id, 'FAILED', 'PROVIDER', 'Provider error');
+            $closed = $this->transition($tx_id, 'FAILED', 'PROVIDER', 'Provider error');
+            if (($spec['service_domain'] ?? '') === 'NUMBER' && empty($closed['ok'])) {
+                return $this->number_review_result($tx_id);
+            }
             return $this->fail_result('The provider could not be reached', 'PROVIDER_ERROR');
         }
         if (!is_array($result)) {
-            $this->transition($tx_id, 'FAILED', 'PROVIDER', 'Malformed provider response');
+            $closed = $this->transition($tx_id, 'FAILED', 'PROVIDER', 'Malformed provider response');
+            if (($spec['service_domain'] ?? '') === 'NUMBER' && empty($closed['ok'])) {
+                return $this->number_review_result($tx_id);
+            }
             return $this->fail_result('The provider returned an unusable response', 'PROVIDER_ERROR');
+        }
+
+        // A failed or late number attachment must not overwrite the reference
+        // chosen by staff or re-open a refunded transaction. The provider call
+        // history still retains any reference from the uncertain response.
+        if (($spec['service_domain'] ?? '') === 'NUMBER' && !empty($result['uncertain'])) {
+            return $this->number_review_result($tx_id);
         }
 
         $fields = array();
@@ -296,10 +331,12 @@ class TransactionEngine {
             $fields['provider_cost'] = $this->money($result['cost']);
         }
         if ($fields) $this->ci->Service_transaction_model->update_fields($tx_id, $fields);
-
         if (empty($result['ok'])) {
             $reason = isset($result['error']) ? $result['error'] : 'Provider rejected the request';
-            $this->transition($tx_id, 'FAILED', 'PROVIDER', $reason);
+            $closed = $this->transition($tx_id, 'FAILED', 'PROVIDER', $reason);
+            if (($spec['service_domain'] ?? '') === 'NUMBER' && empty($closed['ok'])) {
+                return $this->number_review_result($tx_id);
+            }
             return $this->fail_result($reason, 'PROVIDER_REJECTED');
         }
 
@@ -318,6 +355,93 @@ class TransactionEngine {
             'coupon_code' => $coupon ? (string)$coupon->code : null,
             'discount'    => $coupon_discount,
         );
+    }
+
+    /**
+     * Prepare a number sale as one local transaction, in transaction-row then
+     * wallet-row lock order. LedgerService uses a nested CI transaction; only
+     * this outer commit makes the charge and PROCESSING state visible. No HTTP
+     * request is made until this method has returned successfully.
+     */
+    private function prepare_number_dispatch($wallet, $amount, $tx_id, $idem, array $spec) {
+        $db = $this->ci->db;
+        if (method_exists($db, 'trans_active') && $db->trans_active()) {
+            return array('ok' => false, 'uncertain' => true);
+        }
+        // CI3 renders and exits on query errors in debug mode; this money
+        // boundary must instead get a failure it can roll back and report.
+        $toggle = property_exists($db, 'db_debug');
+        $previous_debug = $toggle ? $db->db_debug : null;
+        if ($toggle) $db->db_debug = false;
+        $begun = false;
+        $in_charge = false;
+        try {
+            if (!$db->trans_begin()) {
+                return array('ok' => false, 'error' => 'Could not start the purchase', 'code' => 'DB_ERROR');
+            }
+            $begun = true;
+            $tx = $this->ci->Service_transaction_model->find_for_update($tx_id);
+            if (!$tx || $tx->status !== 'PENDING' || !empty($tx->wallet_transaction_id)) {
+                $db->trans_rollback();
+                return array('ok' => false, 'uncertain' => true);
+            }
+            if (bccomp($amount, '0', 8) > 0) {
+                $in_charge = true;
+                $charge = $this->ci->ledgerservice->charge(
+                    $wallet->id, $amount, self::REFERENCE_TYPE, $tx_id,
+                    $idem ? $idem.':charge' : null,
+                    array('domain' => $spec['service_domain'], 'type' => $spec['service_type'])
+                );
+                $in_charge = false;
+                if (empty($charge['ok'])) {
+                    $rolled = $db->trans_rollback();
+                    $reason = $charge['error'] ?? 'Charge failed';
+                    return $rolled ? array('ok' => false, 'error' => $reason,
+                        'code' => $reason === 'INSUFFICIENT_BALANCE' ? 'INSUFFICIENT_BALANCE' : 'CHARGE_FAILED')
+                        : array('ok' => false, 'uncertain' => true);
+                }
+                // A duplicate may predate this local transaction, so rolling
+                // it back cannot establish that the customer was never charged.
+                if (!empty($charge['duplicate'])) {
+                    $db->trans_rollback();
+                    return array('ok' => false, 'uncertain' => true);
+                }
+                $wallet_tx_id = $this->resolve_wallet_tx_id($charge);
+                if (!$wallet_tx_id || !$this->ci->Service_transaction_model->update_fields($tx_id,
+                        array('wallet_transaction_id' => $wallet_tx_id))) {
+                    $rolled = $db->trans_rollback();
+                    return $rolled ? array('ok' => false, 'error' => 'Could not record the purchase charge', 'code' => 'CHARGE_FAILED')
+                        : array('ok' => false, 'uncertain' => true);
+                }
+            }
+            $processing = $this->transition($tx_id, 'PROCESSING', 'SYSTEM', null, array('refund' => false));
+            if (empty($processing['ok']) || $db->trans_status() === false) {
+                $rolled = $db->trans_rollback();
+                return $rolled ? array('ok' => false, 'error' => 'Could not start the purchase', 'code' => 'PROCESSING_FAILED')
+                    : array('ok' => false, 'uncertain' => true);
+            }
+            if (!$db->trans_commit()) {
+                // A lost commit acknowledgement can mean either outcome.
+                $db->trans_rollback();
+                return array('ok' => false, 'uncertain' => true);
+            }
+            return array('ok' => true);
+        } catch (Throwable $e) {
+            // An exception inside LedgerService may leave its nested CI
+            // transaction open. Unwind it, then the outer transaction.
+            if ($begun && $in_charge) $db->trans_rollback();
+            if ($begun) $db->trans_rollback();
+            log_message('error', 'Could not prepare the number purchase');
+            return array('ok' => false, 'uncertain' => true);
+        } finally {
+            if ($toggle) $db->db_debug = $previous_debug;
+        }
+    }
+
+    /** A charged number whose upstream outcome needs staff review. */
+    private function number_review_result($tx_id) {
+        return array('ok' => true, 'uncertain' => true,
+            'transaction' => $this->ci->Service_transaction_model->find_by_id($tx_id));
     }
 
     /** Give a coupon reservation back — see resolve_coupon() for the contract. */
@@ -361,8 +485,56 @@ class TransactionEngine {
                 return array('ok' => false, 'error' => 'Transaction is already '.$from, 'code' => 'TERMINAL');
             }
             if ($from === $new_status) {
-                $this->ci->db->trans_commit();
+                if ($this->ci->db->trans_status() === false || !$this->ci->db->trans_commit()) {
+                    $this->ci->db->trans_rollback();
+                    return array('ok' => false, 'error' => 'Transaction could not be committed', 'code' => 'DB_ERROR');
+                }
                 return array('ok' => true, 'transaction' => $tx, 'unchanged' => true);
+            }
+            // The generic recovery worker also uses this boundary. A number
+            // purchase can have been accepted upstream even when the response
+            // or the local write was lost; age alone is never proof of failure.
+            // Staff may deliberately override after checking the vendor, but
+            // an admin-triggered poll is NOT itself a goodwill refund.
+            $manual_number_refund = false;
+            if (($tx->service_domain ?? '') === 'NUMBER'
+                && in_array($new_status, self::$refunding_states, true)
+                && (!array_key_exists('refund', $opts) || $opts['refund'])) {
+                $manual_number_refund = $source === 'ADMIN' && !empty($opts['number_manual_refund']);
+                $this->ci->load->model(array('Virtual_number_model', 'Otp_message_model', 'Provider_model'));
+                $number = $this->ci->Virtual_number_model->for_transaction($tx->id);
+                $provider = !empty($tx->provider_id) ? $this->ci->Provider_model->find_by_id($tx->provider_id) : null;
+                $extra = $number ? json_decode((string)($number->extra ?? ''), true) : null;
+                $meta = json_decode((string)($tx->metadata ?? ''), true) ?: array();
+                $hero = ($meta['provider_api_type'] ?? '') === 'HEROSMS'
+                    || ($provider && strtoupper((string)$provider->api_type) === 'HEROSMS')
+                    || (is_array($extra) && !empty($extra['reconciliation_required']));
+                $dispatched = (!$number && $from !== 'PENDING')
+                    || ($number && !empty($number->provider_order_id)) || !empty($tx->provider_reference)
+                    || (is_array($extra) && !empty($extra['reconciliation_required']));
+                if ($manual_number_refund) {
+                    // A deliberate override must identify its actor and, when
+                    // the provider is HeroSMS or missing, record a real review.
+                    if (empty($opts['number_audit']['actor_id'])
+                        || (($hero || !$provider) && (trim((string)$reason) === '' || empty($opts['number_vendor_checked'])))) {
+                        $this->ci->db->trans_rollback();
+                        return array('ok' => false, 'error' => 'Record the staff review and check the vendor before refunding', 'code' => 'RECONCILIATION_REQUIRED');
+                    }
+                } else {
+                    if (is_array($extra) && !empty($extra['inbox_unconfirmed'])) {
+                        $this->ci->db->trans_rollback();
+                        return array('ok' => false, 'error' => 'The vendor inbox needs staff review before refunding', 'code' => 'RECONCILIATION_REQUIRED');
+                    }
+                    if ($from === 'SUCCESSFUL' || ($number && ((int)$number->sms_count > 0
+                        || $this->ci->Otp_message_model->count_for_number($number->id) > 0))) {
+                        $this->ci->db->trans_rollback();
+                        return array('ok' => false, 'error' => 'A delivered number requires an explicit staff refund', 'code' => 'HAS_CODE');
+                    }
+                    if (($hero || !$provider) && $dispatched && empty($opts['number_vendor_confirmed'])) {
+                        $this->ci->db->trans_rollback();
+                        return array('ok' => false, 'error' => 'Check the vendor purchase before refunding', 'code' => 'RECONCILIATION_REQUIRED');
+                    }
+                }
             }
             // Anything else already settled has had its money moved.
             // A settled purchase may only move to a refunding state — an admin
@@ -394,6 +566,37 @@ class TransactionEngine {
             if ($reason !== null) $fields['failure_reason'] = substr($reason, 0, 255);
 
             $wants_refund = !array_key_exists('refund', $opts) || $opts['refund'];
+            if (($tx->service_domain ?? '') === 'NUMBER' && !$wants_refund
+                && in_array($new_status, self::$refunding_states, true)) {
+                // A pre-charge failure may close without a refund, but an old
+                // PENDING row can already have a debit, linked or otherwise.
+                // Never strand a customer's money just because a caller used
+                // refund=false; leave ambiguous history for staff review too.
+                $charge = !empty($tx->wallet_transaction_id)
+                    ? array('ok' => true, 'id' => $tx->wallet_transaction_id)
+                    : (bccomp((string)$tx->amount, '0', 8) > 0
+                        ? $this->find_unlinked_number_charge($tx) : array('ok' => true, 'id' => null));
+                if (empty($charge['ok']) || !empty($charge['id'])) {
+                    $this->ci->db->trans_rollback();
+                    return array('ok' => false, 'error' => 'The wallet charge needs refund or staff review before closing', 'code' => 'RECONCILIATION_REQUIRED');
+                }
+            }
+            if (($tx->service_domain ?? '') === 'NUMBER' && $wants_refund
+                && in_array($new_status, self::$refunding_states, true)
+                && empty($tx->wallet_transaction_id) && bccomp((string)$tx->amount, '0', 8) > 0) {
+                // Older code could crash after a debit but before linking it.
+                // Recover only an unambiguous matching ledger charge; never
+                // claim "nothing was charged" merely because the link is null.
+                $charge = $this->find_unlinked_number_charge($tx);
+                if (empty($charge['ok'])) {
+                    $this->ci->db->trans_rollback();
+                    return array('ok' => false, 'error' => 'The wallet charge needs staff review before refunding', 'code' => 'RECONCILIATION_REQUIRED');
+                }
+                if (!empty($charge['id'])) {
+                    $tx->wallet_transaction_id = $charge['id'];
+                    $fields['wallet_transaction_id'] = $charge['id'];
+                }
+            }
             $refund_amount = null;
             $already = $this->money(isset($tx->refunded_amount) ? $tx->refunded_amount : '0');
             if ($wants_refund && in_array($new_status, self::$refunding_states, true)) {
@@ -402,9 +605,9 @@ class TransactionEngine {
                 // Never refund more than was charged, in total.
                 $remaining = bcsub($charged, $already, 8);
                 if (bccomp($target, $remaining, 8) > 0) $target = $remaining;
-                // No wallet_transaction_id means the charge never happened —
-                // a row abandoned between creation and payment. Closing it
-                // must move no money.
+                // No linked charge means there is no established debit to
+                // reverse. For NUMBER, the legacy lookup above also checks
+                // for an unlinked charge before treating it as unpaid.
                 if (bccomp($target, '0', 8) > 0 && !empty($tx->wallet_transaction_id)) {
                     $refund_amount = $target;
                 }
@@ -436,6 +639,22 @@ class TransactionEngine {
                 return array('ok' => false, 'error' => 'Transaction status changed concurrently', 'code' => 'CONFLICT');
             }
             $this->record_status($tx->id, $from, $new_status, $source, $reason);
+            if (($tx->service_domain ?? '') === 'NUMBER' && isset($number) && $number) {
+                if ($manual_number_refund) {
+                    // This describes the panel's local closure, not an
+                    // assertion that the upstream activation was cancelled.
+                    if (!$this->ci->Virtual_number_model->update_fields($number->id, array('status' => 'REFUNDED'))) {
+                        throw new RuntimeException('Could not close the refunded number.');
+                    }
+                } elseif (!empty($opts['number_vendor_confirmed']) && isset($opts['number_reservation_state'])) {
+                    $reservation_state = strtoupper((string)$opts['number_reservation_state']);
+                    if (!in_array($reservation_state, array('CANCELLED', 'EXPIRED', 'BANNED', 'COMPLETED'), true)
+                        || !$this->ci->Virtual_number_model->update_fields($number->id, array(
+                            'status' => $reservation_state, 'released_at' => gmdate('Y-m-d H:i:s')))) {
+                        throw new RuntimeException('Could not close the vendor-confirmed number.');
+                    }
+                }
+            }
             // Coupon release is part of the same transaction as the successful
             // failure/refund. Unknown outcomes, partial refunds and completed
             // goodwill refunds keep their usage. No second release in execute().
@@ -460,7 +679,19 @@ class TransactionEngine {
                     throw new RuntimeException('Could not close gift-card order.');
                 }
             }
-
+            if ($manual_number_refund) {
+                // The audit and ledger reversal must commit together. A staff
+                // override must not succeed without an attributable review.
+                $audit = $opts['number_audit'];
+                $this->ci->load->model('Audit_log_model');
+                if (!$this->ci->Audit_log_model->record(
+                    (int)$audit['actor_id'], 'numbers.refunded', 'service_transactions', (string)$tx->id,
+                    array('status' => $from, 'refunded_amount' => $already),
+                    array('status' => $new_status, 'refunded' => $refund_amount,
+                          'reason' => $reason, 'vendor_checked' => !empty($opts['number_vendor_checked'])),
+                    $audit['ip'] ?? null, $audit['user_agent'] ?? null, $audit['request_id'] ?? null
+                )) throw new RuntimeException('Could not audit the number refund.');
+            }
 
             if ($this->ci->db->trans_status() === false || !$this->ci->db->trans_commit()) {
                 $this->ci->db->trans_rollback();
@@ -487,6 +718,27 @@ class TransactionEngine {
             log_message('error', 'TransactionEngine transition failed: '.$e->getMessage());
             return array('ok' => false, 'error' => 'Transaction could not be updated', 'code' => 'DB_ERROR');
         }
+    }
+
+    /** Find an older debit whose link was lost, called under the transaction lock. */
+    private function find_unlinked_number_charge($tx) {
+        $wallet = $this->ci->Wallet_model->for_user($tx->user_id);
+        if (!$wallet) return array('ok' => false);
+        $charges = $this->ci->db->where('wallet_id', $wallet->id)
+            ->where('reference_type', self::REFERENCE_TYPE)->where('reference_id', (string)$tx->id)
+            ->where('type', 'ORDER_CHARGE')->where('direction', 'DEBIT')
+            ->limit(2)->get('wallet_transactions')->result();
+        if (count($charges) > 1) return array('ok' => false);
+        if (!$charges) return array('ok' => true, 'id' => null);
+        $charge = $charges[0];
+        $base_amount = $charge->base_amount ?? null;
+        if ($base_amount === null && strtoupper((string)$charge->currency) === marvy_base_currency()) {
+            $base_amount = $charge->amount;
+        }
+        if ($base_amount === null || bccomp((string)$base_amount, (string)$tx->amount, 8) !== 0) {
+            return array('ok' => false);
+        }
+        return array('ok' => true, 'id' => (int)$charge->id);
     }
 
     /** Called only with the service transaction row locked. */
@@ -535,15 +787,19 @@ class TransactionEngine {
             $this->ci->load->library('NotificationService');
             if (!isset($this->ci->notificationservice)) return;
 
-            $what = self::$domain_words[strtoupper((string)$tx->service_domain)] ?? 'purchase';
+            $domain = strtoupper((string)$tx->service_domain);
+            $what = self::$domain_words[$domain] ?? 'purchase';
+            // Number transaction amounts are base-currency values even when the
+            // customer's wallet is foreign; never label a base amount as USD.
+            $display = $domain === 'NUMBER' ? marvy_money($amount) : marvy_money($amount, $tx->currency ?? null);
             $body = ucfirst($what).' '.$tx->public_id.' was not completed'
                   .($reason ? ' ('.$reason.')' : '').'. '
-                  .marvy_money($amount, $tx->currency ?? null).' has been returned to your wallet.';
+                  .$display.' has been returned to your wallet.';
 
             $this->ci->notificationservice->notify(
                 (int)$tx->user_id, 'purchase.refunded', $body,
                 array('reference' => $tx->public_id, 'url' => 'dashboard/history'),
-                array('reference' => $tx->public_id, 'amount' => marvy_money($amount, $tx->currency ?? null))
+                array('reference' => $tx->public_id, 'amount' => $display)
             );
         } catch (Throwable $e) {
             log_message('error', 'purchase refund notify failed: '.$e->getMessage());

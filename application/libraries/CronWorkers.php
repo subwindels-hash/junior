@@ -159,8 +159,11 @@ class CronWorkers {
         foreach ($live as $number) {
             $handled[(int)$number->id] = true;
             try {
+                // Move attempted rows to the back of the next bounded batch,
+                // even if a provider is unavailable or has returned no SMS.
+                $this->ci->Virtual_number_model->update_fields($number->id, array());
                 $res = $this->ci->numberservice->poll($number, 'CRON');
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 log_message('error', 'numbers_status poll: '.$e->getMessage());
                 $failed++;
                 continue;
@@ -177,8 +180,9 @@ class CronWorkers {
         foreach ($expired as $number) {
             if (isset($handled[(int)$number->id])) continue;
             try {
+                $this->ci->Virtual_number_model->update_fields($number->id, array());
                 $res = $this->ci->numberservice->expire($number, 'CRON');
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 log_message('error', 'numbers_status expire: '.$e->getMessage());
                 $failed++;
                 continue;
@@ -211,9 +215,9 @@ class CronWorkers {
      *    response. VTU had no give-up rule of any kind, so such a row stayed
      *    PROCESSING for ever: the money was gone, the airtime never arrived,
      *    and no screen, worker or alert would ever mention it again.
-     *  - **PENDING.** The row was created and the charge never completed. No
-     *    money moved, but the row sits in the queues and in the "stuck
-     *    purchases" counter for ever.
+     *  - **PENDING.** The row never entered provider dispatch. Normally no
+     *    money moved, but older number purchases could have an unlinked debit;
+     *    TransactionEngine checks for that before closing or refunding one.
      *
      * Gift cards already had this discipline (`giftcard_give_up_minutes`), and
      * this generalises it to every domain — including a hard backstop for rows
@@ -221,8 +225,9 @@ class CronWorkers {
      * settling them.
      *
      * Refunds go through TransactionEngine, so they are capped, idempotent,
-     * recorded in the status history and now announced to the customer. A
-     * PENDING row refunds nothing, because nothing was charged.
+     * recorded in the status history and announced to the customer. An unpaid
+     * PENDING row refunds nothing; an unambiguously matched older number
+     * debit is recovered and reversed instead.
      */
     public function service_recovery($limit = 200) {
         $this->need(array('Service_transaction_model'), array('TransactionEngine'));

@@ -74,11 +74,14 @@ $variable_vtu = $domain === 'vtu' && $p && in_array($p->service_type, array('AIR
 <?php endif; ?>
 
 <div class="row" style="gap:.75rem">
+  <?php // Number products are named by their selected service; they have no name column. ?>
+  <?php if ($domain !== 'numbers'): ?>
   <label class="field" style="flex:2"><span class="label">Name</span>
     <input class="input" name="name" required maxlength="160"
            value="<?=htmlspecialchars((string)$v('name'))?>"
            placeholder="<?=$domain === 'vtu' ? 'MTN 1GB (30 days)' : ($domain === 'giftcards' ? 'Amazon US $25' : 'What the customer sees')?>">
   </label>
+  <?php endif; ?>
   <label class="field" style="flex:1"><span class="label">Code</span>
     <input class="input mono" name="code" maxlength="96"
            value="<?=htmlspecialchars((string)$v('code'))?>" placeholder="auto">
@@ -228,17 +231,18 @@ $variable_vtu = $domain === 'vtu' && $p && in_array($p->service_type, array('AIR
     <div class="row" style="gap:.75rem;margin-top:.5rem">
       <label class="field" style="flex:1"><span class="label">Vendor country</span>
         <input class="input mono" name="provider_country" maxlength="48"
-               value="<?=htmlspecialchars((string)$v('provider_country'))?>" placeholder="nigeria">
+               value="<?=htmlspecialchars((string)$v('provider_country'))?>" placeholder="19 or nigeria">
       </label>
       <label class="field" style="flex:1"><span class="label">Vendor product</span>
         <input class="input mono" name="provider_product" maxlength="48"
-               value="<?=htmlspecialchars((string)$v('provider_product'))?>" placeholder="whatsapp">
+               value="<?=htmlspecialchars((string)$v('provider_product'))?>" placeholder="wa or whatsapp">
       </label>
       <label class="field" style="flex:1"><span class="label">Operator</span>
         <input class="input mono" name="provider_operator" maxlength="48"
                value="<?=htmlspecialchars((string)$v('provider_operator','any'))?>" placeholder="any">
       </label>
     </div>
+    <p class="text-xs muted">HeroSMS uses a numeric country ID and a short service code (for example 19 and wa); 5sim uses slugs. Keep the provider pinned to match these mappings.</p>
   <?php elseif ($domain === 'identity'): ?>
     <label class="field" style="margin-top:.5rem"><span class="label">Vendor endpoint</span>
       <input class="input mono" name="provider_code" maxlength="64"

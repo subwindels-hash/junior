@@ -2410,4 +2410,23 @@ CREATE TABLE IF NOT EXISTS prestmit_payouts (
 ALTER TABLE giftcard_sales ADD COLUMN payout_method VARCHAR(16) NOT NULL DEFAULT 'WALLET',
 ADD COLUMN payout_bank_account_id BIGINT UNSIGNED NULL;
 
+-- ---------------------------------------------------------------------
+-- migration 048_number_activation_claims
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS number_activation_claims (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  provider_type VARCHAR(32) NOT NULL,
+  activation_id VARCHAR(64) NOT NULL,
+  service_transaction_id BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_nac_activation (provider_type, activation_id),
+  UNIQUE KEY uq_nac_transaction (service_transaction_id),
+  CONSTRAINT fk_nac_transaction FOREIGN KEY (service_transaction_id) REFERENCES service_transactions(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE virtual_numbers ADD INDEX idx_vnum_provider_order (provider_order_id);
+
+ALTER TABLE service_transactions ADD INDEX idx_stx_domain_ref (service_domain, provider_reference);
+
 SET FOREIGN_KEY_CHECKS = 1;

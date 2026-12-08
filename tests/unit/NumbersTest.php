@@ -1034,13 +1034,13 @@ class NumbersTest extends TestCase
     public function testEveryAdminMutationIsPostOnlyAndGuarded()
     {
         $src = $this->controller();
-        foreach (array('index', 'detail', 'recheck', 'release', 'refund') as $action) {
+        foreach (array('index', 'detail', 'recheck', 'release', 'refund', 'reconcile') as $action) {
             $this->assertStringContainsString('function '.$action.'(', $src,
                 "admin/Numbers.php must define {$action}()");
         }
         $this->assertStringContainsString("method(true) !== 'POST') show_404()", $src,
             'admin/Numbers.php must reject non-POST mutations');
-        $this->assertSame(3, substr_count($src, '$this->guard('),
+        $this->assertSame(4, substr_count($src, '$this->guard('),
             'every mutation must go through guard()');
     }
 
@@ -1062,8 +1062,13 @@ class NumbersTest extends TestCase
     {
         $src = $this->controller();
         $this->assertStringContainsString('Audit_log_model', $src);
-        $this->assertSame(3, substr_count($src, '$this->audit('),
-            'every mutation must record what it did');
+        $this->assertSame(2, substr_count($src, '$this->audit('),
+            'recheck and release record their actions in the controller');
+        $this->assertStringContainsString('number_audit', $src,
+            'refund passes its actor to the transaction engine');
+        $engine = file_get_contents(self::$root.'/application/libraries/TransactionEngine.php');
+        $this->assertStringContainsString("'numbers.refunded'", $engine,
+            'refund audit commits atomically with the ledger move');
     }
 
     public function testNeitherControllerMovesMoneyItself()

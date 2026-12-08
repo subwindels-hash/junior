@@ -146,7 +146,9 @@ class Number_product_model extends MY_Model {
         $product = trim((string)($v['provider_product'] ?? ''));
         if ($product === '') return 'unchanged';
 
-        $code = strtoupper(preg_replace('/[^A-Za-z0-9._-]/', '-', $product));
+        $catalogue_code = trim((string)($v['catalogue_code'] ?? $product));
+        $code = substr(strtoupper(preg_replace('/[^A-Za-z0-9._-]/', '-', $catalogue_code)), 0, 96);
+        if ($code === '') return 'unchanged';
         $cost = isset($v['cost']) && $v['cost'] !== null && is_numeric($v['cost'])
             ? number_format((float)$v['cost'], 8, '.', '') : null;
         $stock = isset($v['stock']) && $v['stock'] !== null ? (int)$v['stock'] : null;
@@ -167,6 +169,7 @@ class Number_product_model extends MY_Model {
                 'price'             => null,
                 'provider_cost'     => $cost,
                 'stock'             => $stock,
+                'ttl_minutes'       => isset($v['ttl_minutes']) ? max(1, (int)$v['ttl_minutes']) : 15,
                 'is_active'         => 0,
                 'sorting'           => (int)$sorting,
                 'created_at'        => $now,
@@ -175,9 +178,14 @@ class Number_product_model extends MY_Model {
             return 'inserted';
         }
 
+        // Never let another provider's sync silently take over a priced row.
+        if (!empty($existing->provider_id) && (int)$existing->provider_id !== (int)$provider_id) {
+            return 'unchanged';
+        }
         $fields = array(
             'provider_id'       => $provider_id,
             'provider_product'  => $product,
+            'provider_country'  => isset($v['provider_country']) ? (string)$v['provider_country'] : $existing->provider_country,
             'provider_operator' => isset($v['operator']) ? (string)$v['operator'] : $existing->provider_operator,
             'provider_cost'     => $cost,
             'stock'             => $stock,

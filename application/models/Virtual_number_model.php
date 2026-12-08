@@ -20,6 +20,12 @@ class Virtual_number_model extends MY_Model {
         return $this->db->where('service_transaction_id',$tx_id)->get($this->table)->row();
     }
 
+    /** Check pre-claim-table reservations before assigning an activation. */
+    public function with_provider_references(array $references){
+        if (!$references) return array();
+        return $this->db->where_in('provider_order_id', $references)->get($this->table)->result();
+    }
+
     /**
      * Reservations for many transactions at once, keyed by transaction id.
      *
@@ -61,7 +67,7 @@ class Virtual_number_model extends MY_Model {
         return $this->db->where('status','RESERVED')
                         ->where('expires_at IS NOT NULL', null, false)
                         ->where('expires_at <=', $now)
-                        ->order_by('expires_at','ASC')->limit($limit)
+                        ->order_by('updated_at','ASC')->order_by('id','ASC')->limit($limit)
                         ->get($this->table)->result();
     }
 
@@ -75,7 +81,10 @@ class Virtual_number_model extends MY_Model {
     public function awaiting_sms($limit = 200){
         return $this->db->where_in('status', self::live_states())
                         ->where('provider_order_id IS NOT NULL', null, false)
-                        ->order_by('reserved_at','ASC')->limit($limit)
+                        // Rotate through live rows, including outages and
+                        // long-lived RECEIVED reservations, instead of
+                        // indefinitely rechecking only the oldest page.
+                        ->order_by('updated_at','ASC')->order_by('id','ASC')->limit($limit)
                         ->get($this->table)->result();
     }
 }

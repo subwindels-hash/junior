@@ -66,6 +66,11 @@ class Provider_model extends MY_Model {
         return $this->db->where('public_id', $public_id)->get($this->table)->row();
     }
 
+    /** Serialize credential changes/deletion with a number dispatch. */
+    public function find_for_update($id){
+        return $this->db->query('SELECT * FROM providers WHERE id=? FOR UPDATE', array((int)$id))->row();
+    }
+
     public function create(array $data){
         $this->db->insert($this->table, $data);
         return $this->find_by_id($this->db->insert_id());
