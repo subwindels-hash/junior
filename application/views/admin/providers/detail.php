@@ -83,6 +83,21 @@ $has = function ($permission) use ($permissions) {
       </p>
       <?php endif; ?>
       <?php endif; ?>
+      <?php if ($p->api_type === 'HEROSMS'): ?>
+      <section class="card mt-4" aria-labelledby="herosms-next-steps" style="background:var(--color-surface-muted,#f8fafc)">
+        <h3 class="card-title" id="herosms-next-steps">HeroSMS setup checklist</h3>
+        <ol class="text-sm muted" style="padding-left:1.2rem;line-height:1.6">
+          <li>Confirm the customer API key and account currency, then test the connection.</li>
+          <li>Set a current conversion rate in
+            <?php if ($has('settings.manage')): ?><a href="<?=site_url('admin/currencies')?>">Currencies</a><?php else: ?>Admin &gt; Currencies<?php endif; ?>.
+            That screen stores foreign units per base-currency unit.</li>
+          <li>Sync services. The sync only imports offers for configured countries and matching services.</li>
+          <li>In the <?php if ($has('services.view')): ?><a href="<?=site_url('admin/catalogue/numbers')?>">Virtual numbers catalogue</a><?php else: ?>Virtual numbers catalogue<?php endif; ?>,
+            review each offer, set its selling price and activate it. Only one product per country and service can be active.</li>
+        </ol>
+        <p class="text-xs muted mb-0">New offers are inactive and unpriced. Confirm vendor terms and test on staging before selling to customers.</p>
+      </section>
+      <?php endif; ?>
       <?php if ($p->api_type === 'PRESTMIT' && $has('providers.manage')): ?>
       <a class="btn btn-secondary btn-sm mt-3" href="<?=site_url('admin/providers/'.$p->public_id.'/treasury')?>">View treasury (read only)</a>
       <a class="btn btn-secondary btn-sm mt-3" href="<?=site_url('admin/providers/'.$p->public_id.'/payouts')?>">Treasury transfers</a>

@@ -1,4 +1,4 @@
-# Windels Social Panel — CI pipeline (two jobs, ~31 steps)
+# Windels Social Panel — CI pipeline (tests, Docker, and deployment package)
 #
 # Active since 2026-08-21 (moved from repo root, where it was staged as
 # ci.yml.workflow-ready because automation tokens without the `workflows`
@@ -14,6 +14,8 @@
 #              health-checked containers are healthy, run `cron status`, prove
 #              the production compose refuses to render without secrets, then
 #              tear down.
+# Job 3 `package` — after both jobs pass, build and verify production files;
+#              publish the archive as an Actions artifact on pushes to main.
 
 name: CI
 
@@ -59,17 +61,17 @@ jobs:
           --health-retries=12
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache composer
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: vendor
           key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
           restore-keys: ${{ runner.os }}-composer-
 
       - name: Cache npm
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: node_modules
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
@@ -92,6 +94,9 @@ jobs:
 
       - name: Production environment boot regression checks
         run: npm run test:env
+
+      - name: Verify the shared Redis rate limiter
+        run: php tools/redis_limiter_check.php
 
       # CodeIgniter 3.1.13 ships `system/` inside the composer package; the
       # front controller expects it at the repo root (it is gitignored, so CI
@@ -281,7 +286,7 @@ jobs:
     name: Docker (build · boot · health · prod-refusal)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Dedicated non-production fixture, not the cPanel production template.
       - name: Create dev .env
@@ -402,3 +407,79 @@ jobs:
       - name: Tear down
         if: always()
         run: docker compose down --volumes --remove-orphans
+
+  package:
+    name: Deployment package (build · verify)
+    # A downloadable build is only created after the application and Docker
+    # checks have succeeded. Pull requests also exercise the production build,
+    # but only a main-branch push publishes an artifact for operators.
+    needs: [php, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # The exact archive's SQL is imported into a throwaway MySQL database;
+    # the verifier must fail rather than silently skip if this service is down.
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node for packaged-app tests
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, curl, json, bcmath, mysqli, pdo_mysql, gd, zip, intl, fileinfo, simplexml
+          tools: composer:v2
+          coverage: none
+
+      - name: Install production build dependencies
+        run: |
+          composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+          npm ci --no-fund --no-audit
+          python3 -m pip install --quiet sqlglot
+
+      - name: Build and verify the exact deployment archive
+        env:
+          MARVY_VERIFY_DB_HOST: 127.0.0.1
+          MARVY_VERIFY_DB_USER: root
+          MARVY_VERIFY_DB_PASS: root
+          MARVY_VERIFY_REQUIRE_DB: '1'
+        run: |
+          php tools/build_production_sql.php --check
+          python3 tools/validate_production_sql.py
+          bash tools/build_deployment_package.sh
+          bash tools/verify_deployment_package.sh application-deployment.zip
+          printf '%s\n' "$GITHUB_SHA" > PACKAGE_SOURCE_COMMIT.txt
+          sha256sum application-deployment.zip > SHA256SUMS.txt
+
+      - name: Test packaged HeroSMS with a disposable fake provider
+        run: |
+          node tools/devserver/herosms_check.mjs
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Publish deployment package for this main commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v6
+        with:
+          name: application-deployment-${{ github.sha }}
+          path: |
+            application-deployment.zip
+            PACKAGE_SOURCE_COMMIT.txt
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

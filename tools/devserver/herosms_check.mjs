@@ -99,7 +99,7 @@ function json(res, status, value) {
 
 /** A tiny documented-shape fake. State lives only inside this test process. */
 function makeVendor() {
-  const state = { mode: 'normal', activations: [], calls: [], invalid: [] };
+  const state = { mode: 'normal', offerMode: 'normal', activations: [], calls: [], invalid: [] };
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://fake.test');
@@ -120,8 +120,13 @@ function makeVendor() {
         return json(res, 401, { title: 'UNAUTHORIZED', details: 'bad test key' });
       }
       if (req.method === 'GET' && url.pathname === '/api/v1/activations/offers/sms') {
-        const data = url.searchParams.get('countries') === '19'
-          ? { wa: { 19: { prices: { default: 0.12 }, counts: { total: 5 } } } } : {};
+        const data = {};
+        if (url.searchParams.get('countries') === '19' && state.offerMode !== 'empty') {
+          if (state.offerMode !== 'unmatched') data.wa = { 19: { prices: { default: 0.12 }, counts: { total: 5 } } };
+          if (state.offerMode === 'unmatched' || state.offerMode === 'mixed') {
+            data.zz = { 19: { prices: { default: 0.30 }, counts: { total: 3 } } };
+          }
+        }
         return json(res, 200, { data, meta: { hasMore: false } });
       }
       if (req.method === 'POST' && url.pathname === '/api/v1/activations') {
@@ -239,23 +244,81 @@ async function main() {
 
   console.log('\n── Provider setup and catalogue');
   page = checked(await admin.get('/admin/providers'), 'provider page renders');
-  check(/HEROSMS/.test(page.text), 'HeroSMS is available in the provider picker');
-  result = await admin.postForm('/admin/providers/create', { name: 'HeroSMS offline test',
-    api_url: 'https://hero-sms.com/api/v1', api_type: 'HEROSMS', api_key: KEY, herosms_currency: 'USD',
-    status: 'ACTIVE', timeout_ms: '15000', sync_interval_minutes: '60', markup_percent: '0' },
-    { fromHtml: page.text, follow: false });
+  let doc = new JSDOM(page.text).window.document;
+  check(!!doc.querySelector('a[href*="setup=herosms"]'), 'a visible HeroSMS setup link appears on the providers page');
+  check(!!doc.querySelector('option[value="HEROSMS"]'), 'HeroSMS is also available in the generic provider picker');
+  page = checked(await admin.get('/admin/providers?setup=herosms'), 'dedicated HeroSMS setup renders');
+  doc = new JSDOM(page.text).window.document;
+  let setupForm = doc.querySelector('form[data-herosms-setup]');
+  check(!!setupForm && setupForm.elements.namedItem('api_type').value === 'HEROSMS'
+      && setupForm.elements.namedItem('api_url').value === 'https://hero-sms.com/api/v1',
+    'setup preselects the customer adapter and official API without JavaScript');
+  const invalidSetup = Object.fromEntries(new doc.defaultView.FormData(setupForm).entries());
+  invalidSetup.herosms_currency = 'USD';
+  result = await admin.postForm('/admin/providers/create', invalidSetup, { fromHtml: page.text, follow: false });
+  check(result.status === 302 && /setup=herosms/.test(result.headers.get('location') || ''),
+    'setup validation returns to the dedicated form');
+  page = checked(await admin.get(result.headers.get('location')), 'setup form returns after validation failure');
+  check(/API key is required/.test(flash(page.text)) && query("SELECT * FROM providers WHERE api_type='HEROSMS'").length === 0,
+    'a missing key is explained and does not create a provider', flash(page.text));
+  doc = new JSDOM(page.text).window.document;
+  setupForm = doc.querySelector('form[data-herosms-setup]');
+  const missingCurrency = Object.fromEntries(new doc.defaultView.FormData(setupForm).entries());
+  missingCurrency.api_key = KEY;
+  result = await admin.postForm('/admin/providers/create', missingCurrency, { fromHtml: page.text, follow: false });
+  page = checked(await admin.get(result.headers.get('location')), 'setup form returns after a missing currency');
+  check(/Choose the HeroSMS account currency/.test(flash(page.text)) && !page.text.includes(KEY)
+      && query("SELECT * FROM providers WHERE api_type='HEROSMS'").length === 0,
+    'a missing currency is explained without echoing the supplied key', flash(page.text));
+  doc = new JSDOM(page.text).window.document;
+  setupForm = doc.querySelector('form[data-herosms-setup]');
+  setupForm.elements.namedItem('name').value = 'HeroSMS offline test';
+  setupForm.elements.namedItem('api_key').value = KEY;
+  setupForm.elements.namedItem('herosms_currency').value = 'USD';
+  check(setupForm.checkValidity(), 'the dedicated setup form passes browser validation');
+  const setupFields = Object.fromEntries(new doc.defaultView.FormData(setupForm).entries());
+  result = await admin.postForm('/admin/providers/create', setupFields, { fromHtml: page.text, follow: false });
   const providerId = (result.headers.get('location') || '').match(/admin\/providers\/([^/?#]+)/)?.[1];
   check(result.status === 302 && !!providerId, 'administrator creates a HeroSMS provider', `status=${result.status}`);
+  const existing = checked(await admin.get('/admin/providers?q=HEROSMS'), 'existing HeroSMS connections can be searched');
+  check(existing.text.includes('HeroSMS offline test') && existing.text.includes(`/admin/providers/${providerId}`),
+    'the existing connection link leads back to the configured provider');
+  const customerSetup = await customer.get('/admin/providers?setup=herosms');
+  check(!customerSetup.text.includes('data-herosms-setup'), 'customers cannot access the staff-only setup form');
   page = checked(await admin.get(`/admin/providers/${providerId}`), 'provider detail renders');
+  doc = new JSDOM(page.text).window.document;
+  check(!!doc.querySelector('#herosms-next-steps') && !!doc.querySelector('a[href*="admin/catalogue/numbers"]'),
+    'provider detail explains the remaining configuration and links to the number catalogue');
   const storedProvider = query('SELECT * FROM providers WHERE public_id=?', providerId)[0];
   check(!page.text.includes(KEY) && !String(storedProvider.api_key_encrypted).includes(KEY), 'customer key is neither echoed nor stored as plaintext');
   page = await admin.postForm(`/admin/providers/${providerId}/test`, {}, { fromHtml: page.text });
   check(/Connection OK/.test(flash(page.text)), 'balance test calls the fake compatibility API', flash(page.text));
+
+  fake.state.offerMode = 'empty';
   page = await admin.postForm(`/admin/providers/${providerId}/sync`, {}, { fromHtml: page.text });
-  check(/Sync complete/.test(flash(page.text)), 'catalogue sync calls the fake offers API', flash(page.text));
+  doc = new JSDOM(page.text).window.document;
+  check(/No number offers were imported or updated/.test(doc.querySelector('.alert-warning')?.textContent || '')
+      && !doc.querySelector('.alert-success') && query("SELECT * FROM number_products WHERE code LIKE 'HEROSMS-%'").length === 0,
+    'an empty sync warns instead of claiming a catalogue was populated');
+  fake.state.offerMode = 'unmatched';
+  page = await admin.postForm(`/admin/providers/${providerId}/sync`, {}, { fromHtml: page.text });
+  doc = new JSDOM(page.text).window.document;
+  check(/no matching panel service.*ZZ/.test(doc.querySelector('.alert-warning')?.textContent || ''),
+    'unmapped offers are explained to the administrator');
+  const emptyLog = query("SELECT * FROM provider_sync_logs WHERE provider_id=? ORDER BY id DESC LIMIT 1", storedProvider.id)[0];
+  check(/no matching panel service/.test(emptyLog.message), 'the sync history keeps the explanation after the flash disappears');
+  fake.state.offerMode = 'mixed';
+  page = await admin.postForm(`/admin/providers/${providerId}/sync`, {}, { fromHtml: page.text });
+  doc = new JSDOM(page.text).window.document;
+  check(/Sync complete/.test(doc.querySelector('.alert-success')?.textContent || '')
+      && /no matching panel service/.test(doc.querySelector('.alert-warning')?.textContent || ''),
+    'a partial sync shows both imported and skipped-offer feedback');
   let product = query("SELECT * FROM number_products WHERE code='HEROSMS-WA'")[0];
   check(!!product && product.price === null && Number(product.is_active) === 0 && Number(product.provider_cost) === 180,
     'synced offer is inactive, unpriced and converted to base currency', JSON.stringify(product));
+  let customerPage = checked(await customer.get('/dashboard/numbers?country=NG'), 'customer number catalogue renders before activation');
+  check(!new JSDOM(customerPage.text).window.document.querySelector('option[value="WHATSAPP"]'),
+    'customers cannot buy an unpriced, inactive import');
   page = checked(await admin.get(`/admin/catalogue/numbers/${product.public_id}`), 'synced product edit page renders');
   const dom = new JSDOM(page.text);
   const form = dom.window.document.querySelector(`form[action*="/admin/catalogue/numbers/${product.public_id}/update"]`);
@@ -269,6 +332,9 @@ async function main() {
   product = query("SELECT * FROM number_products WHERE code='HEROSMS-WA'")[0];
   check(/Saved\./.test(flash(page.text)) && Number(product.is_active) === 1 && Number(product.price) === 450,
     'administrator prices and activates the offer', flash(page.text));
+  customerPage = checked(await customer.get('/dashboard/numbers?country=NG'), 'customer number catalogue renders after activation');
+  check(!!new JSDOM(customerPage.text).window.document.querySelector('option[value="WHATSAPP"]'),
+    'the priced, active offer becomes visible to the customer');
 
   const user = query("SELECT * FROM users WHERE username='herocustomer'")[0];
   page = checked(await admin.get(`/admin/customers/${user.public_id}`), 'customer administration page renders');

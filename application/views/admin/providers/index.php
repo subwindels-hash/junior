@@ -30,6 +30,56 @@ $search = $search ?? '';
   </div>
 </div>
 
+<?php if ($has('providers.manage') && isset($api_types['HEROSMS'])): ?>
+  <?php if (!empty($setup_herosms)): ?>
+  <section class="card mb-4" aria-labelledby="herosms-setup-title">
+    <h3 class="card-title" id="herosms-setup-title">Set up HeroSMS</h3>
+    <p class="muted text-sm">Connect a HeroSMS customer account for short-lived SMS activations.
+      Use the customer API key, not a partner-dashboard key. Back up and upgrade your database through migration 048 before enabling this integration.</p>
+    <form method="post" action="<?=site_url('admin/providers/create')?>" class="stack" data-herosms-setup>
+      <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
+      <input type="hidden" name="setup_source" value="herosms">
+      <input type="hidden" name="api_type" value="HEROSMS">
+      <input type="hidden" name="api_url" value="https://hero-sms.com/api/v1">
+      <label class="field"><span class="label">Connection name</span>
+        <input class="input" name="name" required maxlength="128" value="HeroSMS">
+      </label>
+      <p class="text-sm muted">Customer API: <span class="mono">https://hero-sms.com/api/v1</span></p>
+      <label class="field"><span class="label">HeroSMS customer API key</span>
+        <input class="input" type="password" name="api_key" autocomplete="new-password" placeholder="Stored encrypted">
+        <span class="hint">Leave blank only if the key is configured in the server environment.</span>
+      </label>
+      <label class="field"><span class="label">HeroSMS account currency</span>
+        <select class="select" name="herosms_currency">
+          <option value="">Choose a currency, or use the server environment</option>
+          <option value="USD">USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option>
+        </select>
+        <span class="hint">Use the account's actual currency. An environment setting takes precedence.</span>
+      </label>
+      <p class="text-sm muted">After connecting, set the currency conversion rate, test and sync the provider,
+        then review, price and activate the imported offers. New offers are not automatically on sale.</p>
+      <div class="row" style="gap:.5rem;justify-content:flex-end;flex-wrap:wrap">
+        <a class="btn btn-ghost" href="<?=site_url('admin/providers')?>">Cancel</a>
+        <button class="btn btn-primary" type="submit">Create HeroSMS connection</button>
+      </div>
+    </form>
+  </section>
+  <?php else: ?>
+  <section class="card mb-4" aria-labelledby="herosms-title">
+    <div class="row justify-between" style="gap:.75rem;align-items:center;flex-wrap:wrap">
+      <div>
+        <h3 class="card-title mb-0" id="herosms-title">HeroSMS · SMS activations</h3>
+        <p class="muted text-sm mb-0">Connect HeroSMS to supply the Phone numbers catalogue.</p>
+      </div>
+      <div class="row" style="gap:.5rem;flex-wrap:wrap">
+        <a class="btn btn-ghost btn-sm" href="<?=site_url('admin/providers?q=HEROSMS')?>">Find existing connection</a>
+        <a class="btn btn-secondary btn-sm" href="<?=site_url('admin/providers?setup=herosms')?>">Set up HeroSMS</a>
+      </div>
+    </div>
+  </section>
+  <?php endif; ?>
+<?php endif; ?>
+
 <div class="card">
 <?php if (empty($providers)): ?>
   <?php if ($search !== '' || !empty($status)): ?>

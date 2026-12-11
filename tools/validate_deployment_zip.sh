@@ -89,13 +89,13 @@ fi
 ok "no symlinks anywhere in the extracted tree"
 
 # The CodeIgniter file must be the real 3.1.x front controller, not a stub.
-CI_SRC="$(cat "${SITE}/system/core/CodeIgniter.php")"
-echo "${CI_SRC}" | grep -q "CI_VERSION" || fail "system/core/CodeIgniter.php does not define CI_VERSION"
-echo "${CI_SRC}" | grep -Eq "CI_VERSION = '3\\.1\\." || fail "system/core/CodeIgniter.php is not CodeIgniter 3.1.x"
+# Read the files directly: with pipefail, `echo "$contents" | grep -q` can
+# report failure when grep exits early and the writer receives SIGPIPE.
+grep -q "CI_VERSION" "${SITE}/system/core/CodeIgniter.php" || fail "system/core/CodeIgniter.php does not define CI_VERSION"
+grep -Eq "CI_VERSION = '3\\.1\\." "${SITE}/system/core/CodeIgniter.php" || fail "system/core/CodeIgniter.php is not CodeIgniter 3.1.x"
 ok "system/core/CodeIgniter.php is CodeIgniter 3.1.x"
 
-CI_VENDOR="$(cat "${SITE}/vendor/codeigniter/framework/system/core/CodeIgniter.php")"
-echo "${CI_VENDOR}" | grep -Eq "CI_VERSION = '3\\.1\\." || fail "vendor copy of CodeIgniter.php is not 3.1.x"
+grep -Eq "CI_VERSION = '3\\.1\\." "${SITE}/vendor/codeigniter/framework/system/core/CodeIgniter.php" || fail "vendor copy of CodeIgniter.php is not 3.1.x"
 ok "vendor/codeigniter/framework/system/core/CodeIgniter.php is CodeIgniter 3.1.x"
 
 # The zip members themselves must be stored as regular files, not as
