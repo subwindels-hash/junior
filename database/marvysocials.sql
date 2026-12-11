@@ -3101,10 +3101,10 @@ INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
 VALUES ('site_name', '{"value":"Windels Social Panel"}', 'general', 1);
 
 INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
-VALUES ('site_tagline', '{"value":"Enterprise SMM Reseller Platform"}', 'general', 1);
+VALUES ('site_tagline', '{"value":"Your trusted partner for Airtime, Data, Bills, Gift Cards & Crypto"}', 'general', 1);
 
 INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
-VALUES ('support_email', '{"value":"support@marvy.local"}', 'general', 1);
+VALUES ('support_email', '{"value":"admin@windelssocialpanel.com"}', 'general', 1);
 
 INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
 VALUES ('maintenance_mode', '{"value":false}', 'general', 1);

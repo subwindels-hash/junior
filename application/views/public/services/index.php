@@ -17,9 +17,9 @@ $show_marketing = !empty($show_marketing);
 <?php if ($show_marketing): ?>
 <section class="ws-page-hero">
   <div class="container" style="max-width:800px">
-    <p class="ws-kicker">What you can buy</p>
-    <h1>One wallet for SMM, bills and digital goods</h1>
-    <p class="ws-lede">Windels Social Panel is for creators, agencies and resellers who want prepaid checkout, a live catalogue and a staff-run back office. It solves scattered provider logins and untracked wallet movement — not by promising fake volume numbers.</p>
+    <p class="ws-kicker">Our services</p>
+    <h1>Everyday payments and digital trading, all in one place</h1>
+    <p class="ws-lede">Windels Social Panel helps individuals and businesses access essential digital services from one account. Browse the services below, then check the dashboard for current availability and rates.</p>
     <div class="row" style="margin-top:1.25rem">
       <a class="btn btn-primary" href="<?=site_url('register')?>">Create an account</a>
       <a class="btn btn-secondary" href="#catalogue">Jump to catalogue</a>
@@ -27,9 +27,55 @@ $show_marketing = !empty($show_marketing);
   </div>
 </section>
 
+<section class="ws-section-sm" aria-labelledby="windels-core-services">
+  <div class="container">
+    <h2 id="windels-core-services">Our services</h2>
+    <div class="grid grid-3 mt-4">
+      <article class="card">
+        <h3 class="card-title">Airtime Top-Up</h3>
+        <p class="muted">Instantly recharge MTN, Glo, Airtel, and 9mobile from anywhere. Top-up for yourself or others in seconds.</p>
+        <a class="btn btn-secondary btn-sm" href="<?=site_url('dashboard/vtu/airtime')?>">Buy airtime</a>
+      </article>
+      <article class="card">
+        <h3 class="card-title">Data Bundles</h3>
+        <p class="muted">Buy affordable data bundles for all networks. Instant delivery, 24/7.</p>
+        <a class="btn btn-secondary btn-sm" href="<?=site_url('dashboard/vtu/data')?>">Buy data</a>
+      </article>
+      <article class="card">
+        <h3 class="card-title">Utility Bills Payment</h3>
+        <p class="muted">Pay your electricity bills (IKEDC, AEDC, etc.), TV subscriptions (DSTV, GOTV, Startimes) and more without stress.</p>
+        <a class="btn btn-secondary btn-sm" href="<?=site_url('dashboard/vtu')?>">Pay a bill</a>
+      </article>
+      <article class="card">
+        <h3 class="card-title">Gift Card Trading</h3>
+        <p class="muted">Sell your Amazon, iTunes, Steam, Google Play, and other gift cards at competitive rates in Nigeria. Payout follows card review and confirmation; bank payouts depend on availability.</p>
+        <a class="btn btn-secondary btn-sm" href="<?=site_url('dashboard/giftcards/sell')?>">Trade gift cards</a>
+      </article>
+      <article class="card">
+        <h3 class="card-title">Cryptocurrency Exchange</h3>
+        <p class="muted">Buy and sell Bitcoin, USDT, and other cryptocurrencies through our service partners at competitive rates. Fast payouts and secure transactions, with the current quote confirmed before you proceed.</p>
+        <a class="btn btn-secondary btn-sm" href="<?=site_url('contact')?>">Ask about crypto</a>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="ws-section-sm" style="background:var(--surface-muted)" aria-labelledby="why-windels">
+  <div class="container">
+    <h2 id="why-windels">Why choose us</h2>
+    <ul class="grid grid-3 mt-4" style="list-style:none;padding:0;gap:1rem">
+      <li class="card">Instant delivery and payouts where the service/provider supports it</li>
+      <li class="card">Secure transactions</li>
+      <li class="card">Competitive market rates</li>
+      <li class="card">Support available every day, 8am–10pm</li>
+      <li class="card">Serving customers across Nigeria</li>
+    </ul>
+  </div>
+</section>
+
 <section class="ws-section-sm">
   <div class="container">
-    <h2>Everything we do</h2>
+    <h2>More platform services</h2>
     <p class="muted">Social media growth, VTU and bills, virtual numbers, identity checks, buying and selling gift cards, the marketplace, referral earnings and the reseller API. Only areas the operator has enabled and priced are actually buyable.</p>
     <div class="grid grid-3 mt-4">
       <?php foreach ($product_areas as $area): ?>

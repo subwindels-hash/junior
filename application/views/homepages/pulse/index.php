@@ -14,9 +14,9 @@ $catalogue_size = isset($data['catalogue_size']) ? (int)$data['catalogue_size'] 
 $faqs           = isset($data['faqs']) && is_array($data['faqs']) ? $data['faqs'] : array();
 $cu             = $current_user ?? null;
 
-$hero_kicker = $data['hero_kicker'] ?: 'Find the right service';
-$hero_title  = $data['hero_title'] ?: 'Search it. Price it. Order it.';
-$hero_lede   = $data['hero_lede'] ?: 'Type what you want to grow. The catalogue, the rate and the exact charge are one screen away — on a phone as much as a desktop.';
+$hero_kicker = $data['hero_kicker'] ?: 'Digital services in Nigeria';
+$hero_title  = $data['hero_title'] ?: 'Windels Social Panel - Airtime, Data, Bills, Gift Cards & Crypto, All In One Place';
+$hero_lede   = $data['hero_lede'] ?: 'Windels Social Panel is a trusted digital services platform in Nigeria. Buy airtime, data bundles, pay electricity bills, trade gift cards, and buy/sell crypto quickly and securely. Fast. Safe. Reliable.';
 $cta_primary = $data['cta_primary'] ?? 'Get started';
 
 $symbol = trim(str_replace(array('0', '.', ','), '', marvy_money(0)));
@@ -61,6 +61,12 @@ foreach (array_slice($showcase, 0, 8) as $s) {
         <?=number_format($catalogue_size)?> live service<?=$catalogue_size === 1 ? '' : 's'?>.
       <?php endif; ?>
     </p>
+
+    <div class="ws-page-actions" style="justify-content:center;margin:1.25rem 0">
+      <a class="btn btn-danger" href="<?=site_url($cu ? 'dashboard/vtu/airtime' : 'register')?>">Buy Airtime</a>
+      <a class="btn btn-secondary" href="<?=site_url($cu ? 'dashboard/giftcards/sell' : 'register')?>">Trade Gift Card</a>
+      <a class="btn btn-secondary" href="<?=site_url($cu ? 'dashboard/vtu/data' : 'register')?>">Buy Data</a>
+    </div>
 
     <form class="ws-pulse-search" role="search" method="get" action="<?=site_url('services')?>">
       <span aria-hidden="true">🔍</span>

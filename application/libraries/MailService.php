@@ -860,7 +860,7 @@ class MailService {
         return array(
             'site_name'     => $this->ci->Setting_model->get('site_name', 'Windels Social Panel'),
             'site_url'      => rtrim(base_url(), '/'),
-            'support_email' => $this->ci->Setting_model->get('support_email', 'support@marvy.local'),
+            'support_email' => $this->ci->Setting_model->get('support_email', 'admin@windelssocialpanel.com'),
             'year'          => gmdate('Y'),
         );
     }

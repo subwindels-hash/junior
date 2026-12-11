@@ -458,8 +458,8 @@ class Core_seeder extends Seeder {
         return array(
             // general
             array('site_name','Windels Social Panel','general',1),
-            array('site_tagline','Enterprise SMM Reseller Platform','general',1),
-            array('support_email','support@marvy.local','general',1),
+            array('site_tagline','Your trusted partner for Airtime, Data, Bills, Gift Cards & Crypto','general',1),
+            array('support_email','admin@windelssocialpanel.com','general',1),
             array('maintenance_mode',FALSE,'general',1),
             // homepage / appearance
             array('active_homepage','AURORA','homepage',1),

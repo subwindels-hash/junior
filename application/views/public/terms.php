@@ -40,7 +40,7 @@ $toc = array(
 <section class="ws-page-hero">
   <div class="container">
     <p class="ws-kicker">Legal</p>
-    <h1>Terms of Service</h1>
+    <h1>Terms &amp; Conditions</h1>
     <p class="ws-lede">These terms govern use of this Windels Social Panel instance. They describe the software as it actually behaves. They are not a substitute for advice from the operator’s counsel.</p>
     <p class="hint">Effective <?=htmlspecialchars($effective)?> · Last updated <?=htmlspecialchars($updated)?></p>
   </div>
@@ -73,6 +73,10 @@ $toc = array(
           Admin → Settings → Legal. Until they do, notices go to the support address published in
           site settings. <?=htmlspecialchars(implode(', ', LegalIdentity::missing()))?> outstanding.
         <?php endif; ?>
+      </div>
+
+      <div class="ws-callout" aria-label="Plain-language terms summary">
+        <strong>Quick summary.</strong> Use accurate account, payment and order information. Prices and market-based quotes may change until you confirm a transaction. Completed or revealed services may not be reversible; eligible failed or partial orders follow the applicable refund policy. Fraudulent or unlawful activity may be reported to the relevant authorities. The full terms below govern if this summary differs.
       </div>
 
       <h2 id="acceptance">1. Acceptance of terms</h2>

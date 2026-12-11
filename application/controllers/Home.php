@@ -32,14 +32,14 @@ class Home extends Public_Controller {
         }
         $data = array(
             'active_homepage'=>$active,
-            'title'=> $copy['homepage_hero_title'] ?: 'Grow and manage your social presence',
-            'meta_description'=> $copy['homepage_meta_description'] ?: 'Windels Social Panel is a prepaid panel for social media growth, Nigerian airtime, data and bills, virtual numbers, NIN/BVN checks, buying and selling gift cards, a digital marketplace and referral earnings. Fund one wallet and track everything from one dashboard.',
+            'title'=> $copy['homepage_hero_title'] ?: 'Windels Social Panel - Airtime, Data, Bills, Gift Cards & Crypto, All In One Place',
+            'meta_description'=> $copy['homepage_meta_description'] ?: 'Windels Social Panel is a trusted digital services platform in Nigeria. Buy airtime, data bundles, pay electricity bills, trade gift cards, and buy/sell crypto quickly and securely. Fast. Safe. Reliable.',
             'canonical' => '',
             'hero_kicker' => $copy['homepage_hero_kicker'] ?: null,
-            'hero_title'  => $copy['homepage_hero_title'] ?: null,
-            'hero_lede'   => $copy['homepage_hero_lede'] ?: null,
-            'cta_primary' => $copy['homepage_cta_primary'] ?: 'Get started',
-            'cta_secondary' => $copy['homepage_cta_secondary'] ?: 'View services',
+            'hero_title'  => $copy['homepage_hero_title'] ?: 'Windels Social Panel - Airtime, Data, Bills, Gift Cards & Crypto, All In One Place',
+            'hero_lede'   => $copy['homepage_hero_lede'] ?: 'Windels Social Panel is a trusted digital services platform in Nigeria. Buy airtime, data bundles, pay electricity bills, trade gift cards, and buy/sell crypto quickly and securely. Fast. Safe. Reliable.',
+            'cta_primary' => $copy['homepage_cta_primary'] ?: 'Buy Airtime',
+            'cta_secondary' => $copy['homepage_cta_secondary'] ?: 'Trade Gift Card',
             'services_title' => $copy['homepage_services_title'] ?: null,
             'services_lede' => $copy['homepage_services_lede'] ?: null,
             'cta_band_title' => $copy['homepage_cta_band_title'] ?: null,
@@ -74,7 +74,7 @@ class Home extends Public_Controller {
                     array('value' => $data['catalogue_size'] > 0 ? number_format($data['catalogue_size']) : 'Live', 'label' => 'Published services'),
                     array('value' => $orders > 0 ? number_format($orders) : 'Tracked', 'label' => 'Completed orders'),
                     array('value' => $customers > 0 ? number_format($customers) : 'Prepaid', 'label' => $customers > 0 ? 'Active customers' : 'Wallet billing'),
-                    array('value' => '24/7', 'label' => 'Ticket support'),
+                    array('value' => '8am–10pm', 'label' => 'Daily support'),
                 );
             } catch (Throwable $e) {
                 log_message('error', 'homepage catalogue unavailable: '.$e->getMessage());
@@ -85,7 +85,7 @@ class Home extends Public_Controller {
                 array('value' => 'Prepaid', 'label' => 'Wallet billing'),
                 array('value' => 'Ledger', 'label' => 'Auditable credits'),
                 array('value' => 'API', 'label' => 'Reseller keys'),
-                array('value' => '24/7', 'label' => 'Ticket support'),
+                array('value' => '8am–10pm', 'label' => 'Daily support'),
             );
         }
         // Single switch — no Node
@@ -94,8 +94,8 @@ class Home extends Public_Controller {
         // check the filesystem directly (AURORA is the guaranteed default).
         if (!is_file(VIEWPATH.$view.'.php')) $view = 'homepages/aurora/index';
         $this->load->view('layouts/public_theme', array('content_view'=>$view,'data'=>$data,
-            'title' => $copy['homepage_hero_title'] ?: 'Grow and manage your social presence',
-            'page_description' => $copy['homepage_meta_description'] ?: 'Windels Social Panel is a prepaid panel for social media growth, Nigerian airtime, data and bills, virtual numbers, NIN/BVN checks, buying and selling gift cards, a digital marketplace and referral earnings. Fund one wallet and track everything from one dashboard.',
+            'title' => $copy['homepage_hero_title'] ?: 'Windels Social Panel - Airtime, Data, Bills, Gift Cards & Crypto, All In One Place',
+            'page_description' => $copy['homepage_meta_description'] ?: 'Windels Social Panel is a trusted digital services platform in Nigeria. Buy airtime, data bundles, pay electricity bills, trade gift cards, and buy/sell crypto quickly and securely. Fast. Safe. Reliable.',
         ));
     }
     private function active_homepage(){
@@ -118,8 +118,8 @@ class Home extends Public_Controller {
         )));
     }
     public function about(){
-        $this->render_page('about', 'public/about', 'About',
-            'Everything Windels Social Panel does: social media growth, VTU and bills, virtual numbers, identity checks, buying and selling gift cards, the marketplace, referrals and the reseller API.');
+        $this->render_page('about', 'public/about', 'About Windels Social Panel',
+            'Learn about Windels Social Panel, our digital financial services, mission, business location and daily support hours.');
     }
     public function faq(){
         $this->load->library('SiteOperatorKnowledge');
@@ -175,7 +175,7 @@ class Home extends Public_Controller {
             'content_view' => 'public/contact',
             'data' => array_merge(array(
                 'title'           => 'Contact',
-                'meta_description'=> 'Contact Windels Social Panel support about an order, payment or the reseller API. Signed-in customers get a ticket.',
+                'meta_description'=> 'Contact Windels Social Panel by email or through our contact form. Based in Ibadan, Oyo State, with daily support from 8am to 10pm.',
                 'support_email'   => $this->support_email(),
                 // Everything about the map and the printed contact details is
                 // operator-controlled (Admin → Settings → Contact page), so a
@@ -420,7 +420,8 @@ class Home extends Public_Controller {
             }
         };
 
-        $address = trim((string)$get('contact_address', ''));
+        $address = trim((string)$get('contact_address', 'Ibadan, Oyo State, Nigeria'));
+        if ($address === '') $address = 'Ibadan, Oyo State, Nigeria';
         $query   = trim((string)$get('contact_map_query', ''));
         $enabled = $get('contact_map_enabled', false);
         $enabled = ($enabled === true || $enabled === 1 || $enabled === '1' || $enabled === 'true');
@@ -439,7 +440,7 @@ class Home extends Public_Controller {
             'map_zoom'    => $zoom,
             'address'     => $address,
             'phone'       => trim((string)$get('contact_phone', '')),
-            'hours'       => trim((string)$get('contact_hours', '')),
+            'hours'       => trim((string)$get('contact_hours', '8am - 10pm Daily')) ?: '8am - 10pm Daily',
         );
     }
 
@@ -447,11 +448,12 @@ class Home extends Public_Controller {
     private function support_email() {
         try {
             $this->load->model('Setting_model');
-            $value = $this->Setting_model->get('support_email');
-            if ($value) return $value;
-        } catch (Exception $e) { /* settings unavailable — fall through */ }
-        $cfg = $this->config->item('marvy');
-        return $cfg['support_email'] ?? 'support@marvy.local';
+            $value = trim((string)$this->Setting_model->get('support_email', ''));
+            if ($value !== '' && !in_array(strtolower($value), array('support@marvy.local', 'support@marvysocials.com'), true)) {
+                return $value;
+            }
+        } catch (Exception $e) { /* settings unavailable — use the published business email */ }
+        return 'admin@windelssocialpanel.com';
     }
     public function terms(){
         $this->render_page('terms', 'public/terms', 'Terms of Service',

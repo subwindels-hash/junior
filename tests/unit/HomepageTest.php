@@ -44,8 +44,10 @@ class HomepageTest extends TestCase
         $this->assertStringContainsString('SiteOperatorKnowledge::product_areas()', $home);
 
         $about = file_get_contents(self::$root.'/application/views/public/about.php');
-        $this->assertStringContainsString('SiteOperatorKnowledge::product_areas()', $about);
-        $this->assertStringContainsString('id="everything-we-do"', $about);
+        foreach (array('About Windels Social Panel', 'Nigerian digital financial services platform',
+                       'Ibadan, Oyo State, Nigeria', '8am - 10pm Daily', 'admin@windelssocialpanel.com') as $detail) {
+            $this->assertStringContainsString($detail, $about);
+        }
 
         // The gift-card selling service gets its own FAQ, shown on the FAQ page
         // even when the operator's FAQs come from the database.
@@ -90,7 +92,7 @@ class HomepageTest extends TestCase
     {
         $html = $this->view('nexus');
         foreach (array(
-            'ENTERPRISE SMM INFRASTRUCTURE', 'Provider network', 'Service explorer',
+            'Digital services in Nigeria', 'Provider network', 'Service explorer',
             'Built for automation', '/api/v1/orders', 'FAQ', 'Ship at scale',
         ) as $section) {
             $this->assertStringContainsString($section, $html, "NEXUS missing section: {$section}");
@@ -105,7 +107,7 @@ class HomepageTest extends TestCase
     {
         $html = $this->view('pulse');
         foreach (array(
-            'Find the right service', 'Trending now', 'Quick order',
+            'Digital services in Nigeria', 'Trending now', 'Quick order',
             'Questions?', 'Start ordering in minutes', '🔍',
         ) as $section) {
             $this->assertStringContainsString($section, $html, "PULSE missing section: {$section}");
