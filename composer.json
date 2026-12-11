@@ -5,7 +5,7 @@
   "require": {
     "php": ">=7.4",
     "codeigniter/framework": "3.1.13",
-    "predis/predis": "^2.0",
+    "predis/predis": "^3.8",
     "ramsey/uuid": "^4.7",
     "robinvdvleuten/ulid": "^1.1",
     "aws/aws-sdk-php": "^3.300",

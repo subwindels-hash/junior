@@ -95,6 +95,9 @@ jobs:
       - name: Production environment boot regression checks
         run: npm run test:env
 
+      - name: Verify the shared Redis rate limiter
+        run: php tools/redis_limiter_check.php
+
       # CodeIgniter 3.1.13 ships `system/` inside the composer package; the
       # front controller expects it at the repo root (it is gitignored, so CI
       # must materialise it rather than rely on a committed copy).
