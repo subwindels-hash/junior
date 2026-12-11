@@ -1,4 +1,4 @@
--- Active Digital Hub: existing-install upgrade from version 046 to 047 (Prestmit bank payouts).
+-- Windels Social Panel: existing-install upgrade from version 046 to 047 (Prestmit bank payouts).
 -- BACK UP FIRST. For new installations use marvysocials.sql instead.
 -- Pause requests/workers during upgrade. Run this in the selected database.
 -- Older databases MUST reach 046 first (database/upgrade-046-prestmit.sql).
