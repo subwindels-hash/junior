@@ -116,7 +116,11 @@ $value = function ($key) use ($form) {
                                      'marker' => null, 'search' => null);
         $address = trim((string)($cd['address'] ?? ''));
         $phone   = trim((string)($cd['phone'] ?? ''));
-        $hours   = trim((string)($cd['hours'] ?? ''));
+        $hours   = trim((string)($cd['hours'] ?? '8am - 10pm Daily'));
+        $whatsapp = preg_replace('/[^0-9]/', '', $phone);
+        if (strlen($whatsapp) === 11 && substr($whatsapp, 0, 1) === '0') {
+          $whatsapp = '234'.substr($whatsapp, 1);
+        }
       ?>
       <?php if (!empty($map['resolved']) || $address !== '' || $phone !== '' || $hours !== ''): ?>
       <div class="card mt-6">
@@ -132,6 +136,9 @@ $value = function ($key) use ($form) {
               <p class="muted" style="margin-top:0">
                 <a href="tel:<?=htmlspecialchars(preg_replace('/[^0-9+]/', '', $phone))?>"><?=htmlspecialchars($phone)?></a>
               </p>
+              <?php if ($whatsapp !== ''): ?>
+                <p class="mt-2"><a class="btn btn-secondary btn-sm" href="https://wa.me/<?=htmlspecialchars($whatsapp)?>" target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a></p>
+              <?php endif; ?>
             <?php endif; ?>
             <?php if ($hours !== ''): ?>
               <h3 class="text-sm font-semibold mb-1 mt-3">Support hours</h3>
@@ -167,7 +174,7 @@ $value = function ($key) use ($form) {
         <div class="card">
           <h2 class="card-title">Email</h2>
           <p class="muted">Prefer a mailbox?
-            <a href="mailto:<?=htmlspecialchars($support_email ?? 'support@marvy.local')?>"><?=htmlspecialchars($support_email ?? 'support@marvy.local')?></a>
+            <a href="mailto:<?=htmlspecialchars($support_email ?? 'admin@windelssocialpanel.com')?>"><?=htmlspecialchars($support_email ?? 'admin@windelssocialpanel.com')?></a>
           </p>
         </div>
         <div class="card">

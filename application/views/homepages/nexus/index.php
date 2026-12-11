@@ -15,9 +15,9 @@ $faqs           = isset($data['faqs']) && is_array($data['faqs']) ? $data['faqs'
 $stats          = isset($data['stats']) && is_array($data['stats']) ? $data['stats'] : array();
 $cu             = $current_user ?? null;
 
-$hero_kicker = $data['hero_kicker'] ?: 'ENTERPRISE SMM INFRASTRUCTURE';
-$hero_title  = $data['hero_title'] ?: 'One API. Every growth service you resell.';
-$hero_lede   = $data['hero_lede'] ?: 'Orders, wallet, providers and reconciliation behind a single prepaid account — with an audited ledger and a reseller API your own panel can call.';
+$hero_kicker = $data['hero_kicker'] ?: 'Digital services in Nigeria';
+$hero_title  = $data['hero_title'] ?: 'Windels Social Panel - Airtime, Data, Bills, Gift Cards & Crypto, All In One Place';
+$hero_lede   = $data['hero_lede'] ?: 'Windels Social Panel is a trusted digital services platform in Nigeria. Buy airtime, data bundles, pay electricity bills, trade gift cards, and buy/sell crypto quickly and securely. Fast. Safe. Reliable.';
 $cta_primary = $data['cta_primary'] ?? 'Get started';
 $cta_secondary = $data['cta_secondary'] ?? 'View services';
 
@@ -63,8 +63,9 @@ $providers = array(
       <?php endif; ?>
     </p>
     <div class="ws-page-actions" style="margin-top:1.5rem">
-      <a class="btn btn-primary btn-lg" href="<?=site_url($cu ? 'dashboard' : 'register')?>"><?=$cu ? 'Open dashboard' : htmlspecialchars($cta_primary)?></a>
-      <a class="btn btn-secondary btn-lg" href="<?=site_url('services')?>"><?=htmlspecialchars($cta_secondary)?></a>
+      <a class="btn btn-primary btn-lg" href="<?=site_url($cu ? 'dashboard/vtu/airtime' : 'register')?>">Buy Airtime</a>
+      <a class="btn btn-secondary btn-lg" href="<?=site_url($cu ? 'dashboard/giftcards/sell' : 'register')?>">Trade Gift Card</a>
+      <a class="btn btn-secondary btn-lg" href="<?=site_url($cu ? 'dashboard/vtu/data' : 'register')?>">Buy Data</a>
     </div>
     <img src="<?=base_url('assets/images/home/hero-nexus.jpg')?>" width="1280" height="720" fetchpriority="high"
          alt="Order pipeline dashboard: provider routing, queue depth and reconciliation at a glance."

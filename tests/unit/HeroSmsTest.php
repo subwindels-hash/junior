@@ -137,6 +137,16 @@ class HeroSmsTest extends TestCase
         return array('country' => 'NG', 'service' => 'WHATSAPP', 'idempotency_key' => $key ?: 'hero:1:unique');
     }
 
+    public function testHeroSmsIsDiscoverableToProviderViewersWithoutGrantingManageAccess()
+    {
+        $view = file_get_contents(self::$root.'/application/views/admin/providers/index.php');
+        $controller = file_get_contents(self::$root.'/application/controllers/admin/Providers.php');
+        $this->assertStringContainsString('if ($has(\'providers.view\') && isset($api_types[\'HEROSMS\']))', $view);
+        $this->assertStringContainsString('if (!empty($setup_herosms) && $has(\'providers.manage\'))', $view);
+        $this->assertStringContainsString('Connecting HeroSMS requires the providers.manage permission.', $view);
+        $this->assertStringContainsString('$this->require_perm(\'providers.manage\')', $controller);
+    }
+
     public function testRegistryUsesTheCustomerNumberFamily()
     {
         $app = new IntegrationHarness();

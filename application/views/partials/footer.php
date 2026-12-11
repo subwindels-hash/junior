@@ -21,8 +21,7 @@ $legal_line = LegalIdentity::line();
           <span class="sr-only"><?=htmlspecialchars($site_name)?></span>
         </a>
         <p class="muted mt-2" style="max-width:22rem">
-          A prepaid commerce platform for social-media services, Nigerian VTU,
-          virtual numbers, identity checks, gift cards and a platform-owned marketplace.
+          Windels Social Panel - Your trusted partner for Airtime, Data, Bills, Gift Cards &amp; Crypto.
         </p>
         <?php
         // The social channel buttons — the ORIGINAL brand marks (Facebook's f,
@@ -92,7 +91,7 @@ $legal_line = LegalIdentity::line();
       <div>
         <h2>Legal</h2>
         <ul>
-          <li><a href="<?=site_url('terms')?>">Terms of service</a></li>
+          <li><a href="<?=site_url('terms')?>">Terms &amp; Conditions</a></li>
           <li><a href="<?=site_url('privacy')?>">Privacy policy</a></li>
           <li><a href="<?=site_url('refund-policy')?>">Refund policy</a></li>
           <li><a href="<?=site_url('acceptable-use')?>">Acceptable use</a></li>
@@ -102,7 +101,7 @@ $legal_line = LegalIdentity::line();
 
     <div class="ws-footer-meta">
       <div>
-        © <?=$year?> <?=htmlspecialchars($site_name)?>. Wallet balances are for spending on this platform only and cannot be withdrawn.
+        © 2026 Windels Social Panel. All Rights Reserved.
         <?php if ($legal_line !== ''): ?>
           <div class="muted text-xs mt-1">Operated by <?=htmlspecialchars($legal_line)?>.</div>
         <?php endif; ?>

@@ -6,9 +6,9 @@ $stats = isset($data['stats']) && is_array($data['stats']) ? $data['stats'] : ar
 $faqs = isset($data['faqs']) && is_array($data['faqs']) ? $data['faqs'] : array();
 $cu = $current_user ?? null;
 
-$hero_kicker = $data['hero_kicker'] ?: 'Power your social growth';
-$hero_title  = $data['hero_title'] ?: 'Grow your social presence with one powerful platform';
-$hero_lede   = $data['hero_lede'] ?: 'Grow your social media, buy airtime, data and bills, rent virtual numbers, run NIN/BVN checks, buy gift cards and sell your unused ones for naira — all from one prepaid wallet you can actually audit.';
+$hero_kicker = $data['hero_kicker'] ?: 'Digital services in Nigeria';
+$hero_title  = $data['hero_title'] ?: 'Windels Social Panel - Airtime, Data, Bills, Gift Cards & Crypto, All In One Place';
+$hero_lede   = $data['hero_lede'] ?: 'Windels Social Panel is a trusted digital services platform in Nigeria. Buy airtime, data bundles, pay electricity bills, trade gift cards, and buy/sell crypto quickly and securely. Fast. Safe. Reliable.';
 $cta_primary = $data['cta_primary'] ?? 'Get started';
 $cta_secondary = $data['cta_secondary'] ?? 'View services';
 $services_title = $data['services_title'] ?: 'Everything you need to grow online';
@@ -113,8 +113,9 @@ $faqs = array_merge($lead_faqs, $faqs);
         <?php endif; ?>
       </p>
       <div class="ws-page-actions">
-        <a class="btn btn-primary btn-lg" href="<?=site_url($cu ? 'dashboard' : 'register')?>"><?=$cu ? 'Open dashboard' : htmlspecialchars($cta_primary)?></a>
-        <a class="btn btn-secondary btn-lg" href="<?=site_url('services')?>"><?=htmlspecialchars($cta_secondary)?></a>
+        <a class="btn btn-primary btn-lg" href="<?=site_url($cu ? 'dashboard/vtu/airtime' : 'register')?>">Buy Airtime</a>
+        <a class="btn btn-secondary btn-lg" href="<?=site_url($cu ? 'dashboard/giftcards/sell' : 'register')?>">Trade Gift Card</a>
+        <a class="btn btn-secondary btn-lg" href="<?=site_url($cu ? 'dashboard/vtu/data' : 'register')?>">Buy Data</a>
       </div>
     </div>
     <div class="ws-landing-hero-visual">

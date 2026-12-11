@@ -242,6 +242,32 @@ async function main() {
     password: PASSWORD, password_confirm: PASSWORD, terms: '1' });
   check(/\/dashboard\/?$/.test(result.url), 'customer registers and signs in', result.url);
 
+  console.log('\n── Public company and compliance pages');
+  page = checked(await customer.get('/'), 'updated homepage renders');
+  let publicText = new JSDOM(page.text).window.document.body.textContent;
+  for (const label of ['Windels Social Panel - Airtime, Data, Bills, Gift Cards & Crypto, All In One Place',
+    'Buy Airtime', 'Trade Gift Card', 'Buy Data']) {
+    check(publicText.includes(label), `homepage contains ${label}`);
+  }
+  page = checked(await customer.get('/about'), 'About Us page renders');
+  publicText = new JSDOM(page.text).window.document.body.textContent;
+  for (const detail of ['Nigerian digital financial services platform', 'Ibadan, Oyo State, Nigeria',
+    '8am - 10pm Daily', 'admin@windelssocialpanel.com']) {
+    check(publicText.includes(detail), `About Us contains ${detail}`);
+  }
+  page = checked(await customer.get('/services'), 'Our Services page renders');
+  publicText = new JSDOM(page.text).window.document.body.textContent;
+  for (const label of ['Airtime Top-Up', 'Data Bundles', 'Utility Bills Payment',
+    'Gift Card Trading', 'Cryptocurrency Exchange', 'Why choose us']) {
+    check(publicText.includes(label), `Services page contains ${label}`);
+  }
+  for (const [url, label] of [['/contact', 'Contact Us'], ['/terms', 'Terms & Conditions'], ['/privacy', 'Privacy Policy']]) {
+    page = checked(await customer.get(url), `${label} page renders`);
+    publicText = new JSDOM(page.text).window.document.body.textContent;
+    if (url === '/contact') check(publicText.includes('admin@windelssocialpanel.com'), 'Contact Us publishes the business email');
+    check(publicText.includes('© 2026 Windels Social Panel. All Rights Reserved.'), `${label} includes the requested footer`);
+  }
+
   console.log('\n── Provider setup and catalogue');
   page = checked(await admin.get('/admin/providers'), 'provider page renders');
   let doc = new JSDOM(page.text).window.document;

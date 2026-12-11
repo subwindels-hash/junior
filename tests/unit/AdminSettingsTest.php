@@ -117,7 +117,7 @@ class AdminSettingsTest extends TestCase
         $app->settingsservice->save(array('site_name' => 'Renamed'));
         Setting_model::flush_cache();
 
-        $this->assertSame('support@marvy.local', $app->Setting_model->get('support_email'),
+        $this->assertSame('admin@windelssocialpanel.com', $app->Setting_model->get('support_email'),
             'an absent key must keep its value, not be blanked');
         $this->assertSame('500.00000000', $app->Setting_model->get('min_deposit'));
     }
@@ -133,7 +133,7 @@ class AdminSettingsTest extends TestCase
         $this->assertFalse($res['ok']);
         $this->assertStringContainsString('email', strtolower($res['error']));
         Setting_model::flush_cache();
-        $this->assertSame('support@marvy.local', $app->Setting_model->get('support_email'),
+        $this->assertSame('admin@windelssocialpanel.com', $app->Setting_model->get('support_email'),
             'a refused save must not half-apply');
     }
 

@@ -30,8 +30,8 @@ $search = $search ?? '';
   </div>
 </div>
 
-<?php if ($has('providers.manage') && isset($api_types['HEROSMS'])): ?>
-  <?php if (!empty($setup_herosms)): ?>
+<?php if ($has('providers.view') && isset($api_types['HEROSMS'])): ?>
+  <?php if (!empty($setup_herosms) && $has('providers.manage')): ?>
   <section class="card mb-4" aria-labelledby="herosms-setup-title">
     <h3 class="card-title" id="herosms-setup-title">Set up HeroSMS</h3>
     <p class="muted text-sm">Connect a HeroSMS customer account for short-lived SMS activations.
@@ -73,7 +73,11 @@ $search = $search ?? '';
       </div>
       <div class="row" style="gap:.5rem;flex-wrap:wrap">
         <a class="btn btn-ghost btn-sm" href="<?=site_url('admin/providers?q=HEROSMS')?>">Find existing connection</a>
-        <a class="btn btn-secondary btn-sm" href="<?=site_url('admin/providers?setup=herosms')?>">Set up HeroSMS</a>
+        <?php if ($has('providers.manage')): ?>
+          <a class="btn btn-secondary btn-sm" href="<?=site_url('admin/providers?setup=herosms')?>">Set up HeroSMS</a>
+        <?php else: ?>
+          <span class="hint">Connecting HeroSMS requires the providers.manage permission.</span>
+        <?php endif; ?>
       </div>
     </div>
   </section>

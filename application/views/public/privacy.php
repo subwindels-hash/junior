@@ -66,6 +66,10 @@ $toc = array(
         <?php endif; ?>
       </div>
 
+      <div class="ws-callout" aria-label="Plain-language privacy summary">
+        <strong>Quick summary.</strong> We handle account information such as your name and email, transaction and order details, and information needed to secure accounts, provide support and operate the platform. We use this information to process services and improve their operation. We do not sell personal data; we share only what is needed with service providers and where the law requires it. The detailed policy below explains what we collect, how it is used and how to contact us about your data.
+      </div>
+
       <h2 id="collect">1. Information collected</h2>
       <?php foreach ($inventory as $label => $text): ?>
         <h3><?=htmlspecialchars($label)?></h3>

@@ -15,9 +15,9 @@ $config['marvy'] = array(
     // and the on-site assistant. Single source of truth for every rendered
     // brand string via marvy_site_name().
     'public_name' => 'Windels Social Panel',
-    'tagline' => 'Grow and manage your social presence',
-    'public_tagline' => 'Social media growth services, VTU, virtual numbers, identity checks and gift cards from one prepaid dashboard',
-    'support_email' => getenv('MAIL_FROM_ADDRESS') ?: 'support@marvysocials.com',
+    'tagline' => 'Your trusted partner for Airtime, Data, Bills, Gift Cards & Crypto',
+    'public_tagline' => 'Airtime, data, bills, gift cards and crypto from one trusted digital services platform in Nigeria',
+    'support_email' => getenv('MAIL_FROM_ADDRESS') ?: 'admin@windelssocialpanel.com',
     'active_homepage' => 'AURORA', // AURORA | NEXUS | PULSE — overridden by settings table
     'homepages' => array('AURORA', 'NEXUS', 'PULSE'),
     'base_currency' => 'NGN',

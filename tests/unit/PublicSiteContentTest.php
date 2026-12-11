@@ -31,6 +31,44 @@ class PublicSiteContentTest extends TestCase
         $this->assertStringContainsString('spending balance', strtolower($this->view('public/refund_policy.php')));
     }
 
+    public function testWindelsCompanyAndComplianceContentIsPublishedAcrossPublicPages()
+    {
+        $home_controller = file_get_contents(self::$root.'/application/controllers/Home.php');
+        $home_title = 'Windels Social Panel - Airtime, Data, Bills, Gift Cards & Crypto, All In One Place';
+        $home_lede = 'Windels Social Panel is a trusted digital services platform in Nigeria. Buy airtime, data bundles, pay electricity bills, trade gift cards, and buy/sell crypto quickly and securely. Fast. Safe. Reliable.';
+        $this->assertStringContainsString($home_title, $home_controller);
+        $this->assertStringContainsString($home_lede, $home_controller);
+        foreach (array('aurora', 'nexus', 'pulse') as $theme) {
+            $home = $this->view('homepages/'.$theme.'/index.php');
+            foreach (array('Buy Airtime', 'Trade Gift Card', 'Buy Data') as $label) {
+                $this->assertStringContainsString($label, $home, $theme.' missing '.$label);
+            }
+        }
+
+        $services = $this->view('public/services/index.php');
+        foreach (array('Airtime Top-Up', 'Data Bundles', 'Utility Bills Payment', 'Gift Card Trading',
+                       'Cryptocurrency Exchange', 'Why choose us') as $label) {
+            $this->assertStringContainsString($label, $services);
+        }
+        $contact = $this->view('public/contact.php');
+        $this->assertStringContainsString('admin@windelssocialpanel.com', $contact);
+        $this->assertStringContainsString('Message us on WhatsApp', $contact);
+        $this->assertStringContainsString('Ibadan, Oyo State, Nigeria', $home_controller);
+        $this->assertStringContainsString('8am - 10pm Daily', $home_controller);
+        require_once self::$root.'/application/libraries/SettingsService.php';
+        $contact_phone_setting = SettingsService::schema()['contact_phone'];
+        $this->assertSame('WhatsApp / public phone number', $contact_phone_setting[2]);
+        $this->assertStringContainsString('+234...', $contact_phone_setting[3]);
+
+        $terms = $this->view('public/terms.php');
+        $privacy = $this->view('public/privacy.php');
+        $this->assertStringContainsString('Quick summary.', $terms);
+        $this->assertStringContainsString('Quick summary.', $privacy);
+        $footer = $this->view('partials/footer.php');
+        $this->assertStringContainsString('Your trusted partner for Airtime, Data, Bills, Gift Cards &amp; Crypto.', $footer);
+        $this->assertStringContainsString('© 2026 Windels Social Panel. All Rights Reserved.', $footer);
+    }
+
     public function testFaqKeepsTicketLinkAndDetails()
     {
         $faq = $this->view('public/faq.php');
