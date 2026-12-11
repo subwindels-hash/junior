@@ -302,6 +302,140 @@ class HeroSmsTest extends TestCase
         $this->assertSame('BAD_RESPONSE', $truncated->products('NG')['code']);
     }
 
+    public function testNumberSyncExplainsEmptyAndUnmappedOffers()
+    {
+        $unknown = array('data' => array(
+            'zz' => array('19' => array('prices' => array('default' => 0.12), 'counts' => array('total' => 5))),
+        ));
+        list($app, , $http) = $this->app(array(self::response($unknown), self::response(array('data' => array()))));
+        require_once self::$root.'/application/libraries/ProviderSyncService.php';
+        $sync = new ProviderSyncService();
+        $provider = $app->db->where('api_type', 'HEROSMS')->get('providers')->row();
+
+        $result = $sync->sync_services($provider);
+        $this->assertTrue($result['ok']);
+        $this->assertSame(0, $result['total']);
+        $this->assertArrayHasKey('warnings', $result);
+        $message = implode(' ', $result['warnings']);
+        $this->assertStringContainsString('No number offers were imported or updated', $message);
+        $this->assertStringContainsString('no matching panel service', $message);
+        $this->assertStringContainsString('ZZ', $message);
+        $this->assertStringContainsString('no offers', strtolower($message));
+        $this->assertCount(2, $http->calls);
+        $log = $app->db->where('provider_id', $provider->id)->get('provider_sync_logs')->row();
+        $this->assertStringContainsString('no matching panel service', $log->message);
+    }
+
+    public function testNumberSyncReportsPartialResultsWithoutMakingAnUnpricedOfferSellable()
+    {
+        $offers = array('data' => array(
+            'wa' => array('19' => array('prices' => array('default' => 0.12), 'counts' => array('total' => 5))),
+            'zz' => array('19' => array('prices' => array('default' => 0.30), 'counts' => array('total' => 3))),
+        ));
+        list($app, , $http) = $this->app(array(self::response($offers), self::response('', 500)));
+        require_once self::$root.'/application/libraries/ProviderSyncService.php';
+        $sync = new ProviderSyncService();
+        $provider = $app->db->where('api_type', 'HEROSMS')->get('providers')->row();
+
+        $result = $sync->sync_services($provider);
+        $this->assertTrue($result['ok']);
+        $this->assertSame(1, $result['inserted']);
+        $message = implode(' ', $result['warnings']);
+        $this->assertStringContainsString('no matching panel service', $message);
+        $this->assertStringContainsString('GB:', $message);
+        $row = $app->db->where('code', 'HEROSMS-WA')->get('number_products')->row();
+        $this->assertNotNull($row);
+        $this->assertNull($row->price);
+        $this->assertSame(0, (int)$row->is_active);
+    }
+
+    public function testNumberSyncExplainsWhenNoCountriesAreActive()
+    {
+        list($app, , $http) = $this->app();
+        $app->db->where('is_active', 1)->update('number_countries', array('is_active' => 0));
+        require_once self::$root.'/application/libraries/ProviderSyncService.php';
+        $sync = new ProviderSyncService();
+        $provider = $app->db->where('api_type', 'HEROSMS')->get('providers')->row();
+
+        $result = $sync->sync_services($provider);
+        $this->assertTrue($result['ok']);
+        $this->assertSame(0, $result['total']);
+        $this->assertStringContainsString('No active number countries', implode(' ', $result['warnings']));
+        $this->assertCount(0, $http->calls);
+    }
+
+    public function testNumberSyncWarnsWhenAConvertedCostIsUnavailable()
+    {
+        putenv('HEROSMS_RATE_TO_BASE');
+        $offers = array('data' => array(
+            'wa' => array('19' => array('prices' => array('default' => 0.12), 'counts' => array('total' => 5))),
+        ));
+        list($app, , $http) = $this->app(array(self::response($offers), self::response(array('data' => array()))));
+        require_once self::$root.'/application/libraries/ProviderSyncService.php';
+        $sync = new ProviderSyncService();
+        $provider = $app->db->where('api_type', 'HEROSMS')->get('providers')->row();
+
+        $result = $sync->sync_services($provider);
+        $this->assertTrue($result['ok']);
+        $this->assertSame(1, $result['inserted']);
+        $this->assertStringContainsString('no converted cost', implode(' ', $result['warnings']));
+        $row = $app->db->where('code', 'HEROSMS-WA')->get('number_products')->row();
+        $this->assertNull($row->provider_cost);
+        $this->assertNull($row->price);
+        $this->assertSame(0, (int)$row->is_active);
+    }
+
+    public function testNumberSyncRetainsUnmatchedDetailsWhenAnotherCountryFails()
+    {
+        $unknown = array('data' => array(
+            'zz' => array('19' => array('prices' => array('default' => 0.12), 'counts' => array('total' => 5))),
+        ));
+        list($app) = $this->app(array(self::response($unknown), self::response('', 500)));
+        require_once self::$root.'/application/libraries/ProviderSyncService.php';
+        $provider = $app->db->where('api_type', 'HEROSMS')->get('providers')->row();
+        $result = (new ProviderSyncService())->sync_services($provider);
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('no matching panel service', $result['error']);
+        $this->assertStringContainsString('GB:', $result['error']);
+        $log = $app->db->where('provider_id', $provider->id)->get('provider_sync_logs')->row();
+        $this->assertSame('FAILED', $log->status);
+        $this->assertSame($result['error'], $log->message);
+    }
+
+    public function testNumberSyncReportsInactiveServicesAndPreservesAnotherProvidersProduct()
+    {
+        $offers = array('data' => array(
+            'wa' => array('19' => array('prices' => array('default' => 0.12), 'counts' => array('total' => 5))),
+            'tg' => array('19' => array('prices' => array('default' => 0.20), 'counts' => array('total' => 4))),
+        ));
+        list($app) = $this->app(array(self::response($offers), self::response(array('data' => array()))));
+        $app->db->where('code', 'TELEGRAM')->update('number_services', array('is_active' => 0));
+        $country = $app->Number_country_model->find_by_code('NG');
+        $service = $app->Number_service_model->find_by_code('WHATSAPP');
+        $model = $app->Number_product_model;
+        $this->assertSame('inserted', $model->upsert_from_provider(1, $country->id, $service->id, array(
+            'provider_product' => 'wa', 'catalogue_code' => 'HEROSMS-WA', 'cost' => '100', 'stock' => 4,
+        )));
+        $other = $model->find_by_code($country->id, $service->id, 'HEROSMS-WA');
+        $app->db->where('id', $other->id)->update('number_products', array('price' => '450', 'is_active' => 1));
+        require_once self::$root.'/application/libraries/ProviderSyncService.php';
+        $provider = $app->db->where('api_type', 'HEROSMS')->get('providers')->row();
+        $result = (new ProviderSyncService())->sync_services($provider);
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame(1, $result['inserted']);
+        $message = implode(' ', $result['warnings']);
+        $this->assertStringContainsString('another provider', $message);
+        $this->assertStringContainsString('inactive panel service', $message);
+        $other = $model->find_by_id($other->id);
+        $this->assertSame(1, (int)$other->provider_id);
+        $this->assertSame('450', $other->price);
+        $this->assertSame(1, (int)$other->is_active);
+        $imported = $app->db->where('code', 'HEROSMS-TG')->get('number_products')->row();
+        $this->assertNull($imported->price);
+        $this->assertSame(0, (int)$imported->is_active);
+    }
+
     public function testInboxPaginationPreservesVendorSmsIdsAndUtcDates()
     {
         list($adapter, $http) = $this->adapter(array(

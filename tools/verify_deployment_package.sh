@@ -2,8 +2,9 @@
 #
 # verify_deployment_package.sh — prove the package deploys with no terminal.
 #
-# Builds application-deployment.zip, extracts it into a throwaway directory
-# that stands in for a brand new cPanel account, writes a .env the way an
+# Builds application-deployment.zip (or accepts an existing archive), extracts
+# it into a throwaway directory that stands in for a brand new cPanel account,
+# writes a .env the way an
 # operator would in File Manager, and then boots the application's own
 # configuration exactly as index.php does — asserting that everything a first
 # request depends on resolves from .env alone.
@@ -31,7 +32,20 @@
 # the CI pipeline runs the MySQL half against a real server.
 #
 #   bash tools/verify_deployment_package.sh
+#   bash tools/verify_deployment_package.sh path/to/application-deployment.zip
+# With a path, verify that exact archive instead of building another one.
+# Set MARVY_VERIFY_REQUIRE_DB=1 to fail if the live MySQL import cannot run;
+# MARVY_VERIFY_DB_HOST/PORT/USER/PASS select the disposable test server.
 set -euo pipefail
+
+if [[ $# -gt 1 ]]; then
+  echo "usage: $0 [path/to/application-deployment.zip]" >&2
+  exit 2
+fi
+if [[ $# -eq 1 && ! -f "$1" ]]; then
+  echo "deployment archive not found: $1" >&2
+  exit 2
+fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
@@ -56,9 +70,15 @@ echo "Fresh-deployment simulation"
 echo
 
 # ---------------------------------------------------------------------------
-echo "1. Build the package"
-bash "${ROOT}/tools/build_deployment_package.sh" --output "${WORK}/application-deployment.zip"
-ok "tools/build_deployment_package.sh produced application-deployment.zip"
+if [[ $# -eq 1 ]]; then
+  echo "1. Use the supplied package"
+  cp -- "$1" "${WORK}/application-deployment.zip"
+  ok "using the supplied application-deployment.zip"
+else
+  echo "1. Build the package"
+  bash "${ROOT}/tools/build_deployment_package.sh" --output "${WORK}/application-deployment.zip"
+  ok "tools/build_deployment_package.sh produced application-deployment.zip"
+fi
 
 # The build already extract-validates the zip. Run the same gate here so a
 # caller that only invoked verify still fails if the archive is incomplete.
@@ -345,6 +365,8 @@ ENVFILE
   else
     bad "could not import database/marvysocials.sql into a throwaway database"
   fi
+elif [[ "${MARVY_VERIFY_REQUIRE_DB:-0}" == "1" ]]; then
+  bad "live MySQL import required but mysqli or ${DB_HOST}:${DB_PORT} is unavailable"
 else
   echo "  --   skipped live import: no MySQL reachable at ${DB_HOST}:${DB_PORT}"
 fi

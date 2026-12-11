@@ -578,9 +578,10 @@ class ProviderSyncService {
         // identical "bad country" errors. If the list itself cannot be
         // fetched, sync the old way; the per-country products() call still
         // guards itself.
+        $active_countries = $this->ci->Number_country_model->active();
         $vendor_countries = null;
         $vendor_country_codes = array();
-        if (method_exists($adapter, 'countries')) {
+        if ($active_countries && method_exists($adapter, 'countries')) {
             $list = $adapter->countries();
             if (!empty($list['ok']) && !empty($list['countries'])) {
                 $vendor_countries = $list['countries'];
@@ -589,7 +590,9 @@ class ProviderSyncService {
         }
 
         $inserted = 0; $updated = 0; $skipped = 0; $errors = array();
-        foreach ($this->ci->Number_country_model->active() as $country) {
+        $empty_countries = 0; $unmatched = 0; $unmatched_codes = array();
+        $not_imported = 0; $unconverted = 0; $inactive_services = 0;
+        foreach ($active_countries as $country) {
             try {
                 if ($vendor_countries !== null) {
                     $slug = strtolower($vendor_country_codes[strtoupper($country->code)] ?? $country->code);
@@ -605,33 +608,83 @@ class ProviderSyncService {
                 $errors[] = $country->code.': '.$e->getMessage();
                 continue;
             }
-            if (empty($res['ok']) || empty($res['products'])) {
+            if (empty($res['ok'])) {
                 $skipped++;
-                if (!empty($res['error'])) $errors[] = $country->code.': '.$res['error'];
+                $errors[] = $country->code.': '.(!empty($res['error']) ? $res['error'] : 'vendor did not return offers');
+                continue;
+            }
+            if (empty($res['products'])) {
+                $skipped++;
+                $empty_countries++;
+                continue;
+            }
+            if (!is_array($res['products'])) {
+                $skipped++;
+                $errors[] = $country->code.': vendor returned an unusable offer list';
                 continue;
             }
             foreach ($res['products'] as $i => $row) {
-                $code = strtoupper((string)($row['service'] ?? ''));
-                if ($code === '' || !isset($services[$code])) { $skipped++; continue; }
+                if (!is_array($row)) { $skipped++; $not_imported++; continue; }
+                $code = isset($row['service']) && is_scalar($row['service']) ? strtoupper((string)$row['service']) : '';
+                if ($code === '' || !isset($services[$code])) {
+                    $skipped++;
+                    $unmatched++;
+                    // Only display bounded, simple identifiers from a vendor.
+                    if (count($unmatched_codes) < 5 && preg_match('/^[A-Z0-9._-]{1,32}$/D', $code)) {
+                        $unmatched_codes[$code] = $code;
+                    }
+                    continue;
+                }
 
                 $outcome = $this->ci->Number_product_model->upsert_from_provider(
                     $provider->id, (int)$country->id, (int)$services[$code]->id, $row, $i);
                 if ($outcome === 'inserted') $inserted++;
                 elseif ($outcome === 'updated') $updated++;
-                else $skipped++;
+                else { $skipped++; $not_imported++; continue; }
+                if (!isset($row['cost']) || !is_numeric($row['cost'])) $unconverted++;
+                if (isset($services[$code]->is_active) && !(int)$services[$code]->is_active) $inactive_services++;
             }
         }
 
         $latency = (int)round((microtime(true) - $start) * 1000);
+
+        // A successful HTTP response is not the same as a populated or
+        // sellable catalogue. Preserve useful explanations in the sync log as
+        // well as the immediate result, without inventing services or prices.
+        $warnings = array();
+        if (!$active_countries) $warnings[] = 'No active number countries are configured.';
+        if ($inserted + $updated === 0) {
+            $warnings[] = 'No number offers were imported or updated. Check the vendor availability and panel country/service mappings.';
+        }
+        if ($empty_countries) {
+            $warnings[] = $empty_countries.' active '.($empty_countries === 1 ? 'country returned' : 'countries returned').' no offers.';
+        }
+        if ($unmatched) {
+            $warnings[] = 'Skipped '.$unmatched.' '.($unmatched === 1 ? 'offer' : 'offers').' with no matching panel service'
+                .($unmatched_codes ? ' ('.implode(', ', $unmatched_codes).')' : '').'.';
+        }
+        if ($not_imported) {
+            $warnings[] = $not_imported.' '.($not_imported === 1 ? 'offer could' : 'offers could')
+                .' not be imported because the catalogue mapping was invalid or belonged to another provider.';
+        }
+        if ($unconverted) {
+            $warnings[] = $unconverted.' imported or updated '.($unconverted === 1 ? 'offer has' : 'offers have')
+                .' no converted cost. Set a current currency conversion rate before pricing or selling.';
+        }
+        if ($inactive_services) {
+            $warnings[] = $inactive_services.' imported or updated '.($inactive_services === 1 ? 'offer belongs' : 'offers belong')
+                .' to an inactive panel service and will not be visible to customers.';
+        }
+        if ($errors) $warnings[] = 'Some countries could not be synced: '.implode(' | ', array_slice($errors, 0, 5)).'.';
         if ($inserted === 0 && $updated === 0 && $errors) {
-            $message = implode(' | ', array_slice($errors, 0, 5));
+            $message = implode(' ', $warnings);
             $this->ci->Provider_model->record_sync($provider->id, 'services', 'FAILED', $message, 0, $latency);
             return array('ok' => false, 'error' => $message, 'latency_ms' => $latency);
         }
 
         $this->ci->Provider_model->record_sync(
             $provider->id, 'services', 'SUCCESS',
-            $errors ? 'Skipped: '.implode(' | ', array_slice($errors, 0, 5)) : null,
+            $warnings ? implode(' ', $warnings) : null,
             $inserted + $updated, $latency
         );
 
@@ -641,6 +694,7 @@ class ProviderSyncService {
             'updated'  => $updated,
             'total'    => $inserted + $updated,
             'skipped'  => $skipped,
+            'warnings' => $warnings,
             'latency_ms' => $latency,
         );
     }

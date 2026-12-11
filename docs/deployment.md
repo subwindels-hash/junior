@@ -74,16 +74,18 @@ python3 tools/validate_production_sql.py    # completeness + consistency
 
 ```bash
 bash tools/build_deployment_package.sh      # -> application-deployment.zip
-bash tools/verify_deployment_package.sh     # extracts it into a scratch
-                                            # "account" and proves .env alone
-                                            # boots the configuration
+bash tools/verify_deployment_package.sh application-deployment.zip
+                                            # verifies this exact archive in
+                                            # a scratch "account"
 ```
 
 The zip carries CodeIgniter, the compiled CSS, the pre-created writable
 directories and `database/marvysocials.sql`, so the destination host needs
-neither Composer nor npm. The packaging pipeline is staged at the repo root
-as `deployment-package.yml.workflow-ready` (rename into `.github/workflows/`
-to activate it; it publishes the zip as a release artifact).
+neither Composer nor npm. The active CI workflow builds and verifies the
+production archive after its PHP and Docker jobs pass; on main-branch pushes it
+uploads an Actions artifact with the commit and checksum. This does not deploy
+the site. See [the Actions guide](github-actions/README.md) for download and
+existing-install upgrade precautions; the separate release workflow is optional.
 
 `deploy check` exits non-zero if anything is unsafe, so it can gate a release:
 

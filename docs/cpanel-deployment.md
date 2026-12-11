@@ -48,10 +48,16 @@ rehearsal are essential.
 | --- | --- |
 | Hosting | cPanel with PHP **8.1+** and MySQL 5.7+ / MariaDB 10.4+ |
 | PHP extensions | `mysqli`, `mbstring`, `openssl`, `curl`, `json`, `bcmath` (cPanel → Select PHP Version → Extensions) |
-| The package | `application-deployment.zip` — published as a **release artifact** (GitHub → Releases), or built locally with `bash tools/build_deployment_package.sh`. It is a build artifact and is not committed to git. Contains index.php, application/, system/, assets/, storage/, cron/, database/marvysocials.sql, the migration-042 upgrade SQL, and .env.example. |
+| The package | `application-deployment.zip` — from the successful **main push** CI run's GitHub Actions artifact, or built locally with `bash tools/build_deployment_package.sh`. The Actions download is an outer archive containing the deployment ZIP, source commit and checksum; select the run for the commit you intend to deploy. The package is not committed to git. It contains the application, framework, assets and versioned database upgrade files. |
 
-Nothing else. The framework is inside the package, so `composer install` is
-never required; the CSS is pre-built, so `npm install` is never required.
+The framework is inside the package, so `composer install` is not required on
+the destination host; the CSS is pre-built, so `npm install` is not required
+there either. The CI artifact includes production Composer dependencies. A
+local build made without Composer uses a fallback autoloader and omits optional
+packages such as Redis/S3 dependencies. **Do not overwrite an existing full
+`vendor/` installation with a fallback build** if the site relies on those
+features. Build with production dependencies installed and rehearse the upgrade
+on staging first.
 
 ---
 
@@ -377,17 +383,18 @@ requires them.
 
 ## For maintainers: rebuilding the package
 
-The zip is a build artifact (GitHub Actions → Artifacts, or GitHub Releases
-when a `v*` tag is pushed). After changing application code, a migration or
-the core seed, rebuild it:
+The zip is a build artifact, not a tracked file. A successful main-branch CI
+push publishes it under GitHub Actions → CI → the run → Artifacts; the optional
+release workflow is separate and must be activated before it can publish a
+release. After changing application code, a migration or the core seed, rebuild it:
 
 ```bash
 php tools/build_production_sql.php          # regenerate database/marvysocials.sql
 bash tools/build_deployment_package.sh      # regenerate application-deployment.zip
-bash tools/verify_deployment_package.sh     # extract it into a scratch account and prove it boots
+bash tools/verify_deployment_package.sh application-deployment.zip  # verify this exact archive
 ```
 
-`CpanelDeploymentTest` fails when the committed zip no longer matches the tree:
+When a local zip exists, `CpanelDeploymentTest` fails if it no longer matches the tree:
 its staleness check compares every packaged application file (views, layouts,
 assets, config, controllers, models, libraries, database dump, runtime
 guards) hash-for-hash against the working tree, not just `marvysocials.sql` and

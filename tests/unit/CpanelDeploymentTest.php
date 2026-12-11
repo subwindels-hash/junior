@@ -509,6 +509,51 @@ class CpanelDeploymentTest extends TestCase
             'a package built from a stale marvysocials.sql is a broken deployment');
     }
 
+    public function testCiPublishesTheVerifiedProductionArchiveForMainOnly()
+    {
+        $workflow = file_get_contents(self::$root.'/.github/workflows/ci.yml');
+        $start = strpos($workflow, "\n  package:\n");
+        $this->assertNotFalse($start, 'CI must build a downloadable deployment package');
+        $package = substr($workflow, $start);
+        foreach (array(
+            'needs: [php, docker]',
+            'composer install --no-dev',
+            'bash tools/build_deployment_package.sh',
+            'bash tools/verify_deployment_package.sh application-deployment.zip',
+            'MARVY_VERIFY_REQUIRE_DB:',
+            'image: mysql:8.0',
+            'node tools/devserver/herosms_check.mjs',
+            'sha256sum -c SHA256SUMS.txt',
+            'actions/upload-artifact@v6',
+            'if-no-files-found: error',
+            'PACKAGE_SOURCE_COMMIT.txt',
+            '$GITHUB_SHA',
+            'sha256sum application-deployment.zip',
+            'SHA256SUMS.txt',
+        ) as $needed) {
+            $this->assertStringContainsString($needed, $package);
+        }
+        $this->assertStringContainsString("github.event_name == 'push' && github.ref == 'refs/heads/main'", $package,
+            'pull requests must exercise the build but must not publish a deployment artifact');
+        $this->assertLessThan(strpos($package, 'actions/upload-artifact@v6'),
+            strpos($package, 'bash tools/verify_deployment_package.sh application-deployment.zip'),
+            'verification must precede publication');
+        $this->assertLessThan(strpos($package, 'actions/upload-artifact@v6'),
+            strpos($package, 'node tools/devserver/herosms_check.mjs'),
+            'the packaged HeroSMS flow must pass before publication');
+    }
+
+    public function testDeploymentVerifierCanCheckTheExactArchiveToPublish()
+    {
+        $src = file_get_contents(self::$root.'/tools/verify_deployment_package.sh');
+        $this->assertStringContainsString('deployment archive not found', $src);
+        $this->assertStringContainsString('cp -- "$1" "${WORK}/application-deployment.zip"', $src);
+        $this->assertStringContainsString('using the supplied application-deployment.zip', $src);
+        $this->assertStringContainsString('validate_deployment_zip.sh', $src);
+        $this->assertStringContainsString('MARVY_VERIFY_REQUIRE_DB', $src);
+        $this->assertStringContainsString('live MySQL import required but mysqli', $src);
+    }
+
     public function testZipValidatorRefusesAPackageWithoutTheFramework()
     {
         $script = self::$root.'/tools/validate_deployment_zip.sh';
@@ -525,6 +570,11 @@ class CpanelDeploymentTest extends TestCase
         }
         $this->assertStringContainsString('type l', $src,
             'the validator must reject a package that stores symlinks');
+        $this->assertStringContainsString('grep -Eq "CI_VERSION =', $src);
+        $this->assertStringNotContainsString('echo "${CI_SRC}" | grep', $src,
+            'pipefail must not interpret an early grep match as a failed ZIP validation');
+        $this->assertStringNotContainsString('echo "${CI_VENDOR}" | grep', $src,
+            'the vendor framework check must not depend on pipe buffer size');
     }
 
     public function testSchemaManifestJoinsFksThatWrapOntoTwoLines()

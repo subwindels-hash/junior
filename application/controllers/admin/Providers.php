@@ -63,6 +63,7 @@ class Providers extends Admin_Controller {
             'providers'    => $providers,
             'counts'       => $counts,
             'api_types'    => $this->api_types(),
+            'setup_herosms' => $this->input->get('setup', true) === 'herosms',
             'status'       => $status,
             'search'       => $search,
             'page'         => $page,
@@ -78,7 +79,10 @@ class Providers extends Admin_Controller {
         $result = $this->providersyncservice->create_provider($this->input->post());
         if (!$result['ok']) {
             $this->session->set_flashdata('error', implode(' ', $result['errors']));
-            return redirect('admin/providers');
+            $back = $this->input->post('setup_source', true) === 'herosms'
+                && $this->input->post('api_type', true) === 'HEROSMS'
+                ? 'admin/providers?setup=herosms' : 'admin/providers';
+            return redirect($back);
         }
         $this->session->set_flashdata('success', 'Provider "'.$result['provider']->name.'" created. Test the connection before enabling sync.');
         redirect('admin/providers/'.$result['provider']->public_id);
@@ -181,21 +185,28 @@ class Providers extends Admin_Controller {
 
         $res = $this->providersyncservice->sync_services($provider);
         if ($res['ok']) {
-            $msg = "Sync complete — {$res['inserted']} new, {$res['updated']} updated";
-            if (!empty($res['unchanged'])) {
-                $msg .= ", {$res['unchanged']} unchanged";
+            $is_number = ProviderSyncService::family($provider) === Provider_manager::FAMILY_NUMBER;
+            $warnings = $is_number ? ($res['warnings'] ?? array()) : array();
+            $nothing_synced = $is_number && (int)$res['inserted'] === 0 && (int)$res['updated'] === 0;
+            if (!$nothing_synced) {
+                $msg = "Sync complete — {$res['inserted']} new, {$res['updated']} updated";
+                if (!empty($res['unchanged'])) {
+                    $msg .= ", {$res['unchanged']} unchanged";
+                }
+                $msg .= " ({$res['latency_ms']} ms).";
+                if (!empty($res['inserted'])) {
+                    $msg .= $is_number
+                        ? ' New number products arrive inactive and unpriced — set a price and activate them in Admin > Catalogue.'
+                        : ' New products arrive inactive and priced at cost — review and activate them in Admin > Catalogue.';
+                }
+                if (!empty($res['paused'])) {
+                    $msg .= ' '.$res['paused'].' active product'.($res['paused'] === 1 ? ' was' : 's were')
+                        .' switched off because vendor cost rose above your selling price.';
+                }
+                $this->session->set_flashdata('success', $msg);
             }
-            $msg .= " ({$res['latency_ms']} ms).";
-            if (!empty($res['inserted'])) {
-                $msg .= ProviderSyncService::family($provider) === Provider_manager::FAMILY_NUMBER
-                    ? ' New number products arrive inactive and unpriced — set a price and activate them in Admin > Catalogue.'
-                    : ' New products arrive inactive and priced at cost — review and activate them in Admin > Catalogue.';
-            }
-            if (!empty($res['paused'])) {
-                $msg .= ' '.$res['paused'].' active product'.($res['paused'] === 1 ? ' was' : 's were')
-                    .' switched off because vendor cost rose above your selling price.';
-            }
-            $this->session->set_flashdata('success', $msg);
+            if ($warnings) $this->session->set_flashdata('warning', implode(' ', $warnings));
+            elseif ($nothing_synced) $this->session->set_flashdata('warning', 'No number offers were imported or updated.');
         } else {
             $this->session->set_flashdata('error', 'Sync failed: '.($res['error'] ?? 'unknown error'));
         }
