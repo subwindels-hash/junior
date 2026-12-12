@@ -10,9 +10,12 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  *
  * When the customer chooses a gateway method (card/bank/ATM) instead of
  * wallet, the order total is collected as a normal deposit (same
- * PaymentService flow as Add Funds). Once that deposit is confirmed the
- * wallet is credited and the pending checkout is completed automatically
- * on the deposit return page (Wallet::deposits / maybe_complete_shop_checkout).
+ * PaymentService flow as Add Funds). Card gateways are offered here whenever
+ * their credentials are configured, even if the operator never switched the
+ * Add-funds tile on, so a buyer with no wallet balance can still pay. Once
+ * that deposit is confirmed the wallet is credited and the pending checkout
+ * is completed automatically on the deposit return page
+ * (Wallet::deposits / maybe_complete_shop_checkout).
  */
 class Checkout extends MY_Controller {
 
@@ -64,8 +67,7 @@ class Checkout extends MY_Controller {
             return redirect('cart');
         }
 
-        $methods = array();
-        try { $methods = $this->paymentservice->payable_methods(); } catch (Throwable $e) { $methods = array(); }
+        $methods = $this->checkout_methods();
 
         $pay_currency = marvy_pay_currency();
         $fx_rate = marvy_display_rate($pay_currency);
@@ -171,7 +173,7 @@ class Checkout extends MY_Controller {
         }
         $view = $quote['view'];
 
-        $method = $this->valid_payable_method($method_code);
+        $method = $this->valid_checkout_method($method_code);
         if (!$method) {
             $this->session->set_flashdata('error', 'Choose a valid payment method.');
             return redirect('checkout');
@@ -208,6 +210,10 @@ class Checkout extends MY_Controller {
                 'payment_method' => $method->code,
                 'amount' => $pay_amount,
                 'currency' => $pay_currency,
+                // Checkout may use a configured card gateway whose Add-funds
+                // tile is switched off; the flag is scoped to card adapters
+                // inside PaymentService::deposit().
+                'allow_inactive_card' => true,
                 'idempotency_key' => 'shopchk:' . substr(hash('sha256', (string)($intent['post']['idempotency_key'] ?? bin2hex(random_bytes(8)))), 0, 40),
             ));
         } catch (Throwable $e) {
@@ -242,14 +248,43 @@ class Checkout extends MY_Controller {
         redirect('dashboard/wallet/deposits/' . $tx->public_id);
     }
 
-    private function valid_payable_method($code) {
-        if (!is_string($code) || $code === '') return null;
+    /**
+     * Every way this checkout can be paid.
+     *
+     * Active deposit methods first (manual bank transfer on a default install),
+     * then any card gateway whose credentials are configured — even when its
+     * Add-funds tile is switched off. A marketplace buyer with an empty wallet
+     * must still be able to pay by card, and the credentials the operator
+     * pasted in Settings are what make that possible.
+     *
+     * @return array payment_methods rows
+     */
+    private function checkout_methods() {
+        $methods = array();
         try {
             $methods = $this->paymentservice->payable_methods();
         } catch (Throwable $e) {
-            return null;
+            $methods = array();
         }
-        foreach ($methods as $m) {
+        try {
+            $seen = array();
+            foreach ($methods as $m) $seen[(string)$m->code] = true;
+            foreach ($this->paymentservice->checkout_card_methods() as $row) {
+                if (isset($seen[(string)$row->code])) continue;
+                $seen[(string)$row->code] = true;
+                $methods[] = $row;
+            }
+        } catch (Throwable $e) {
+            // Card lookup must never take the whole payment section down.
+            log_message('error', 'checkout card methods unavailable: '.$e->getMessage());
+        }
+        return $methods;
+    }
+
+    /** The chosen payment_channel, when this checkout may actually use it. */
+    private function valid_checkout_method($code) {
+        if (!is_string($code) || $code === '') return null;
+        foreach ($this->checkout_methods() as $m) {
             if ((string)$m->code === $code) return $m;
         }
         return null;

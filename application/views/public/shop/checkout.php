@@ -79,9 +79,27 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
               $fx = (float)(isset($fx_rate) ? $fx_rate : marvy_display_rate($pay_cur));
               if ($fx <= 0) $fx = 1.0;
               $pay_total = bcmul((string)$total, number_format($fx, 8, '.', ''), 8);
+              // A customer with no wallet balance should land on the card
+              // option, not on a manual transfer they have to wait for.
+              $card_codes = array('paystack', 'flutterwave', 'razorpay', 'stripe');
               $default_gateway = null;
-              if (!$has_funds && !empty($methods)) { $default_gateway = $methods[0]->code; }
+              if (!$has_funds && !empty($methods)) {
+                $default_gateway = (string)$methods[0]->code;
+                foreach ($methods as $m) {
+                  if (in_array(strtolower((string)$m->code), $card_codes, true)) {
+                    $default_gateway = (string)$m->code;
+                    break;
+                  }
+                }
+              }
             ?>
+            <p class="text-sm muted" style="margin-top:-.35rem">
+              <?php if (empty($methods)): ?>
+                Pay from your wallet balance.
+              <?php else: ?>
+                Pay from your wallet balance, or straight away by card, bank transfer or ATM — <strong>no wallet top-up needed</strong>.
+              <?php endif; ?>
+            </p>
             <div class="stack" style="gap:.65rem">
               <label style="display:flex;gap:.75rem;align-items:flex-start;padding:.8rem 1rem;border:1px solid var(--slate-200,#e2e8f0);border-radius:.75rem;cursor:pointer">
                 <input type="radio" name="payment_channel" value="wallet" <?= $has_funds ? 'checked' : 'disabled' ?> style="margin-top:.2rem">
@@ -100,12 +118,12 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
               </label>
 
               <?php if (!empty($methods)): ?>
-                <div class="text-xs muted" style="margin-top:.15rem">Or pay now with card / bank transfer / ATM:</div>
+                <div class="text-xs muted" style="margin-top:.15rem"><?= $has_funds ? 'Or pay now by card / bank transfer / ATM:' : 'No wallet balance needed — pay now by card / bank transfer / ATM:' ?></div>
                 <?php foreach ($methods as $m): ?>
                   <label style="display:flex;gap:.75rem;align-items:flex-start;padding:.8rem 1rem;border:1px solid var(--slate-200,#e2e8f0);border-radius:.75rem;cursor:pointer">
                     <input type="radio" name="payment_channel" value="<?=htmlspecialchars($m->code)?>" <?= ($default_gateway === $m->code) ? 'checked' : '' ?> style="margin-top:.2rem">
                     <div style="min-width:0">
-                      <div class="font-medium"><?=htmlspecialchars($m->name)?></div>
+                      <div class="font-medium"><?=htmlspecialchars($m->name)?><?php if (!$has_funds): ?> <span class="badge badge-success" style="font-size:.65rem;vertical-align:middle">No wallet needed</span><?php endif; ?></div>
                     <?php
                       $m_pct = (float)($m->fee_percent ?? 0);
                       $m_fixed = (float)($m->fee_fixed ?? 0);
@@ -124,7 +142,7 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
                     </div>
                   </label>
                 <?php endforeach; ?>
-                <p class="text-xs muted mb-0">You'll be redirected to complete payment. Once confirmed, your order is placed automatically.</p>
+                <p class="text-xs muted mb-0">You'll be redirected to the secure payment page. Once confirmed, your order is placed automatically — you do not need to add funds first.</p>
               <?php endif; ?>
 
               <?php if (!$has_funds && empty($methods)): ?>

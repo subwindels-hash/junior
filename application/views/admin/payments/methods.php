@@ -16,6 +16,23 @@ $can_manage = in_array('*', $permissions ?? array(), true)
     provider's callback URL is <code class="mono"><?=htmlspecialchars(site_url('webhook/'))?>&lt;code&gt;</code>.
   </p>
 
+  <?php $checkout_cards = $checkout_cards ?? array(); ?>
+  <?php if (empty($checkout_cards)): ?>
+    <div class="alert alert-warning">
+      <strong>Card payments are not live.</strong>
+      A marketplace buyer whose wallet is empty can only ask to transfer money until one of Paystack,
+      Flutterwave, Stripe or Razorpay has API credentials: add them under
+      <a href="<?=site_url('admin/settings')?>#gateways">Settings → Card and wallet gateways</a>.
+      Checkout offers a card gateway as soon as its keys are present — you do not have to switch its row on here.
+    </div>
+  <?php else: ?>
+    <div class="alert alert-info">
+      <strong>Card payments are live at marketplace checkout</strong> through
+      <?=htmlspecialchars(implode(', ', array_map(function ($m) { return (string)$m->name; }, $checkout_cards)))?>.
+      Buyers can pay a marketplace order with card or ATM without adding wallet funds first.
+    </div>
+  <?php endif; ?>
+
   <div class="overflow-x-auto mt-4">
     <table class="table">
       <thead>

@@ -143,6 +143,11 @@ class Payments extends Admin_Controller {
             'permissions'  => $this->auth->permissions(),
             'methods'      => $rows,
             'state'        => $state,
+            // Card gateways that a marketplace checkout can already reach.
+            // Checkout deliberately accepts a configured gateway even when its
+            // tile here is off, so this is what actually decides whether a
+            // buyer with an empty wallet can pay by card.
+            'checkout_cards' => $this->checkout_card_methods(),
             'page_description' => 'Which deposit methods customers see, what each charges, and whether its '
                                   .'credentials are in place. Manual / Bank Transfer and Fundsvera charge the '
                                   .'panel default currency, never the accounting/base currency. A method with no '
@@ -211,6 +216,16 @@ class Payments extends Admin_Controller {
         }
         $this->session->set_flashdata('success', $method->name.' updated.'.$warning);
         redirect('admin/payments/methods');
+    }
+
+    /** @return array configured card gateway rows; never fatal on a lookup error */
+    private function checkout_card_methods() {
+        try {
+            return $this->paymentservice->checkout_card_methods();
+        } catch (Throwable $e) {
+            log_message('error', 'could not resolve checkout card gateways: '.$e->getMessage());
+            return array();
+        }
     }
 
     /** A bounded numeric field, or null when it was left blank. */

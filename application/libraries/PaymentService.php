@@ -111,7 +111,18 @@ class PaymentService {
     public function deposit($user, array $input) {
         $method = $this->resolve_method($input['payment_method'] ?? null);
         if (!$method) return array('ok'=>false,'error'=>'Unknown payment method','code'=>'NO_METHOD');
-        if (!(int)$method->is_active) return array('ok'=>false,'error'=>'That payment method is unavailable','code'=>'METHOD_INACTIVE');
+        // A marketplace checkout may pay with a card gateway whose tile the
+        // operator never switched on in Admin -> Payments -> Deposit methods.
+        // Working credentials are the thing that decides whether a card can be
+        // taken; leaving a customer who holds an empty wallet with no way to
+        // pay is worse than honouring the credentials the operator supplied.
+        // Add funds keeps the strict is_active rule — it only offers tiles
+        // that switch on.
+        $allow_inactive_card = !empty($input['allow_inactive_card'])
+            && in_array(strtolower((string)$method->code), self::CARD_GATEWAY_CODES, true);
+        if (!(int)$method->is_active && !$allow_inactive_card) {
+            return array('ok'=>false,'error'=>'That payment method is unavailable','code'=>'METHOD_INACTIVE');
+        }
 
         // Existing installations may still be on the pre-042 schema. Do not
         // take payments offline while an administrator schedules the SQL
@@ -1406,6 +1417,33 @@ class PaymentService {
                     && $this->method_supports_currency($row, $currency)) {
                 $out[] = $row;
             }
+        }
+        return $out;
+    }
+
+    /**
+     * Card gateways a marketplace checkout may offer right now.
+     *
+     * `payable_methods()` answers "which tiles does the operator show on Add
+     * funds". That is the wrong question at checkout: a customer buying a
+     * marketplace product with an empty wallet needs a way to pay, and a card
+     * gateway whose API credentials are present can take that payment even if
+     * its Add-funds tile was never switched on. This returns those rows so
+     * checkout can offer card / ATM next to (or instead of) wallet balance.
+     *
+     * It still fails closed: no credentials, no row; a gateway that cannot
+     * collect the panel's payment currency is left out rather than offered and
+     * then refused at the provider.
+     *
+     * @return array payment_methods rows, in CARD_GATEWAY_CODES order
+     */
+    public function checkout_card_methods() {
+        $out = array();
+        foreach (self::CARD_GATEWAY_CODES as $code) {
+            $row = $this->resolve_method($code);
+            if (!$row || !$this->method_is_configured($row)) continue;
+            if (!$this->method_supports_currency($row, $this->charge_currency_for($row))) continue;
+            $out[] = $row;
         }
         return $out;
     }
