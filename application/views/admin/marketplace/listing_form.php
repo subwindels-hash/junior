@@ -155,11 +155,11 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
   <hr class="mb-4" style="border:none;border-top:1px solid var(--slate-200,#e2e8f0)">
 
   <h4 class="label mb-2" style="font-size:.9rem">Option 2: External download link (Google Drive, etc.)</h4>
-  <p class="muted text-xs mb-2">Paste a shareable download link. The customer will be sent to this link after purchase (access is still gated by your download limit).</p>
+  <p class="muted text-xs mb-2">Paste any download link (Google Drive or any other link). The customer will be sent to this link after purchase (access is still gated by your download limit). You can update this link at any time.</p>
   <form method="post" action="<?=site_url('admin/marketplace/listings/'.$l->public_id.'/digital-link')?>" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap">
     <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>" value="<?=$this->security->get_csrf_hash()?>">
-    <label class="field mb-0" style="flex:1;min-width:18rem"><span class="label">Download link (https://...)</span>
-      <input class="input" type="url" name="download_url" placeholder="https://drive.google.com/..." required
+    <label class="field mb-0" style="flex:1;min-width:18rem"><span class="label">Download link</span>
+      <input class="input" type="text" name="download_url" placeholder="https://drive.google.com/... (leave empty to remove)"
              value="<?=htmlspecialchars((string)($digital_product->download_url ?? ''))?>"></label>
     <label class="field mb-0"><span class="label">Download limit (blank = unlimited)</span>
       <input class="input mono" type="number" min="1" name="download_limit" style="width:9rem"

@@ -4,6 +4,43 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 class Marketplace_listing_image_model extends MY_Model {
     protected $table = 'marketplace_listing_images';
 
+    /** Self-heal: create the gallery table if the migration hasn't been run yet. */
+    public function ensure_table() {
+        if ($this->db->table_exists($this->table)) return true;
+        try {
+            $this->db->query("CREATE TABLE IF NOT EXISTS `{$this->table}` (
+                `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                `listing_id` BIGINT UNSIGNED NOT NULL,
+                `storage_key` VARCHAR(255) NOT NULL,
+                `sort_order` INT NOT NULL DEFAULT 0,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX `idx_mpli_listing_sort` (`listing_id`, `sort_order`),
+                CONSTRAINT `fk_mpli_listing` FOREIGN KEY (`listing_id`) REFERENCES `marketplace_listings`(`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        } catch (Throwable $e) {
+            log_message('error', 'marketplace_listing_images ensure_table failed: ' . $e->getMessage());
+            return false;
+        }
+
+        // Backfill legacy primary images so existing listings keep their image.
+        if ($this->db->table_exists($this->table)) {
+            try {
+                $this->db->query(
+                    "INSERT INTO `{$this->table}` (listing_id, storage_key, sort_order, created_at)
+                     SELECT l.id, l.image, 0, COALESCE(l.created_at, UTC_TIMESTAMP())
+                     FROM marketplace_listings l
+                     WHERE l.image IS NOT NULL AND l.image <> ''
+                       AND NOT EXISTS (
+                           SELECT 1 FROM `{$this->table}` m WHERE m.listing_id = l.id AND m.storage_key = l.image
+                       )"
+                );
+            } catch (Throwable $e) {
+                log_message('error', 'marketplace_listing_images backfill failed: ' . $e->getMessage());
+            }
+        }
+        return $this->db->table_exists($this->table);
+    }
+
     public function for_listing($listing_id) {
         if (!$this->db->table_exists($this->table)) return array();
         return $this->db->where('listing_id', (int)$listing_id)

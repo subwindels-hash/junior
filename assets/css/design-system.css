@@ -797,8 +797,9 @@ button { font-family:inherit; cursor:pointer; }
 .ws-landing-stat strong { display:block; font-family:var(--font-display); font-size:1.5rem; color:var(--brand-700); }
 .ws-landing-stat span { font-size:.85rem; color:var(--text-muted); }
 .ws-landing-muted { background: var(--surface-muted); }
-.ws-landing-cards {
-  display:grid; grid-template-columns: repeat(auto-fit, minmax(230px,1fr)); gap:1rem;
+.ws-landing-cards,
+.ws-product-grid {
+  display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:1rem;
 }
 .ws-landing-service { text-decoration:none; color:inherit; display:block; }
 .ws-landing-service:hover { text-decoration:none; }
@@ -842,6 +843,7 @@ button { font-family:inherit; cursor:pointer; }
   .ws-landing-hero-inner, .ws-landing-showcase, .ws-landing-api { grid-template-columns:1fr; }
   .ws-landing-stats-grid, .ws-landing-steps { grid-template-columns:1fr 1fr; }
   .ws-landing-hero { padding: 2.5rem 0 2rem; }
+  .ws-landing-cards, .ws-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
   .ws-landing-stats-grid, .ws-landing-steps { grid-template-columns:1fr; }
@@ -1222,6 +1224,22 @@ button { font-family:inherit; cursor:pointer; }
    pointer enters them: preserve-3d/hover rotation changes Chromium hit testing
    and sends clicks on controls to the form or the password input instead. */
 .ws-auth-form-card, .ws-auth-form-card:hover {
+  transform: none;
+  transform-style: flat;
+}
+
+/* Admin/dashboard form cards: the 3D hover tilt distracts and makes form
+   controls harder to click (same hit-testing issue as auth forms). */
+.ws-app-content form.card,
+.ws-app-content form.card:hover,
+.ws-app-content .card:has(form),
+.ws-app-content .card:has(form):hover,
+.ws-app-content .card:has(input),
+.ws-app-content .card:has(input):hover,
+.ws-app-content .card:has(select),
+.ws-app-content .card:has(select):hover,
+.ws-app-content .card:has(textarea),
+.ws-app-content .card:has(textarea):hover {
   transform: none;
   transform-style: flat;
 }

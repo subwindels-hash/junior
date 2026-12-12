@@ -92,8 +92,8 @@ class MarketplaceService {
         if (mb_strlen($title) < 5 || mb_strlen($title) > 120) {
             return $this->err('Title must be between 5 and 120 characters', 'BAD_TITLE');
         }
-        if (mb_strlen($description_text) < 20 || mb_strlen($description) > 10000) {
-            return $this->err('Description must be between 20 and 10,000 characters', 'BAD_DESCRIPTION');
+        if (mb_strlen($description_text) < 1) {
+            return $this->err('Description is required', 'BAD_DESCRIPTION');
         }
         // Categories are managed rows (admin/marketplace/categories), not a
         // pattern the poster invents.
@@ -987,9 +987,10 @@ class MarketplaceService {
         foreach ($remove_image_ids as $rid) { $remove_lookup[(int)$rid] = true; }
         $remove_legacy = isset($remove_lookup[0]);
 
-        // If the gallery table is not available yet (migration pending), fall
-        // back to the legacy single-image column so listing saves don't break.
+        // Self-heal if migration hasn't been run yet (creates table + backfill).
+        $this->ci->Marketplace_listing_image_model->ensure_table();
         if (!$this->ci->db->table_exists('marketplace_listing_images')) {
+            // Last-resort fallback: keep single primary image so saves don't break.
             if (!empty($new_images)) {
                 $this->ci->Marketplace_listing_model->update_fields($listing_id, array('image' => $new_images[0]));
             } elseif ($remove_legacy) {
@@ -1010,6 +1011,18 @@ class MarketplaceService {
                 'storage_key' => (string)$listing->image,
                 'sort_order' => 0,
             ));
+            $existing = $this->ci->Marketplace_listing_image_model->for_listing($listing_id);
+        }
+
+        // If the legacy image was shown as synthetic id 0 (table missing at
+        // render time) but ensure_table() backfilled it as a real row now,
+        // honour the remove request by matching the legacy storage key.
+        if ($remove_legacy && !empty($listing->image)) {
+            foreach ($existing as $row) {
+                if ((string)$row->storage_key === (string)$listing->image && (int)$row->id > 0) {
+                    $this->ci->Marketplace_listing_image_model->delete_id($row->id, $listing_id);
+                }
+            }
             $existing = $this->ci->Marketplace_listing_image_model->for_listing($listing_id);
         }
 

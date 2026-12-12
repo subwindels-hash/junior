@@ -166,6 +166,11 @@ class Auth extends MY_Controller {
         $this->form_validation->set_rules('identifier', 'Email or username', 'required|trim');
         $this->form_validation->set_rules('password', 'Password', 'required');
         if (!$this->form_validation->run()) {
+            $dest = $this->session->userdata('redirect_after_login');
+            if (is_string($dest) && $dest === '/checkout') {
+                $this->session->set_flashdata('error', trim(strip_tags(validation_errors(' ', ' '))));
+                return redirect('checkout');
+            }
             return $this->render_auth('auth/login', array('title' => 'Log in'));
         }
 
@@ -176,19 +181,19 @@ class Auth extends MY_Controller {
 
         if ($this->Blacklist_model->is_ip_blacklisted($ip)) {
             $this->session->set_flashdata('error', 'Your IP address has been blocked.');
-            return redirect('login');
+            return $this->auth_failure_redirect('login');
         }
         if ($this->ratelimiter->too_many_failures($ip, $identifier)) {
             $retry = $this->ratelimiter->retry_after($ip, $identifier);
             $this->session->set_flashdata('error',
                 'Too many failed attempts. Try again in ' . ceil($retry / 60) . ' minute(s).');
-            return redirect('login');
+            return $this->auth_failure_redirect('login');
         }
 
         $result = $this->auth->attempt_login($identifier, $password, $ip, $ua);
         if (!$result['ok']) {
             $this->session->set_flashdata('error', $this->login_error_message($result['error']));
-            return redirect('login');
+            return $this->auth_failure_redirect('login');
         }
 
         if (!empty($result['mfa_required'])) {
@@ -305,6 +310,11 @@ class Auth extends MY_Controller {
         $this->form_validation->set_rules('last_name', 'Last name', 'trim|max_length[100]');
 
         if (!$this->form_validation->run()) {
+            $dest = $this->session->userdata('redirect_after_login');
+            if (is_string($dest) && $dest === '/checkout') {
+                $this->session->set_flashdata('error', trim(strip_tags(validation_errors(' ', ' '))));
+                return redirect('checkout');
+            }
             return $this->render_auth('auth/register', array(
                 'title' => 'Create your account',
                 'referral' => $this->input->post('ref', true),
@@ -314,12 +324,12 @@ class Auth extends MY_Controller {
         $ip = $this->input->ip_address();
         if ($this->Blacklist_model->is_ip_blacklisted($ip)) {
             $this->session->set_flashdata('error', 'Your IP address has been blocked.');
-            return redirect('register');
+            return $this->auth_failure_redirect('register');
         }
         $email = $this->input->post('email', true);
         if ($this->Blacklist_model->is_email_blacklisted($email)) {
             $this->session->set_flashdata('error', 'That email address is not permitted.');
-            return redirect('register');
+            return $this->auth_failure_redirect('register');
         }
         // Scoped: passing a bare $email counted unrelated *login* failures for
         // that address, so a user who mistyped their password could not then
@@ -328,7 +338,7 @@ class Auth extends MY_Controller {
         $reg_bucket = RateLimiter::scope('register', $email);
         if ($this->ratelimiter->too_many_failures($ip, $reg_bucket, 5, 3600)) {
             $this->session->set_flashdata('error', 'Too many registrations from this network. Try again later.');
-            return redirect('register');
+            return $this->auth_failure_redirect('register');
         }
         $this->ratelimiter->record($reg_bucket, $ip, false, 'register_attempt', $this->input->user_agent());
 
@@ -345,7 +355,7 @@ class Auth extends MY_Controller {
         $result = $this->auth->register($data);
         if (!$result['ok']) {
             $this->session->set_flashdata('error', $this->register_error_message($result['error']));
-            return redirect('register');
+            return $this->auth_failure_redirect('register');
         }
 
         // Attribute the referral before the session is replaced by the login:
@@ -375,7 +385,13 @@ class Auth extends MY_Controller {
         } else {
             $this->session->set_flashdata('success', 'Welcome to Windels Social Panel.');
         }
-        redirect($this->default_landing());
+        $dest = $this->session->userdata('redirect_after_login') ?: $this->default_landing();
+        $this->session->unset_userdata('redirect_after_login');
+        if (!is_string($dest) || $dest === '' || $dest[0] !== '/'
+            || strpos($dest, '//') === 0 || !preg_match('#^/[a-zA-Z0-9/_\\-.?&=]*$#', $dest)) {
+            $dest = $this->default_landing();
+        }
+        redirect($dest);
     }
 
     /* -------------------------------------------------------------- */
@@ -626,6 +642,19 @@ class Auth extends MY_Controller {
     private function default_landing() {
         if (!$this->auth) return 'login';
         return $this->auth->has_role(array('SUPER_ADMIN','ADMIN','STAFF')) ? 'admin' : 'dashboard';
+    }
+
+    /**
+     * When a guest came from checkout and hit an auth error, keep them on the
+     * checkout page (which shows the login/signup forms) instead of bouncing to
+     * the standalone auth page.
+     */
+    private function auth_failure_redirect($default) {
+        $dest = $this->session->userdata('redirect_after_login');
+        if (is_string($dest) && $dest === '/checkout') {
+            return redirect('checkout');
+        }
+        return redirect($default);
     }
 
     /** Remember the checkbox across an MFA challenge. */
