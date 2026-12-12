@@ -14,7 +14,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  * wallet is credited and the pending checkout is completed automatically
  * on the deposit return page (Wallet::deposits / maybe_complete_shop_checkout).
  */
-class Checkout extends Auth_Controller {
+class Checkout extends MY_Controller {
 
     /** Saved addresses shown in the checkout picker (bounded list). */
     const ADDRESS_PER_PAGE = 50;
@@ -23,12 +23,42 @@ class Checkout extends Auth_Controller {
         parent::__construct();
         if (!marvy_feature_enabled('marketplace', true)) show_404();
         $this->load->library(array('CartService', 'ShopCheckoutService', 'PaymentService'));
-        $this->load->model(array('Wallet_model', 'Shipping_address_model', 'Shipping_method_model'));
+        $this->load->model(array('Wallet_model', 'Shipping_address_model', 'Shipping_method_model', 'Marketplace_listing_model'));
     }
 
     /** GET /checkout */
     public function index() {
-        $check = $this->shopcheckoutservice->quote($this->current_user->id);
+        $user = $this->current_user();
+
+        // Buy-now intent: /checkout?listing=<public_id>&quantity=1
+        $listing_param = trim((string)$this->input->get('listing', true));
+        if ($listing_param !== '') {
+            $qty = (int)$this->input->get('quantity', true);
+            if ($qty < 1) $qty = 1;
+            $this->session->set_userdata('guest_checkout_intent', array(
+                'listing' => $listing_param,
+                'quantity' => min(100, $qty),
+            ));
+            // Keep the URL clean.
+            return redirect('checkout');
+        }
+
+        if (!$user) {
+            return $this->guest_checkout();
+        }
+
+        // Logged in: materialize any guest buy-now intent into the cart.
+        $intent = $this->session->userdata('guest_checkout_intent');
+        if (is_array($intent) && !empty($intent['listing'])) {
+            $this->session->unset_userdata('guest_checkout_intent');
+            $add = $this->cartservice->add($user->id, (string)$intent['listing'], (int)($intent['quantity'] ?? 1));
+            if (empty($add['ok'])) {
+                $this->session->set_flashdata('error', $add['error'] ?? 'That item could not be added to checkout.');
+                return redirect('shop');
+            }
+        }
+
+        $check = $this->shopcheckoutservice->quote($user->id);
         if (empty($check['ok'])) {
             $this->session->set_flashdata('error', $check['error']);
             return redirect('cart');
@@ -41,9 +71,9 @@ class Checkout extends Auth_Controller {
         $fx_rate = marvy_display_rate($pay_currency);
 
         $this->render('Checkout', 'public/shop/checkout', array_merge($check['view'], array(
-            'wallet' => $this->Wallet_model->for_user($this->current_user->id),
-            'current_user' => $this->current_user,
-            'addresses' => $this->Shipping_address_model->for_user($this->current_user->id, self::ADDRESS_PER_PAGE),
+            'wallet' => $this->Wallet_model->for_user($user->id),
+            'current_user' => $user,
+            'addresses' => $this->Shipping_address_model->for_user($user->id, self::ADDRESS_PER_PAGE),
             'shipping_methods' => $this->Shipping_method_model->active_for_currency(marvy_base_currency()),
             'checkout_token' => bin2hex(random_bytes(16)),
             'payment_methods' => $methods,
@@ -52,13 +82,60 @@ class Checkout extends Auth_Controller {
         )));
     }
 
+    /** Guest checkout: show order summary + login/signup forms. */
+    private function guest_checkout() {
+        $intent = $this->session->userdata('guest_checkout_intent');
+        $listing = null;
+        $quantity = 1;
+        if (is_array($intent) && !empty($intent['listing'])) {
+            $listing = $this->Marketplace_listing_model->find_public((string)$intent['listing'], true);
+            $quantity = max(1, min(100, (int)($intent['quantity'] ?? 1)));
+        }
+
+        if (!$listing) {
+            $this->session->unset_userdata('guest_checkout_intent');
+            $this->session->set_flashdata('error', 'Choose a product to check out.');
+            return redirect('shop');
+        }
+
+        $unit_price = $this->effective_listing_price($listing);
+        $total = bcmul($unit_price, (string)$quantity, 8);
+
+        // So login/register return the user to checkout.
+        $this->session->set_userdata('redirect_after_login', '/checkout');
+
+        $this->render('Checkout', 'public/shop/checkout_guest', array(
+            'listing' => $listing,
+            'quantity' => $quantity,
+            'unit_price' => $unit_price,
+            'total' => $total,
+            'current_user' => null,
+        ));
+    }
+
+    private function effective_listing_price($listing) {
+        $list = number_format((float)$listing->price, 8, '.', '');
+        $promo = isset($listing->promo_price) && $listing->promo_price !== null
+            ? number_format((float)$listing->promo_price, 8, '.', '') : null;
+        if ($promo !== null && bccomp($promo, '0', 8) > 0 && bccomp($promo, $list, 8) < 0) {
+            return $promo;
+        }
+        return $list;
+    }
+
     /** POST /checkout — charge the cart (wallet) or start a gateway payment. */
     public function place() {
+        $user = $this->current_user();
+        if (!$user) {
+            $this->session->set_userdata('redirect_after_login', '/checkout');
+            redirect('login');
+            return;
+        }
         if ($this->input->method(true) !== 'POST') show_404();
 
         $chosen = trim((string)$this->input->post('payment_channel', true));
         if ($chosen === '' || $chosen === 'wallet') {
-            $res = $this->shopcheckoutservice->checkout($this->current_user, $this->input->post(null, true));
+            $res = $this->shopcheckoutservice->checkout($user, $this->input->post(null, true));
             if (empty($res['ok'])) {
                 $this->session->set_flashdata('error', $res['error']);
                 return redirect('checkout');
@@ -66,15 +143,16 @@ class Checkout extends Auth_Controller {
             return $this->finish_checkout($res);
         }
 
-        return $this->place_via_gateway($chosen);
+        return $this->place_via_gateway($chosen, $user);
     }
 
     /**
      * Collect the order total via a card/bank/ATM gateway deposit, then
      * auto-complete the checkout after the deposit is confirmed.
      */
-    private function place_via_gateway($method_code) {
-        $quote = $this->shopcheckoutservice->quote($this->current_user->id, $this->input->post(null, true));
+    private function place_via_gateway($method_code, $user = null) {
+        if (!$user) $user = $this->current_user();
+        $quote = $this->shopcheckoutservice->quote($user->id, $this->input->post(null, true));
         if (empty($quote['ok'])) {
             $this->session->set_flashdata('error', $quote['error']);
             return redirect('checkout');
@@ -106,7 +184,7 @@ class Checkout extends Auth_Controller {
         $pay_amount = bcmul($needed_base, number_format($fx_rate, 8, '.', ''), 8);
 
         $intent = array(
-            'user_id' => (int)$this->current_user->id,
+            'user_id' => (int)$user->id,
             'cart_id' => (int)$view['cart']->id,
             'total_base' => $total_base,
             'post' => $this->input->post(null, true),
@@ -114,7 +192,7 @@ class Checkout extends Auth_Controller {
         );
 
         try {
-            $res = $this->paymentservice->deposit($this->current_user, array(
+            $res = $this->paymentservice->deposit($user, array(
                 'payment_method' => $method->code,
                 'amount' => $pay_amount,
                 'currency' => $pay_currency,

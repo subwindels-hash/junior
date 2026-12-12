@@ -78,6 +78,7 @@ $type_labels = array('' => 'All', 'DIGITAL' => 'Digital Products', 'PHYSICAL' =>
             <?php if ($was !== null): ?><br><span class="text-xs muted" style="text-decoration:line-through"><?=marvy_price($was, null, false, $item->currency ?? marvy_base_currency())?></span><?php endif; ?>
           </span>
           <?php if ($item->stock === null || (int)$item->stock > 0): ?>
+          <?php if (!empty($current_user)): ?>
           <form method="post" action="<?=site_url('cart/add')?>">
             <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>" value="<?=$this->security->get_csrf_hash()?>">
             <input type="hidden" name="listing" value="<?=htmlspecialchars($item->public_id)?>">
@@ -85,6 +86,9 @@ $type_labels = array('' => 'All', 'DIGITAL' => 'Digital Products', 'PHYSICAL' =>
             <input type="hidden" name="redirect_to" value="shop">
             <button class="btn btn-primary btn-sm" type="submit">Add to Cart</button>
           </form>
+          <?php else: ?>
+          <a class="btn btn-primary btn-sm" href="<?=site_url('checkout?listing='.rawurlencode($item->public_id).'&quantity=1')?>">Buy now</a>
+          <?php endif; ?>
           <?php else: ?>
           <span class="badge badge-danger">Sold out</span>
           <?php endif; ?>
