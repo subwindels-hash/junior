@@ -92,8 +92,8 @@ class MarketplaceService {
         if (mb_strlen($title) < 5 || mb_strlen($title) > 120) {
             return $this->err('Title must be between 5 and 120 characters', 'BAD_TITLE');
         }
-        if (mb_strlen($description_text) < 20 || mb_strlen($description) > 10000) {
-            return $this->err('Description must be between 20 and 10,000 characters', 'BAD_DESCRIPTION');
+        if (mb_strlen($description_text) < 1) {
+            return $this->err('Description is required', 'BAD_DESCRIPTION');
         }
         // Categories are managed rows (admin/marketplace/categories), not a
         // pattern the poster invents.

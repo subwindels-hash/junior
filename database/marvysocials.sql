@@ -1468,7 +1468,7 @@ CREATE TABLE IF NOT EXISTS marketplace_listings (
   public_id CHAR(26) NOT NULL UNIQUE,
   title VARCHAR(120) NOT NULL,
   category VARCHAR(64) NOT NULL,
-  description TEXT NOT NULL,
+  description MEDIUMTEXT NOT NULL,
   price DECIMAL(20,8) NOT NULL,
   stock INT UNSIGNED NULL COMMENT 'NULL means unlimited',
   delivery_days INT UNSIGNED NOT NULL DEFAULT 1,
