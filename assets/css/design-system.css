@@ -1228,18 +1228,10 @@ button { font-family:inherit; cursor:pointer; }
   transform-style: flat;
 }
 
-/* Admin/dashboard form cards: the 3D hover tilt distracts and makes form
-   controls harder to click (same hit-testing issue as auth forms). */
-.ws-app-content form.card,
-.ws-app-content form.card:hover,
-.ws-app-content .card:has(form),
-.ws-app-content .card:has(form):hover,
-.ws-app-content .card:has(input),
-.ws-app-content .card:has(input):hover,
-.ws-app-content .card:has(select),
-.ws-app-content .card:has(select):hover,
-.ws-app-content .card:has(textarea),
-.ws-app-content .card:has(textarea):hover {
+/* Admin/dashboard cards: the 3D hover tilt distracts and makes controls
+   harder to click (same hit-testing issue as auth forms). */
+.ws-app-content .card,
+.ws-app-content .card:hover {
   transform: none;
   transform-style: flat;
 }
