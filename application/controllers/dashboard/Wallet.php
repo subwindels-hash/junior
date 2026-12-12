@@ -415,12 +415,35 @@ class Wallet extends Auth_Controller {
             return;
         }
 
+        $orders = isset($res['orders']) && is_array($res['orders']) ? $res['orders'] : array();
+        $value = 0.0;
+        $currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD';
+        $ids = array();
+        foreach ($orders as $o) {
+            if (!is_object($o)) continue;
+            $value += (float)($o->gross_amount ?? 0) + (float)($o->shipping_cost ?? 0);
+            if (!empty($o->currency)) $currency = (string)$o->currency;
+            if (!empty($o->public_id)) $ids[] = (string)$o->public_id;
+        }
+        if (!empty($orders)) {
+            $this->session->set_flashdata('pixel_event', json_encode(array(
+                'event' => 'Purchase',
+                'params' => array(
+                    'content_ids' => $ids,
+                    'content_type' => 'product',
+                    'num_items' => count($orders),
+                    'currency' => strtoupper((string)$currency),
+                    'value' => round($value, 2),
+                ),
+            )));
+        }
+
         $this->session->set_flashdata('success',
-            count($res['orders']) === 1
+            count($orders) === 1
                 ? 'Payment confirmed and your order was placed successfully.'
-                : 'Payment confirmed and ' . count($res['orders']) . ' orders were placed successfully.');
-        if (count($res['orders']) === 1) {
-            redirect('dashboard/marketplace/orders/' . $res['orders'][0]->public_id);
+                : 'Payment confirmed and ' . count($orders) . ' orders were placed successfully.');
+        if (count($orders) === 1) {
+            redirect('dashboard/marketplace/orders/' . $orders[0]->public_id);
             return;
         }
         redirect('dashboard/marketplace/orders');

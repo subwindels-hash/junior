@@ -55,10 +55,21 @@ class Marketplace extends Auth_Controller {
         // Wallet_model::for_user is a single-row accessor, not an unbounded
         // list query; keep that explicit for readers and source-level gates.
         $wallet = $this->Wallet_model->for_user($this->current_user->id);
+        $on_sale = $listing->promo_price !== null && (float)$listing->promo_price > 0 && bccomp((string)$listing->promo_price, (string)$listing->price, 8) < 0;
         $this->view('listing', $listing->title, array(
             'listing' => $listing,
             'listing_images' => $listing_images,
             'wallet' => $wallet,
+            'pixel_event' => array(
+                'event' => 'ViewContent',
+                'params' => array(
+                    'content_ids' => array((string)$listing->public_id),
+                    'content_type' => 'product',
+                    'content_name' => (string)$listing->title,
+                    'currency' => strtoupper((string)($listing->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+                    'value' => round($on_sale ? (float)$listing->promo_price : (float)$listing->price, 2),
+                ),
+            ),
         ));
     }
 
@@ -103,8 +114,27 @@ class Marketplace extends Auth_Controller {
             $this->session->set_flashdata('error', $res['error']);
             return redirect('dashboard/marketplace/'.$public_id);
         }
+        $order = $res['order'];
+        $pixel_value = 0.0;
+        $pixel_currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD';
+        $pixel_ids = array();
+        if (is_object($order)) {
+            $pixel_value = (float)($order->gross_amount ?? 0) + (float)($order->shipping_cost ?? 0);
+            if (!empty($order->currency)) $pixel_currency = (string)$order->currency;
+            if (!empty($order->public_id)) $pixel_ids[] = (string)$order->public_id;
+        }
+        $this->session->set_flashdata('pixel_event', json_encode(array(
+            'event' => 'Purchase',
+            'params' => array(
+                'content_ids' => $pixel_ids,
+                'content_type' => 'product',
+                'num_items' => 1,
+                'currency' => strtoupper((string)$pixel_currency),
+                'value' => round($pixel_value, 2),
+            ),
+        )));
         $this->session->set_flashdata('success', 'Payment secured. Your order is being fulfilled.');
-        redirect('dashboard/marketplace/orders/'.$res['order']->public_id);
+        redirect('dashboard/marketplace/orders/'.$order->public_id);
     }
 
     /**

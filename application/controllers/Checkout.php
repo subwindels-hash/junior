@@ -79,6 +79,7 @@ class Checkout extends MY_Controller {
             'payment_methods' => $methods,
             'pay_currency' => $pay_currency,
             'fx_rate' => $fx_rate,
+            'pixel_event' => $this->pixel_initiate_checkout($check['view']),
         )));
     }
 
@@ -110,6 +111,17 @@ class Checkout extends MY_Controller {
             'unit_price' => $unit_price,
             'total' => $total,
             'current_user' => null,
+            'pixel_event' => array(
+                'event' => 'InitiateCheckout',
+                'params' => array(
+                    'content_ids' => array((string)$listing->public_id),
+                    'content_type' => 'product',
+                    'content_name' => (string)$listing->title,
+                    'num_items' => (int)$quantity,
+                    'currency' => strtoupper((string)($listing->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+                    'value' => round((float)$total, 2),
+                ),
+            ),
         ));
     }
 
@@ -244,10 +256,33 @@ class Checkout extends MY_Controller {
     }
 
     private function finish_checkout($res) {
+        $orders = isset($res['orders']) && is_array($res['orders']) ? $res['orders'] : array();
+        $value = 0.0;
+        $currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD';
+        $ids = array();
+        foreach ($orders as $o) {
+            if (!is_object($o)) continue;
+            $line_total = (float)($o->gross_amount ?? 0) + (float)($o->shipping_cost ?? 0);
+            $value += $line_total;
+            if (!empty($o->currency)) $currency = (string)$o->currency;
+            if (!empty($o->public_id)) $ids[] = (string)$o->public_id;
+        }
+        if (!empty($orders)) {
+            $this->session->set_flashdata('pixel_event', json_encode(array(
+                'event' => 'Purchase',
+                'params' => array(
+                    'content_ids' => $ids,
+                    'content_type' => 'product',
+                    'num_items' => count($orders),
+                    'currency' => strtoupper((string)$currency),
+                    'value' => round($value, 2),
+                ),
+            )));
+        }
         $this->session->set_flashdata('success',
-            count($res['orders']) === 1 ? 'Order placed successfully.' : count($res['orders']) . ' orders placed successfully.');
-        if (count($res['orders']) === 1) {
-            return redirect('dashboard/marketplace/orders/' . $res['orders'][0]->public_id);
+            count($orders) === 1 ? 'Order placed successfully.' : count($orders) . ' orders placed successfully.');
+        if (count($orders) === 1) {
+            return redirect('dashboard/marketplace/orders/' . $orders[0]->public_id);
         }
         redirect('dashboard/marketplace/orders');
     }
@@ -257,5 +292,27 @@ class Checkout extends MY_Controller {
             'content_view' => $view,
             'data' => array_merge(array('title' => $title), $data),
         ));
+    }
+
+    private function pixel_initiate_checkout(array $view) {
+        $ids = array();
+        $count = 0;
+        foreach (($view['lines'] ?? array()) as $line) {
+            $item = isset($line['item']) ? $line['item'] : null;
+            if ($item && is_object($item) && !empty($item->public_id)) {
+                $ids[] = (string)$item->public_id;
+                $count += isset($line['quantity']) ? (int)$line['quantity'] : 1;
+            }
+        }
+        return array(
+            'event' => 'InitiateCheckout',
+            'params' => array(
+                'content_ids' => array_values($ids),
+                'content_type' => 'product',
+                'num_items' => $count > 0 ? $count : count($ids),
+                'currency' => strtoupper((string)($view['currency'] ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+                'value' => round((float)($view['total'] ?? 0), 2),
+            ),
+        );
     }
 }

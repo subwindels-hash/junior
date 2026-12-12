@@ -371,6 +371,13 @@ class Auth extends MY_Controller {
             log_message('error', 'referral attribution failed at registration: '.$e->getMessage());
         }
 
+        // One-shot conversion event for the Facebook Pixel (emitted by the
+        // next rendered page; no-op when no pixel is configured).
+        $this->session->set_flashdata('pixel_event', json_encode(array(
+            'event' => 'CompleteRegistration',
+            'params' => array('status' => 'completed'),
+        )));
+
         $verification_required = $this->Setting_model->get('email_verification_required', false);
         if ($verification_required) $this->send_verification_email($result['user']);
 

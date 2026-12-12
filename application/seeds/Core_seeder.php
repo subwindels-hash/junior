@@ -479,6 +479,8 @@ class Core_seeder extends Seeder {
             array('social_linkedin_url','https://www.linkedin.com/','social',1),
             array('social_telegram_url','https://t.me/','social',1),
             array('social_youtube_url','https://www.youtube.com/','social',1),
+            // tracking / analytics
+            array('facebook_pixel_id','','tracking',0),
             // currency
             array('base_currency','NGN','currency',1),
             array('currency_display','symbol','currency',1),

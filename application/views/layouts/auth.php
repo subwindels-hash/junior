@@ -12,6 +12,7 @@ $auth_site = function_exists('marvy_site_name') ? marvy_site_name() : 'Windels S
 )); ?>
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased ws-auth-shell-page">
+<?php $this->load->view('partials/facebook_pixel', array('position' => 'noscript')); ?>
 <a class="ws-skip" href="#main">Skip to content</a>
 <?php $this->load->view('partials/announcement'); ?>
 <div class="min-h-screen flex flex-col">

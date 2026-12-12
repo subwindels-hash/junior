@@ -31,7 +31,26 @@ class Cart extends Auth_Controller {
             (int)$this->input->post('quantity')
         );
         $this->finish($res, 'Added to your cart.');
-        redirect($this->input->post('redirect_to', true) ?: 'cart');
+        $redirect_to = $this->input->post('redirect_to', true) ?: 'cart';
+        // Buy-now redirects straight to checkout, which fires InitiateCheckout;
+        // only emit AddToCart for the "stay on cart" path.
+        if (!empty($res['ok']) && !empty($res['listing']) && $redirect_to !== 'checkout') {
+            $l = $res['listing'];
+            $qty = max(1, min(99, (int)$this->input->post('quantity')));
+            $unit = ($l->promo_price !== null && (float)$l->promo_price > 0 && bccomp((string)$l->promo_price, (string)$l->price, 8) < 0)
+                ? (float)$l->promo_price : (float)$l->price;
+            $this->session->set_flashdata('pixel_event', json_encode(array(
+                'event' => 'AddToCart',
+                'params' => array(
+                    'content_ids' => array((string)$l->public_id),
+                    'content_type' => 'product',
+                    'content_name' => (string)$l->title,
+                    'currency' => strtoupper((string)($l->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+                    'value' => round($unit * $qty, 2),
+                ),
+            )));
+        }
+        redirect($redirect_to);
     }
 
     /** POST /cart/update */

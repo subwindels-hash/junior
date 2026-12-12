@@ -98,6 +98,9 @@ class SettingsService {
             'social_youtube_url' => array('url', 'social', 'YouTube',
                 'Full URL the footer\'s YouTube button opens. Replace with your channel (https://www.youtube.com/@yourchannel) or clear the field to hide the button.', 'https://www.youtube.com/'),
 
+            'facebook_pixel_id' => array('text', 'tracking', 'Facebook Pixel ID',
+                'Your Meta/Facebook Pixel ID (numbers only, e.g. 123456789012345). When set, the pixel base code loads on public and customer pages and tracks standard events (PageView, ViewContent, AddToCart, InitiateCheckout, Purchase, CompleteRegistration). Leave empty to disable.', ''),
+
             'registration_enabled' => array('bool', 'security', 'Allow new sign-ups',
                 'Off closes registration; existing customers can still sign in.', true),
             'email_verification_required' => array('bool', 'security', 'Require email verification',
@@ -502,6 +505,11 @@ class SettingsService {
             || (int)$merged['marketplace_auto_release_hours'] > 720) {
             return array('ok' => false, 'changed' => array(),
                 'error' => 'Marketplace escrow auto-release must be between 1 and 720 hours.');
+        }
+        if (isset($clean['facebook_pixel_id']) && $clean['facebook_pixel_id'] !== ''
+            && !preg_match('/^[0-9]{1,20}$/', (string)$clean['facebook_pixel_id'])) {
+            return array('ok' => false, 'changed' => array(),
+                'error' => 'Facebook Pixel ID must contain numbers only (e.g. 123456789012345).');
         }
 
         foreach ($clean as $key => $value) {

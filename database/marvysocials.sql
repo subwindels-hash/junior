@@ -3157,6 +3157,9 @@ INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
 VALUES ('social_youtube_url', '{"value":"https:\\/\\/www.youtube.com\\/"}', 'social', 1);
 
 INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
+VALUES ('facebook_pixel_id', '{"value":""}', 'tracking', 0);
+
+INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
 VALUES ('base_currency', '{"value":"NGN"}', 'currency', 1);
 
 INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
