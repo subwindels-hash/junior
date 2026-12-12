@@ -182,9 +182,10 @@ class Marketplace extends Admin_Controller {
         // and NULL !== '' evaluates true, so checking only against '' here
         // previously defaulted every upload with no download_limit field at
         // all to a limit of 1 instead of leaving it unlimited.
+        // The external download link (if any) is intentionally preserved so the
+        // vendor can keep/edit it at any time.
         $limit_raw = $this->input->post('download_limit', true);
         $this->Digital_product_model->update_fields($res['digital_product_id'], array(
-            'download_url' => null,
             'download_limit' => ($limit_raw !== null && $limit_raw !== '')
                 ? max(1, (int)$limit_raw) : null,
             'link_ttl_hours' => max(1, (int)($this->input->post('link_ttl_hours', true) ?: 168)),
@@ -227,13 +228,16 @@ class Marketplace extends Admin_Controller {
         }
 
         $safe_url = mb_substr($raw_url, 0, 2048);
+        $cleared = !empty($res['cleared']);
         $this->Audit_log_model->record(
-            $this->current_user->id, 'marketplace.listing.digital_link_saved', 'marketplace_listing', $public_id,
-            null, array('download_url' => $safe_url),
+            $this->current_user->id, $cleared ? 'marketplace.listing.digital_link_cleared' : 'marketplace.listing.digital_link_saved', 'marketplace_listing', $public_id,
+            null, array('download_url' => $cleared ? null : $safe_url),
             $this->input->ip_address(), $this->input->user_agent(), $this->request_id
         );
 
-        $this->session->set_flashdata('success', 'Download link saved. It will be delivered automatically on the next purchase.');
+        $this->session->set_flashdata('success', $cleared
+            ? 'External download link removed.'
+            : 'Download link saved. It will be delivered automatically on the next purchase.');
         redirect('admin/marketplace/listings/'.$public_id.'/edit');
     }
 
