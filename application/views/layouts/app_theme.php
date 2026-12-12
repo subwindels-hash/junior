@@ -42,8 +42,14 @@ if (!empty($impersonation['active']) && $__imp_mode !== 'FULL_ACCESS'): ?>
 .impersonation-read-only main form[method="post" i] { opacity:.48; pointer-events:none; filter:grayscale(.35); }
 </style>
 <?php endif; ?>
+<?php if (empty($is_admin)): ?>
+<?php $this->load->view('partials/facebook_pixel', array('position' => 'head', 'pixel_event' => isset($pixel_event) ? $pixel_event : null, 'pixel_events' => isset($pixel_events) ? $pixel_events : null)); ?>
+<?php endif; ?>
 </head>
 <body class="min-h-screen bg-surface text-slate-900 antialiased ws-app-shell<?=!empty($impersonation['active']) ? ($__imp_mode === 'FULL_ACCESS' ? ' impersonation-full-access' : ' impersonation-read-only') : ''?>">
+<?php if (empty($is_admin)): ?>
+<?php $this->load->view('partials/facebook_pixel', array('position' => 'noscript')); ?>
+<?php endif; ?>
 <a class="ws-skip" href="#main">Skip to content</a>
 <?php $this->load->view('partials/announcement'); ?>
 <?php $this->load->view('partials/impersonation_banner', array(

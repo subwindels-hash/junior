@@ -8,6 +8,7 @@ $category_titles = array(
     'general'   => 'General',
     'homepage'  => 'Homepage content',
     'social'    => 'Social channels',
+    'tracking'  => 'Tracking & analytics',
     'security'  => 'Registration and security',
     'payments'  => 'Deposits',
     'affiliate' => 'Referrals',

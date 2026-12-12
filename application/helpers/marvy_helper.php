@@ -38,6 +38,33 @@ if (!function_exists('marvy_public_id')) {    function marvy_public_id(){
         return bin2hex(random_bytes(13));
     }
 }
+if (!function_exists('marvy_facebook_pixel_id')) {
+    /**
+     * Configured Facebook Pixel ID (digits only), or '' when disabled.
+     */
+    function marvy_facebook_pixel_id() {
+        static $resolved = false;
+        static $id = '';
+        if ($resolved) return $id;
+        $resolved = true;
+        $raw = '';
+        try {
+            if (function_exists('get_instance')) {
+                $ci = @get_instance();
+                if ($ci) {
+                    if (!isset($ci->Setting_model)) $ci->load->model('Setting_model');
+                    $raw = (string)$ci->Setting_model->get('facebook_pixel_id', '');
+                }
+            }
+        } catch (Throwable $e) {
+            $raw = '';
+        }
+        $raw = trim($raw);
+        $id = preg_match('/^[0-9]{1,20}$/', $raw) ? $raw : '';
+        return $id;
+    }
+}
+
 if (!function_exists('marvy_site_name')) {
     /**
      * Single source of truth for the public-facing brand name.

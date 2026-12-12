@@ -127,3 +127,15 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
   </div>
 </section>
 <script src="<?=base_url('assets/js/product-gallery.js')?>" <?=csp_nonce_attr()?>></script>
+<script <?=csp_nonce_attr()?>>
+(function(){
+  if(typeof fbq!=='function') return;
+  fbq('track','ViewContent',<?=json_encode(array(
+    'content_ids' => array((string)$l->public_id),
+    'content_type' => 'product',
+    'content_name' => (string)$l->title,
+    'currency' => strtoupper((string)($l->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+    'value' => round(($on_sale ? (float)$l->promo_price : (float)$l->price), 2),
+  ), JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_UNESCAPED_UNICODE)?>);
+})();
+</script>

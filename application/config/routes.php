@@ -425,6 +425,7 @@ $route['admin/tickets/(:any)'] = 'admin/tickets/detail/$1';
 $route['admin/affiliates'] = 'admin/affiliates/index';
 $route['admin/affiliates/payout'] = 'admin/affiliates/payout';
 $route['admin/affiliates/(:num)/rate'] = 'admin/affiliates/rate/$1';
+$route['admin/affiliates/(:num)/payout'] = 'admin/affiliates/payout_account/$1';
 // Content: blog, FAQ and announcements share one controller.
 // Action routes must precede the catch-all edit route in each block.
 $route['admin/blog'] = 'admin/content/domain/blog';

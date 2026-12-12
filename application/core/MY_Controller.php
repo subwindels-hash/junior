@@ -302,6 +302,18 @@ class MY_Controller extends CI_Controller {
         // which controller rendered the page.
         $GLOBALS['__marvy_csp_nonce'] = $this->csp_nonce;
 
+        // Facebook/Meta Pixel: allow its script/beacon origins only when a
+        // pixel is actually configured, so the default policy stays tight.
+        $fb_pixel = '';
+        try {
+            $fb_pixel = function_exists('marvy_facebook_pixel_id') ? marvy_facebook_pixel_id() : '';
+        } catch (Throwable $e) {
+            $fb_pixel = '';
+        }
+        $fb_script  = ($fb_pixel !== '') ? ' https://connect.facebook.net' : '';
+        $fb_connect = ($fb_pixel !== '') ? ' https://www.facebook.com https://connect.facebook.net' : '';
+        $fb_frame   = ($fb_pixel !== '') ? ' https://www.facebook.com' : '';
+
         $csp = array(
             "default-src 'self'",
             "base-uri 'self'",
@@ -313,18 +325,15 @@ class MY_Controller extends CI_Controller {
             "form-action 'self'",
             // Nonce-only. Inline handler attributes are gone (see the method
             // docblock); anything that needs script prints the nonce.
-            "script-src 'self' 'nonce-".$this->csp_nonce."'",
+            "script-src 'self' 'nonce-".$this->csp_nonce."'".$fb_script,
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data: https:",
-            "connect-src 'self'",
-            // Nothing third-party may ever be framed. The contact page's map
-            // used to be the exception — an OpenStreetMap/Google iframe whose
-            // frame-src this policy used to allow when the operator switched
-            // the map on. The map is now first-party: OSM tiles fetched by
-            // the server and served from this origin (ContactMapService), so
-            // the panel has no embeds at all and the policy says so.
-            "frame-src 'self'",
+            "connect-src 'self'".$fb_connect,
+            // No third-party embeds by default. The contact map is first-party
+            // (tiles proxied by ContactMapService). The Meta Pixel, when
+            // configured by the admin, needs its frame origin for transport.
+            "frame-src 'self'".$fb_frame,
         );
         $csp = array_values(array_filter($csp));
 

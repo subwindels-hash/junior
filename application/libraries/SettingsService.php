@@ -98,6 +98,9 @@ class SettingsService {
             'social_youtube_url' => array('url', 'social', 'YouTube',
                 'Full URL the footer\'s YouTube button opens. Replace with your channel (https://www.youtube.com/@yourchannel) or clear the field to hide the button.', 'https://www.youtube.com/'),
 
+            'facebook_pixel_id' => array('text', 'tracking', 'Facebook Pixel ID',
+                'Your Meta/Facebook Pixel ID (numbers only, e.g. 123456789012345). When set, the pixel base code loads on public and customer pages and tracks standard events (PageView, ViewContent, AddToCart, InitiateCheckout, Purchase, CompleteRegistration). Leave empty to disable.', ''),
+
             'registration_enabled' => array('bool', 'security', 'Allow new sign-ups',
                 'Off closes registration; existing customers can still sign in.', true),
             'email_verification_required' => array('bool', 'security', 'Require email verification',
@@ -315,8 +318,9 @@ class SettingsService {
             'earnings_min_payout' => array('money', 'referrals', 'Minimum payout',
                 'The smallest cash payout the platform will process.', '1000.00000000'),
             'earnings_payouts_enabled' => array('bool', 'referrals', 'Allow cash payouts',
-                'Off still lets users convert earnings into wallet credit. Confirm your licensing, KYC '
-                .'and tax obligations before turning cash payouts on.', false),
+                'On lets users withdraw available earnings (including affiliate commissions) to a bank account. '
+                .'Off still lets users convert earnings into wallet credit. Confirm your licensing, KYC and tax '
+                .'obligations for cash payouts.', true),
 
             'api_enabled' => array('bool', 'api', 'Enable the reseller API',
                 'Off returns a 503 for every /api/v1 call without revoking any keys.', true),
@@ -502,6 +506,11 @@ class SettingsService {
             || (int)$merged['marketplace_auto_release_hours'] > 720) {
             return array('ok' => false, 'changed' => array(),
                 'error' => 'Marketplace escrow auto-release must be between 1 and 720 hours.');
+        }
+        if (isset($clean['facebook_pixel_id']) && $clean['facebook_pixel_id'] !== ''
+            && !preg_match('/^[0-9]{1,20}$/', (string)$clean['facebook_pixel_id'])) {
+            return array('ok' => false, 'changed' => array(),
+                'error' => 'Facebook Pixel ID must contain numbers only (e.g. 123456789012345).');
         }
 
         foreach ($clean as $key => $value) {

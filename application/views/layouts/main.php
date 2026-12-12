@@ -27,6 +27,7 @@ if (!class_exists('SiteOperatorKnowledge', false)) {
 ))); ?>
 </head>
 <body class="min-h-screen bg-surface text-slate-900 antialiased ws-public-shell">
+<?php $this->load->view('partials/facebook_pixel', array('position' => 'noscript')); ?>
 <a class="ws-skip" href="#main">Skip to content</a>
 <?php $this->load->view('partials/header'); ?>
 <main id="main" class="ws-main" tabindex="-1">

@@ -68,6 +68,18 @@ class Referral_commission_model extends MY_Model {
             ->limit($limit)->get()->result();
     }
 
+    /** PENDING rows for one referrer old enough to clear the hold window. */
+    public function payable_for_referrer($referrer_id, $not_after, $limit = 200) {
+        return $this->db->select('rc.*, r.referrer_id, r.referred_id', false)
+            ->from('referral_commissions rc')
+            ->join('referrals r', 'r.id = rc.referral_id', 'inner')
+            ->where('r.referrer_id', (int)$referrer_id)
+            ->where('rc.status', self::STATUS_PENDING)
+            ->where('rc.created_at <=', $not_after)
+            ->order_by('rc.created_at', 'ASC')
+            ->limit($limit)->get()->result();
+    }
+
     /**
      * Claim a PENDING row for payout. The WHERE on status makes this a
      * compare-and-set: only one worker can win the race.

@@ -73,3 +73,8 @@ $sd_web = array(
 ?>
 <script type="application/ld+json" <?=csp_nonce_attr()?>><?=json_encode($sd_org, JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE)?></script>
 <script type="application/ld+json" <?=csp_nonce_attr()?>><?=json_encode($sd_web, JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE)?></script>
+<?php $this->load->view('partials/facebook_pixel', array(
+    'position' => 'head',
+    'pixel_event' => isset($pixel_event) ? $pixel_event : null,
+    'pixel_events' => isset($pixel_events) ? $pixel_events : null,
+)); ?>

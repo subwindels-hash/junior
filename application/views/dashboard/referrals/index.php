@@ -35,8 +35,9 @@ $currency = marvy_base_currency();
           <div class="hint">Clears after <?=(int)$stats['hold_hours']?>h</div>
         </div>
         <div class="card">
-          <div class="muted text-sm">Paid to wallet</div>
+          <div class="muted text-sm">Paid out</div>
           <div class="text-2xl font-bold"><?=marvy_money($stats['paid'], $currency)?></div>
+          <div class="hint"><a href="<?=site_url('dashboard/earnings')?>">Withdraw or convert →</a></div>
         </div>
       </div>
       <p class="hint mt-3">Lifetime earned: <strong><?=marvy_money($stats['earned'], $currency)?></strong></p>
@@ -104,7 +105,7 @@ $currency = marvy_base_currency();
         <li>Share your link with friends and clients.</li>
         <li>They register through it — attribution is permanent.</li>
         <li>Every qualifying order they complete earns you <?=htmlspecialchars($percent)?>%.</li>
-        <li>After a <?=(int)$stats['hold_hours']?>-hour hold the commission is credited straight to your wallet.</li>
+        <li>After a <?=(int)$stats['hold_hours']?>-hour hold the commission is released to your earnings balance.</li>
       </ol>
     </div>
     <div class="card">
@@ -113,7 +114,7 @@ $currency = marvy_base_currency();
         <li>Commissions are calculated on the amount actually paid, after any partial refund.</li>
         <li>Canceled or refunded orders reverse an unpaid commission.</li>
         <li>Self-referrals and circular referrals are not counted.</li>
-        <li>Credited commissions appear in your wallet as <span class="mono">REFERRAL_BONUS</span>.</li>
+        <li>Paid commissions appear in <a href="<?=site_url('dashboard/earnings')?>">Earnings</a>, where you can request a bank withdrawal or convert to wallet credit.</li>
       </ul>
     </div>
   </aside>
