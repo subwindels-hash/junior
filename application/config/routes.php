@@ -269,6 +269,7 @@ $route['admin/giftcards/(:any)'] = 'admin/giftcards/detail/$1';
 // here, fulfil orders, resolve disputes and moderate; customers can only buy.
 // Static/named actions precede the (:any) wildcards.
 $route['admin/marketplace'] = 'admin/marketplace/index';
+$route['admin/marketplace/upload-description-image'] = 'admin/marketplace/upload_description_image';
 $route['admin/marketplace/categories'] = 'admin/marketplace/categories';
 $route['admin/marketplace/categories/save'] = 'admin/marketplace/save_category';
 $route['admin/marketplace/categories/(:any)/save'] = 'admin/marketplace/save_category/$1';
@@ -282,6 +283,7 @@ $route['admin/marketplace/listings/(:any)/status'] = 'admin/marketplace/listing_
 $route['admin/marketplace/listings/(:any)/feature'] = 'admin/marketplace/listing_feature/$1';
 $route['admin/marketplace/listings/(:any)/moderate'] = 'admin/marketplace/moderate_listing/$1';
 $route['admin/marketplace/listings/(:any)/digital-file'] = 'admin/marketplace/digital_file/$1';
+$route['admin/marketplace/listings/(:any)/digital-link'] = 'admin/marketplace/digital_link/$1';
 $route['admin/marketplace/listings/(:any)/physical'] = 'admin/marketplace/physical_details/$1';
 
 // Admin Shop hub: downloads, shipments, shipping methods, coupons, reviews.

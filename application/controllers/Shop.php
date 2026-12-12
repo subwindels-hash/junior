@@ -67,10 +67,14 @@ class Shop extends Public_Controller {
         $listing = $this->Marketplace_listing_model->find_public($slug, true);
         if (!$listing) show_404();
 
+        $this->load->model('Marketplace_listing_image_model');
+        $listing_images = $this->Marketplace_listing_image_model->for_listing_with_legacy($listing);
+
         $this->render_public('public/shop/product', array(
             'title' => $listing->title,
             'meta_description' => trim(strip_tags((string)$listing->description)) ?: 'Buy '.$listing->title.' on Windels Social Panel.',
             'listing' => $listing,
+            'listing_images' => $listing_images,
             'reviews' => $this->Product_review_model->approved_for_listing($listing->id, 10),
             'rating'  => $this->Product_review_model->rating_summary($listing->id),
             'cart_count' => $this->cart_count(),

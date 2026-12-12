@@ -31,6 +31,23 @@
       when this deposit was opened — a later rate change does not affect it.
     </p>
   <?php endif; ?>
+  <?php
+    $pending_shop = $this->session->userdata('pending_shop_checkout');
+    $is_shop_deposit = is_array($pending_shop)
+      && (string)($pending_shop['deposit_public_id'] ?? '') === (string)$d->public_id
+      && (int)($pending_shop['user_id'] ?? 0) === (int)($this->current_user->id ?? 0);
+  ?>
+  <?php if ($is_shop_deposit && $d->status === 'PENDING'): ?>
+    <div class="alert alert-info mt-3 mb-0">
+      <strong>Waiting for payment to complete your shop order.</strong>
+      <p class="mt-1 mb-0 text-sm">Once this payment is confirmed, your order will be placed automatically. If you leave this page, you can return to checkout after your wallet is credited.</p>
+    </div>
+  <?php elseif ($is_shop_deposit && $d->status === 'SUCCESS'): ?>
+    <div class="alert alert-success mt-3 mb-0">
+      <strong>Payment confirmed.</strong>
+      <p class="mt-1 mb-0 text-sm">Your wallet was credited. If your order was not placed automatically, <a href="<?=site_url('checkout')?>">return to checkout</a> to complete it from your wallet balance.</p>
+    </div>
+  <?php endif; ?>
   <?php if ($d->status === 'PENDING' && $method && strtolower((string)$method->code) === 'fundsvera'):
     // A Fundsvera checkout is one link with two payment routes: the hosted
     // secure-checkout page takes card payment, the account details are the

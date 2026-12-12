@@ -50,11 +50,14 @@ class Marketplace extends Auth_Controller {
     public function listing($public_id) {
         $listing = $this->Marketplace_listing_model->find_public($public_id, true);
         if (!$listing) show_404();
+        $this->load->model('Marketplace_listing_image_model');
+        $listing_images = $this->Marketplace_listing_image_model->for_listing_with_legacy($listing);
         // Wallet_model::for_user is a single-row accessor, not an unbounded
         // list query; keep that explicit for readers and source-level gates.
         $wallet = $this->Wallet_model->for_user($this->current_user->id);
         $this->view('listing', $listing->title, array(
             'listing' => $listing,
+            'listing_images' => $listing_images,
             'wallet' => $wallet,
         ));
     }

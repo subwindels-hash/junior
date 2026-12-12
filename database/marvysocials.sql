@@ -1560,6 +1560,16 @@ CREATE TABLE IF NOT EXISTS marketplace_categories (
   INDEX idx_mpcat_status_sort (status, sort_order)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS marketplace_listing_images (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  listing_id BIGINT UNSIGNED NOT NULL,
+  storage_key VARCHAR(255) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_mpli_listing_sort (listing_id, sort_order),
+  CONSTRAINT fk_mpli_listing FOREIGN KEY (listing_id) REFERENCES marketplace_listings(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 ALTER TABLE marketplace_listings
 ADD COLUMN promo_price DECIMAL(20,8) NULL COMMENT 'promotional price; NULL means not on sale',
 ADD COLUMN image VARCHAR(255) NULL COMMENT 'uploaded shelf image (MediaService storage key)',
@@ -1935,10 +1945,11 @@ CREATE TABLE IF NOT EXISTS digital_products (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   public_id CHAR(26) NOT NULL UNIQUE,
   listing_id BIGINT UNSIGNED NOT NULL UNIQUE,
-  storage_key VARCHAR(255) NOT NULL COMMENT 'path under the private storage/ directory, never web-accessible directly',
-  original_filename VARCHAR(255) NOT NULL,
-  mime_type VARCHAR(128) NOT NULL,
-  size_bytes BIGINT UNSIGNED NOT NULL,
+  storage_key VARCHAR(255) NULL COMMENT 'path under the private storage/ directory, never web-accessible directly',
+  original_filename VARCHAR(255) NULL,
+  mime_type VARCHAR(128) NULL,
+  size_bytes BIGINT UNSIGNED NULL,
+  download_url VARCHAR(2048) NULL COMMENT 'external download link (e.g. Google Drive) used when no stored file is attached',
   download_limit INT UNSIGNED NULL COMMENT 'NULL = unlimited downloads per order',
   link_ttl_hours INT UNSIGNED NOT NULL DEFAULT 168 COMMENT 'how long a generated download link stays valid',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

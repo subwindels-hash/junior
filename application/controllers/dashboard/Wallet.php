@@ -310,6 +310,12 @@ class Wallet extends Auth_Controller {
             }
         }
 
+        // If this deposit was started from the shop checkout, complete the
+        // order automatically once the wallet has been credited.
+        if ($tx) {
+            $this->maybe_complete_shop_checkout($tx);
+        }
+
         $deposits = $this->Payment_transaction_model->for_user($this->current_user->id, 25);
 
         // A bank-transfer deposit is useless to the customer without the
@@ -356,5 +362,67 @@ class Wallet extends Auth_Controller {
             'card_method' => $card_method,
             'card_checkout' => $card_checkout,
         ));
+    }
+
+    /**
+     * Complete a shop checkout that was paid via a gateway deposit.
+     *
+     * The deposit credits the wallet (same as any other top-up). This
+     * turns that funded wallet into the actual marketplace order(s) so the
+     * customer does not have to return to checkout and click again.
+     */
+    private function maybe_complete_shop_checkout($tx)
+    {
+        $intent = $this->session->userdata('pending_shop_checkout');
+        if (empty($intent) || !is_array($intent)) return;
+        if ((int)($intent['user_id'] ?? 0) !== (int)$this->current_user->id) return;
+        if ((string)($intent['deposit_public_id'] ?? '') !== (string)$tx->public_id) return;
+
+        if ($tx->status === 'FAILED') {
+            $this->session->unset_userdata('pending_shop_checkout');
+            $this->session->set_flashdata('error', 'Payment failed. Your order was not placed. Please try again.');
+            redirect('checkout');
+            return;
+        }
+
+        if ($tx->status !== 'SUCCESS') {
+            // Still pending (e.g. bank transfer awaiting confirmation). Keep the
+            // intent so a same-session return after confirmation can complete it.
+            return;
+        }
+
+        // Clear before attempting to prevent loops / double-submits.
+        $this->session->unset_userdata('pending_shop_checkout');
+
+        try {
+            $this->load->library(array('CartService', 'ShopCheckoutService'));
+            $res = $this->shopcheckoutservice->checkout($this->current_user, $intent['post'] ?? array());
+        } catch (Throwable $e) {
+            log_message('error', 'auto shop checkout after deposit failed: '.$e->getMessage());
+            $this->session->set_flashdata('error',
+                'Payment received and your wallet was credited, but the order could not be placed automatically. '
+                . 'Please return to checkout to place your order from your wallet balance.');
+            redirect('checkout');
+            return;
+        }
+
+        if (empty($res['ok'])) {
+            log_message('error', 'auto shop checkout after deposit declined: ' . ($res['error'] ?? 'unknown'));
+            $this->session->set_flashdata('error',
+                'Payment received and your wallet was credited, but the order could not be placed automatically: '
+                . ($res['error'] ?? 'please try again.') . ' Your balance is available in your wallet.');
+            redirect('checkout');
+            return;
+        }
+
+        $this->session->set_flashdata('success',
+            count($res['orders']) === 1
+                ? 'Payment confirmed and your order was placed successfully.'
+                : 'Payment confirmed and ' . count($res['orders']) . ' orders were placed successfully.');
+        if (count($res['orders']) === 1) {
+            redirect('dashboard/marketplace/orders/' . $res['orders'][0]->public_id);
+            return;
+        }
+        redirect('dashboard/marketplace/orders');
     }
 }

@@ -24,7 +24,27 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     <?php endforeach; ?>
   </select>
   <label class="label" for="description">Description</label>
-  <textarea class="textarea mb-3" id="description" name="description" rows="8" maxlength="10000" required><?=htmlspecialchars((string)$old('description'))?></textarea>
+  <div class="ws-rte" data-rte data-upload-url="<?=site_url('admin/marketplace/upload-description-image')?>">
+    <div class="ws-rte-toolbar">
+      <button type="button" class="ws-rte-btn" data-cmd="bold" title="Bold"><strong>B</strong></button>
+      <button type="button" class="ws-rte-btn" data-cmd="italic" title="Italic"><em>I</em></button>
+      <button type="button" class="ws-rte-btn" data-cmd="underline" title="Underline"><u>U</u></button>
+      <span class="ws-rte-sep"></span>
+      <button type="button" class="ws-rte-btn" data-cmd="formatBlock" data-value="H3" title="Heading">H</button>
+      <button type="button" class="ws-rte-btn" data-cmd="formatBlock" data-value="P" title="Paragraph">P</button>
+      <span class="ws-rte-sep"></span>
+      <button type="button" class="ws-rte-btn" data-cmd="insertUnorderedList" title="Bullet list">• List</button>
+      <button type="button" class="ws-rte-btn" data-cmd="insertOrderedList" title="Numbered list">1. List</button>
+      <span class="ws-rte-sep"></span>
+      <button type="button" class="ws-rte-btn" data-cmd="createLink" title="Link">Link</button>
+      <button type="button" class="ws-rte-btn" data-cmd="image" title="Insert image">Image</button>
+      <button type="button" class="ws-rte-btn" data-cmd="removeFormat" title="Clear formatting">Clear</button>
+    </div>
+    <div class="ws-rte-editor" data-rte-editor contenteditable="true"><?=marvy_product_description_html((string)$old('description'))?></div>
+    <textarea id="description" name="description" data-rte-input required style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" aria-hidden="true"><?=htmlspecialchars((string)$old('description'))?></textarea>
+    <input type="file" accept="image/*" data-rte-file style="display:none">
+  </div>
+  <p class="text-xs muted mb-3">Format the description and insert product images with the toolbar.</p>
   <div class="row" style="gap:1rem;flex-wrap:wrap">
     <div style="flex:1;min-width:12rem">
       <label class="label" for="price">Price</label>
@@ -61,10 +81,25 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
       </select>
     </div>
   </div>
-  <label class="label" for="image">Shelf image (optional)</label>
-  <?php if ($l && !empty($l->image)): ?><div class="mb-2"><img alt="" src="<?=base_url($l->image)?>" style="width:6rem;height:6rem;object-fit:cover;border-radius:.5rem"></div><?php endif; ?>
-  <input class="input mb-3" id="image" name="image" type="file" accept="image/*">
-  <p class="text-xs muted mb-3">Uploaded images are validated and re-encoded before being stored.</p>
+  <label class="label" for="images">Shelf images (optional)</label>
+  <?php if (!empty($listing_images)): ?>
+    <div class="row mb-2" style="gap:.75rem;flex-wrap:wrap;align-items:flex-start">
+      <?php foreach ($listing_images as $idx => $img): ?>
+        <div style="width:7.5rem">
+          <img alt="" src="<?=base_url($img->storage_key)?>" style="width:7.5rem;height:7.5rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border:1px solid var(--slate-200,#e2e8f0);border-radius:.5rem;display:block;padding:.25rem">
+          <label class="text-xs muted mt-1" style="display:flex;gap:.35rem;align-items:center;cursor:pointer">
+            <input type="checkbox" name="remove_image_ids[]" value="<?=(int)$img->id?>">
+            Remove
+          </label>
+          <?php if ($idx === 0): ?><div class="text-xs muted">Primary</div><?php endif; ?>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  <?php elseif ($l && !empty($l->image)): ?>
+    <div class="mb-2"><img alt="" src="<?=base_url($l->image)?>" style="width:6rem;height:6rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.5rem;display:block;padding:.25rem"></div>
+  <?php endif; ?>
+  <input class="input mb-3" id="images" name="images[]" type="file" accept="image/*" multiple>
+  <p class="text-xs muted mb-3">You can select more than one image. Uploaded images are validated and re-encoded before being stored. The first image is used as the main shelf image.</p>
   <label class="row mb-4" style="gap:.5rem;align-items:center">
     <input type="checkbox" name="is_featured" value="1" <?=$l && (int)$l->is_featured === 1 ? 'checked' : ''?>>
     <span>Show on the storefront's featured shelf</span>
@@ -77,20 +112,34 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
 
 <?php if ($l && strtoupper((string)$l->product_type) === 'DIGITAL'): ?>
 <div class="card mt-4" style="max-width:46rem">
-  <h3 class="card-title">Downloadable file</h3>
+  <h3 class="card-title">Digital delivery</h3>
   <p class="muted text-sm mb-3">
-    Uploaded to private storage — never a public URL. A customer can only reach it through an
-    authenticated, expiring, audited download link after payment clears.
+    Choose one delivery method: upload a file (private, secure download) or paste an external download link (e.g. Google Drive).
   </p>
+
   <?php if (!empty($digital_product)): ?>
-    <p class="text-sm mb-3">
-      Current file: <strong><?=htmlspecialchars($digital_product->original_filename)?></strong>
-      (<?=number_format($digital_product->size_bytes / 1048576, 2)?> MB)
-    </p>
+    <?php if (!empty($digital_product->download_url)): ?>
+      <p class="text-sm mb-2">
+        Current download link:
+        <a href="<?=htmlspecialchars($digital_product->download_url)?>" target="_blank" rel="noopener" style="word-break:break-all"><?=htmlspecialchars($digital_product->download_url)?></a>
+      </p>
+    <?php endif; ?>
+    <?php if (!empty($digital_product->storage_key)): ?>
+      <p class="text-sm mb-2">
+        Current file: <strong><?=htmlspecialchars($digital_product->original_filename)?></strong>
+        <?php if (!empty($digital_product->size_bytes)): ?>(<?=number_format((int)$digital_product->size_bytes / 1048576, 2)?> MB)<?php endif; ?>
+      </p>
+    <?php endif; ?>
+    <?php if (empty($digital_product->download_url) && empty($digital_product->storage_key)): ?>
+      <p class="muted text-sm mb-3">No file or download link attached yet — this listing cannot be delivered automatically until one is added.</p>
+    <?php endif; ?>
   <?php else: ?>
-    <p class="muted text-sm mb-3">No file attached yet — this listing cannot be automatically delivered until one is uploaded.</p>
+    <p class="muted text-sm mb-3">No digital delivery set yet — this listing cannot be delivered automatically until a file or download link is added.</p>
   <?php endif; ?>
-  <form method="post" action="<?=site_url('admin/marketplace/listings/'.$l->public_id.'/digital-file')?>" enctype="multipart/form-data" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap">
+
+  <h4 class="label mb-2" style="font-size:.9rem">Option 1: Upload a file</h4>
+  <p class="muted text-xs mb-2">Uploaded to private storage. The customer gets an authenticated, expiring download link after payment clears.</p>
+  <form method="post" action="<?=site_url('admin/marketplace/listings/'.$l->public_id.'/digital-file')?>" enctype="multipart/form-data" class="row mb-4" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap">
     <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>" value="<?=$this->security->get_csrf_hash()?>">
     <label class="field mb-0" style="flex:1;min-width:16rem"><span class="label">Choose file (max 200 MB)</span>
       <input class="input" type="file" name="file" required></label>
@@ -100,7 +149,25 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     <label class="field mb-0"><span class="label">Link valid for (hours)</span>
       <input class="input mono" type="number" min="1" name="link_ttl_hours" style="width:9rem"
              value="<?=htmlspecialchars((string)($digital_product->link_ttl_hours ?? 168))?>"></label>
-    <button class="btn btn-primary" type="submit">Upload</button>
+    <button class="btn btn-primary" type="submit">Upload file</button>
+  </form>
+
+  <hr class="mb-4" style="border:none;border-top:1px solid var(--slate-200,#e2e8f0)">
+
+  <h4 class="label mb-2" style="font-size:.9rem">Option 2: External download link (Google Drive, etc.)</h4>
+  <p class="muted text-xs mb-2">Paste a shareable download link. The customer will be sent to this link after purchase (access is still gated by your download limit).</p>
+  <form method="post" action="<?=site_url('admin/marketplace/listings/'.$l->public_id.'/digital-link')?>" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap">
+    <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>" value="<?=$this->security->get_csrf_hash()?>">
+    <label class="field mb-0" style="flex:1;min-width:18rem"><span class="label">Download link (https://...)</span>
+      <input class="input" type="url" name="download_url" placeholder="https://drive.google.com/..." required
+             value="<?=htmlspecialchars((string)($digital_product->download_url ?? ''))?>"></label>
+    <label class="field mb-0"><span class="label">Download limit (blank = unlimited)</span>
+      <input class="input mono" type="number" min="1" name="download_limit" style="width:9rem"
+             value="<?=htmlspecialchars((string)($digital_product->download_limit ?? ''))?>"></label>
+    <label class="field mb-0"><span class="label">Access link valid for (hours)</span>
+      <input class="input mono" type="number" min="1" name="link_ttl_hours" style="width:9rem"
+             value="<?=htmlspecialchars((string)($digital_product->link_ttl_hours ?? 168))?>"></label>
+    <button class="btn btn-primary" type="submit">Save link</button>
   </form>
 </div>
 <?php endif; ?>
@@ -141,3 +208,20 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
   </form>
 </div>
 <?php endif; ?>
+
+<style>
+.ws-rte{border:1px solid var(--slate-200,#e2e8f0);border-radius:.75rem;overflow:hidden;background:var(--surface,#fff)}
+.ws-rte-toolbar{display:flex;flex-wrap:wrap;gap:.25rem;padding:.5rem;border-bottom:1px solid var(--slate-200,#e2e8f0);background:var(--surface-muted,#f8fafc)}
+.ws-rte-btn{border:1px solid var(--slate-200,#e2e8f0);background:var(--surface,#fff);border-radius:.4rem;padding:.3rem .55rem;font-size:.8rem;cursor:pointer;line-height:1.2}
+.ws-rte-btn:hover{background:var(--slate-100,#f1f5f9)}
+.ws-rte-sep{width:1px;background:var(--slate-200,#e2e8f0);margin:0 .15rem}
+.ws-rte-editor{min-height:14rem;padding:.85rem 1rem;outline:none;line-height:1.7}
+.ws-rte-editor:focus{box-shadow:inset 0 0 0 2px rgba(59,130,246,.15)}
+.ws-rte-editor img{max-width:100%;height:auto;border-radius:.5rem;margin:.5rem 0;display:block}
+.ws-rte-editor p{margin:.4rem 0}
+.ws-rte-editor ul,.ws-rte-editor ol{padding-left:1.25rem;margin:.5rem 0}
+.ws-rte-editor h3{font-size:1.1rem;font-weight:700;margin:.75rem 0 .35rem}
+.ws-rte.is-uploading .ws-rte-editor{opacity:.6;pointer-events:none}
+.ws-rte.is-uploading .ws-rte-toolbar::after{content:'Uploading image…';margin-left:auto;font-size:.75rem;color:var(--slate-500,#64748b);align-self:center}
+</style>
+<script src="<?=base_url('assets/js/rich-editor.js')?>" <?=csp_nonce_attr()?>></script>

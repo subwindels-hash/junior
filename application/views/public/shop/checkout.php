@@ -74,11 +74,63 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
               $this->load->library('LedgerService');
               $has_funds = $this->ledgerservice->covers($wallet, $total);
               $w_cur = $wallet->currency ?? marvy_base_currency();
+              $methods = isset($payment_methods) && is_array($payment_methods) ? $payment_methods : array();
+              $pay_cur = isset($pay_currency) ? $pay_currency : marvy_pay_currency();
+              $fx = (float)(isset($fx_rate) ? $fx_rate : marvy_display_rate($pay_cur));
+              if ($fx <= 0) $fx = 1.0;
+              $pay_total = bcmul((string)$total, number_format($fx, 8, '.', ''), 8);
+              $default_gateway = null;
+              if (!$has_funds && !empty($methods)) { $default_gateway = $methods[0]->code; }
             ?>
-            <p class="text-sm muted">Charged from your wallet balance: <strong><?=marvy_money($wallet->balance ?? '0', $w_cur)?></strong> available<?php if (strtoupper((string)$w_cur) !== strtoupper((string)$currency) && (float)marvy_display_rate($w_cur) > 0): ?> <span class="muted text-xs">(≈ <?=marvy_money(bcdiv((string)($wallet->balance ?? '0'), (string)marvy_display_rate($w_cur), 8), $currency)?>)</span><?php endif; ?>.</p>
-            <?php if (!$has_funds): ?>
-              <div class="alert alert-warning mb-0">Your wallet balance is too low for this order. <a href="<?=site_url('dashboard/add-funds')?>">Add funds</a> first.</div>
-            <?php endif; ?>
+            <div class="stack" style="gap:.65rem">
+              <label style="display:flex;gap:.75rem;align-items:flex-start;padding:.8rem 1rem;border:1px solid var(--slate-200,#e2e8f0);border-radius:.75rem;cursor:pointer">
+                <input type="radio" name="payment_channel" value="wallet" <?= $has_funds ? 'checked' : 'disabled' ?> style="margin-top:.2rem">
+                <div style="min-width:0">
+                  <div class="font-medium">Wallet balance</div>
+                  <div class="text-sm muted">
+                    Available: <strong><?=marvy_money($wallet->balance ?? '0', $w_cur)?></strong>
+                    <?php if (strtoupper((string)$w_cur) !== strtoupper((string)$currency) && (float)marvy_display_rate($w_cur) > 0): ?>
+                      <span class="muted text-xs">(≈ <?=marvy_money(bcdiv((string)($wallet->balance ?? '0'), (string)marvy_display_rate($w_cur), 8), $currency)?>)</span>
+                    <?php endif; ?>
+                  </div>
+                  <?php if (!$has_funds): ?>
+                    <div class="text-xs" style="color:#b45309;margin-top:.25rem">Not enough balance for this order.</div>
+                  <?php endif; ?>
+                </div>
+              </label>
+
+              <?php if (!empty($methods)): ?>
+                <div class="text-xs muted" style="margin-top:.15rem">Or pay now with card / bank transfer / ATM:</div>
+                <?php foreach ($methods as $m): ?>
+                  <label style="display:flex;gap:.75rem;align-items:flex-start;padding:.8rem 1rem;border:1px solid var(--slate-200,#e2e8f0);border-radius:.75rem;cursor:pointer">
+                    <input type="radio" name="payment_channel" value="<?=htmlspecialchars($m->code)?>" <?= ($default_gateway === $m->code) ? 'checked' : '' ?> style="margin-top:.2rem">
+                    <div style="min-width:0">
+                      <div class="font-medium"><?=htmlspecialchars($m->name)?></div>
+                    <?php
+                      $m_pct = (float)($m->fee_percent ?? 0);
+                      $m_fixed = (float)($m->fee_fixed ?? 0);
+                      $m_denom = 1 - ($m_pct / 100);
+                      if ($m_denom <= 0) $m_denom = 1;
+                      $m_needed_base = bcdiv(bcadd((string)$total, (string)$m_fixed, 8), (string)$m_denom, 8);
+                      if ($m_pct > 0 || $m_fixed > 0) { $m_needed_base = bcadd($m_needed_base, '0.01000000', 8); }
+                      $m_pay = bcmul($m_needed_base, number_format($fx, 8, '.', ''), 8);
+                    ?>
+                    <div class="text-sm muted">
+                      Pay <?=marvy_money($m_pay, $pay_cur)?> securely now
+                      <?php if ($m_pct > 0 || $m_fixed > 0): ?>
+                        <span class="text-xs">(includes payment processing fee)</span>
+                      <?php endif; ?>
+                    </div>
+                    </div>
+                  </label>
+                <?php endforeach; ?>
+                <p class="text-xs muted mb-0">You'll be redirected to complete payment. Once confirmed, your order is placed automatically.</p>
+              <?php endif; ?>
+
+              <?php if (!$has_funds && empty($methods)): ?>
+                <div class="alert alert-warning mb-0">Your wallet balance is too low for this order. <a href="<?=site_url('dashboard/add-funds')?>">Add funds</a> first.</div>
+              <?php endif; ?>
+            </div>
           </div>
         </div>
 
@@ -107,11 +159,26 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
             </div>
           <?php endif; ?>
           <?php if ($has_price_error): ?><div class="alert alert-warning mt-3">One item cannot be converted to <?=htmlspecialchars($currency)?> yet. Please contact support.</div><?php endif; ?>
-          <button class="btn btn-primary btn-block mt-3" type="submit"
-                  <?=(!$has_funds || $has_price_error) ? 'disabled' : ''?>>Place order</button>
+          <?php $can_pay = ($has_funds || !empty($methods)) && !$has_price_error; ?>
+          <button class="btn btn-primary btn-block mt-3" type="submit" id="ws-place-order"
+                  <?= $can_pay ? '' : 'disabled' ?>><?= ($has_funds ? 'Place order' : 'Continue to payment') ?></button>
           <a class="btn btn-ghost btn-block mt-2" href="<?=site_url('cart')?>">← Back to cart</a>
         </aside>
       </div>
     </form>
   </div>
 </section>
+<script <?=csp_nonce_attr()?>>
+(function () {
+  var radios = document.querySelectorAll('input[name="payment_channel"]');
+  var btn = document.getElementById('ws-place-order');
+  if (!radios.length || !btn) return;
+  function sync() {
+    var val = '';
+    for (var i = 0; i < radios.length; i++) { if (radios[i].checked) { val = radios[i].value; break; } }
+    btn.textContent = (val && val !== 'wallet') ? 'Continue to payment' : 'Place order';
+  }
+  for (var j = 0; j < radios.length; j++) { radios[j].addEventListener('change', sync); }
+  sync();
+})();
+</script>

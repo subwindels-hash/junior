@@ -62,6 +62,44 @@ class ShopDeliveryService {
     }
 
     /**
+     * Attach an external download URL (e.g. a Google Drive share link) to a
+     * DIGITAL listing. Mutually exclusive with a stored file: any previously
+     * stored file is removed from disk so the listing has a single clear
+     * delivery source.
+     */
+    public function set_external_link($listing_id, $url, $download_limit = null, $link_ttl_hours = 168) {
+        $url = trim((string)$url);
+        if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $url)) {
+            return array('ok' => false, 'error' => 'Enter a valid download link (https://...).');
+        }
+        $url = mb_substr($url, 0, 2048);
+
+        $existing = $this->ci->Digital_product_model->for_listing($listing_id);
+        $payload = array(
+            'download_url' => $url,
+            'storage_key' => null,
+            'original_filename' => null,
+            'mime_type' => null,
+            'size_bytes' => null,
+            'download_limit' => ($download_limit !== null && $download_limit !== '') ? max(1, (int)$download_limit) : null,
+            'link_ttl_hours' => max(1, (int)$link_ttl_hours),
+        );
+
+        if ($existing) {
+            // Remove any previously stored file so private storage doesn't leak orphaned bytes.
+            if (!empty($existing->storage_key)) {
+                $this->delete_file($existing->storage_key);
+            }
+            $this->ci->Digital_product_model->update_fields($existing->id, $payload);
+            return array('ok' => true, 'digital_product_id' => $existing->id);
+        }
+
+        $payload['listing_id'] = (int)$listing_id;
+        $id = $this->ci->Digital_product_model->create($payload);
+        return array('ok' => true, 'digital_product_id' => $id);
+    }
+
+    /**
      * Store an uploaded file for a DIGITAL listing. Same principles as
      * MediaService::store() (random name, sniffed type, extension chosen by
      * us) but writing under the private storage/ directory instead of
@@ -115,6 +153,7 @@ class ShopDeliveryService {
                 'original_filename' => $original_name,
                 'mime_type' => $mime,
                 'size_bytes' => $size,
+                'download_url' => null,
             ));
             return array('ok' => true, 'digital_product_id' => $existing->id);
         }
@@ -125,6 +164,7 @@ class ShopDeliveryService {
             'original_filename' => $original_name,
             'mime_type' => $mime,
             'size_bytes' => $size,
+            'download_url' => null,
         ));
         return array('ok' => true, 'digital_product_id' => $id);
     }
@@ -132,13 +172,17 @@ class ShopDeliveryService {
     /**
      * Grant access for a PAID marketplace order of a digital listing. Called
      * right after MarketplaceService::purchase() succeeds for a listing that
-     * has an attached digital_products file — idempotent via the unique
-     * (order, product) key, so a retried/duplicate purchase call never grants
-     * a second delivery row.
+     * has an attached digital_products file or external download link —
+     * idempotent via the unique (order, product) key, so a retried/duplicate
+     * purchase call never grants a second delivery row.
      */
     public function provision($order, $listing) {
         $product = $this->ci->Digital_product_model->for_listing($listing->id);
-        if (!$product) return array('ok' => true, 'skipped' => 'no file attached to this listing');
+        $has_file = $product && !empty($product->storage_key);
+        $has_link = $product && !empty($product->download_url);
+        if (!$product || (!$has_file && !$has_link)) {
+            return array('ok' => true, 'skipped' => 'no digital file or download link attached to this listing');
+        }
 
         $existing = $this->ci->Digital_delivery_model->for_order_and_product($order->id, $product->id);
         if ($existing) return array('ok' => true, 'delivery' => $existing);
@@ -232,9 +276,9 @@ class ShopDeliveryService {
     }
 
     /**
-     * Verify a download token and stream the file. Returns an error array
-     * rather than streaming on any failure — the caller (controller) decides
-     * how to render that.
+     * Verify a download token and stream the file (or redirect to an external
+     * download link). Returns an error array rather than streaming/redirecting
+     * on any failure — the caller (controller) decides how to render that.
      */
     public function resolve_download($token, $ip) {
         $payload = $this->ci->signedtoken->verify($token, 'shop.download');
@@ -249,13 +293,39 @@ class ShopDeliveryService {
             return array('ok' => false, 'error' => 'The download limit for this item has been reached.', 'code' => 'LIMIT_REACHED');
         }
 
-        $path = $this->path_for($delivery->storage_key);
-        if ($path === null || !is_file($path)) {
-            return array('ok' => false, 'error' => 'The file for this download is no longer available.', 'code' => 'MISSING_FILE');
+        // External download link (e.g. Google Drive): validate scheme, record
+        // the access, then hand the URL back for a redirect. The signed token,
+        // revocation and download-limit checks above still gate access.
+        $download_url = isset($delivery->download_url) ? trim((string)$delivery->download_url) : '';
+        $download_url_ok = ($download_url !== ''
+            && filter_var($download_url, FILTER_VALIDATE_URL)
+            && preg_match('#^https?://#i', $download_url));
+        $has_local_file = !empty($delivery->storage_key);
+
+        // Link-only delivery (no stored file): redirect to the external link.
+        if ($download_url_ok && !$has_local_file) {
+            $this->ci->Digital_delivery_model->record_download($delivery->id, $ip);
+            return array('ok' => true, 'redirect_url' => $download_url, 'filename' => $delivery->original_filename);
         }
 
-        $this->ci->Digital_delivery_model->record_download($delivery->id, $ip);
-        return array('ok' => true, 'path' => $path, 'filename' => $delivery->original_filename, 'mime' => $delivery->mime_type);
+        // Stored-file delivery (preferred when a local file is present).
+        $path = $this->path_for($delivery->storage_key);
+        if ($path !== null && is_file($path)) {
+            $this->ci->Digital_delivery_model->record_download($delivery->id, $ip);
+            return array('ok' => true, 'path' => $path, 'filename' => $delivery->original_filename, 'mime' => $delivery->mime_type);
+        }
+
+        // Fallback: a stored file was expected but is missing — use a valid
+        // external link if one exists, otherwise fail clearly.
+        if ($download_url_ok) {
+            $this->ci->Digital_delivery_model->record_download($delivery->id, $ip);
+            return array('ok' => true, 'redirect_url' => $download_url, 'filename' => $delivery->original_filename);
+        }
+        if ($download_url !== '' && !$download_url_ok) {
+            return array('ok' => false, 'error' => 'The download link for this item is invalid.', 'code' => 'BAD_LINK');
+        }
+
+        return array('ok' => false, 'error' => 'The file for this download is no longer available.', 'code' => 'MISSING_FILE');
     }
 
     /**

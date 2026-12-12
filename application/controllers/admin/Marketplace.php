@@ -57,9 +57,16 @@ class Marketplace extends Admin_Controller {
         $listing = null;
         $digital_product = null;
         $physical_product = null;
+        $listing_images = array();
         if ($public_id !== null) {
             $listing = $this->Marketplace_listing_model->find_public($public_id, false);
             if (!$listing) show_404();
+            $this->load->model('Marketplace_listing_image_model');
+            $listing_images = $this->Marketplace_listing_image_model->for_listing($listing->id);
+            // Backward compat: legacy single-image listings with no image rows.
+            if (empty($listing_images) && !empty($listing->image)) {
+                $listing_images = array((object)array('id' => 0, 'storage_key' => $listing->image, 'sort_order' => 0, 'legacy' => true));
+            }
             if (strtoupper((string)$listing->product_type) === 'DIGITAL') {
                 $this->load->model('Digital_product_model');
                 $digital_product = $this->Digital_product_model->for_listing($listing->id);
@@ -70,6 +77,7 @@ class Marketplace extends Admin_Controller {
         }
         $this->view('listing_form', $listing ? 'Edit listing' : 'New listing', array(
             'listing' => $listing,
+            'listing_images' => $listing_images,
             'categories' => $this->Marketplace_category_model->active(),
             'digital_product' => $digital_product,
             'physical_product' => $physical_product,
@@ -176,6 +184,7 @@ class Marketplace extends Admin_Controller {
         // all to a limit of 1 instead of leaving it unlimited.
         $limit_raw = $this->input->post('download_limit', true);
         $this->Digital_product_model->update_fields($res['digital_product_id'], array(
+            'download_url' => null,
             'download_limit' => ($limit_raw !== null && $limit_raw !== '')
                 ? max(1, (int)$limit_raw) : null,
             'link_ttl_hours' => max(1, (int)($this->input->post('link_ttl_hours', true) ?: 168)),
@@ -191,31 +200,75 @@ class Marketplace extends Admin_Controller {
         redirect('admin/marketplace/listings/'.$public_id.'/edit');
     }
 
+    /** POST /admin/marketplace/listings/:id/digital-link — set an external download link (e.g. Google Drive). */
+    public function digital_link($public_id) {
+        $this->post_only();
+        $this->require_perm('marketplace.manage');
+
+        $listing = $this->Marketplace_listing_model->find_public($public_id, false);
+        if (!$listing) show_404();
+        if (strtoupper((string)$listing->product_type) !== 'DIGITAL') {
+            $this->session->set_flashdata('error', 'Only digital listings can have a download link.');
+            return redirect('admin/marketplace/listings/'.$public_id.'/edit');
+        }
+
+        $this->load->library('ShopDeliveryService');
+        $limit_raw = $this->input->post('download_limit', true);
+        $raw_url = trim((string)$this->input->post('download_url')); // validated as http(s) URL below/in service
+        $res = $this->shopdeliveryservice->set_external_link(
+            $listing->id,
+            $raw_url,
+            ($limit_raw !== null && $limit_raw !== '') ? (int)$limit_raw : null,
+            (int)($this->input->post('link_ttl_hours', true) ?: 168)
+        );
+        if (empty($res['ok'])) {
+            $this->session->set_flashdata('error', $res['error']);
+            return redirect('admin/marketplace/listings/'.$public_id.'/edit');
+        }
+
+        $safe_url = mb_substr($raw_url, 0, 2048);
+        $this->Audit_log_model->record(
+            $this->current_user->id, 'marketplace.listing.digital_link_saved', 'marketplace_listing', $public_id,
+            null, array('download_url' => $safe_url),
+            $this->input->ip_address(), $this->input->user_agent(), $this->request_id
+        );
+
+        $this->session->set_flashdata('success', 'Download link saved. It will be delivered automatically on the next purchase.');
+        redirect('admin/marketplace/listings/'.$public_id.'/edit');
+    }
+
     /** POST create/update. Price and ownership are server-side throughout. */
     public function save_listing($public_id = null) {
         $this->post_only();
         $this->require_perm('marketplace.manage');
 
-        // Optional shelf image — sniffed, re-named and polyglot-proofed by
-        // MediaService; the uploader's filename is never trusted.
-        $image = null;
-        if (!empty($_FILES['image']['name'])) {
-            $up = $this->mediaservice->store($_FILES['image'], 'marketplace', $this->current_user->id);
+        // Optional shelf images — sniffed, re-named and polyglot-proofed by
+        // MediaService; uploader filenames are never trusted.
+        $new_images = array();
+        $uploads = $this->collect_uploads('images');
+        // Backward compat: legacy single-file field name.
+        if (empty($uploads) && !empty($_FILES['image']['name'])) {
+            $uploads = array($_FILES['image']);
+        }
+        foreach ($uploads as $file) {
+            $up = $this->mediaservice->store($file, 'marketplace', $this->current_user->id);
             if (empty($up['ok'])) {
                 $this->session->set_flashdata('error', $up['error']);
                 return redirect($public_id
                     ? 'admin/marketplace/listings/'.$public_id.'/edit'
                     : 'admin/marketplace/listings/new');
             }
-            $image = $up['media']->storage_key;
+            $new_images[] = $up['media']->storage_key;
         }
+
+        $remove_image_ids = $this->input->post('remove_image_ids');
+        $remove_image_ids = is_array($remove_image_ids) ? array_values(array_filter(array_map('intval', $remove_image_ids))) : array();
 
         $res = $this->marketplaceservice->save_listing($this->current_user, array(
             'title' => $this->input->post('title', true),
             'category' => $this->input->post('category', true),
-            // XSS filtering is intentionally enabled; listings are rendered as
-            // text, never trusted HTML.
-            'description' => $this->input->post('description', true),
+            // Raw HTML allowed (rich editor). Sanitized server-side in MarketplaceService.
+            'description' => $this->input->post('description'),
             'price' => $this->input->post('price', true),
             'promo_price' => $this->input->post('promo_price', true),
             'currency' => $this->input->post('currency', true),
@@ -223,10 +276,35 @@ class Marketplace extends Admin_Controller {
             'delivery_days' => $this->input->post('delivery_days', true),
             'product_type' => $this->input->post('product_type', true),
             'is_featured' => (bool)$this->input->post('is_featured'),
-            'image' => $image,
+            'new_images' => $new_images,
+            'remove_image_ids' => $remove_image_ids,
         ), $public_id);
         $this->flash_result($res, 'Listing saved to the storefront.');
         redirect('admin/marketplace?tab=listings');
+    }
+
+    /** JSON image upload for the listing description rich editor. */
+    public function upload_description_image() {
+        $this->post_only();
+        $this->require_perm('marketplace.manage');
+
+        $file = isset($_FILES['file']) ? $_FILES['file'] : array();
+        $res  = $this->mediaservice->store($file, 'marketplace', $this->current_user->id);
+        if (empty($res['ok'])) {
+            return $this->output->set_content_type('application/json')
+                ->set_status_header(400)
+                ->set_output(json_encode(array('ok' => false, 'error' => $res['error'])));
+        }
+
+        $url = base_url($res['media']->storage_key);
+        $this->audit('media.uploaded', $res['media']->id, null, array(
+            'storage_key' => $res['media']->storage_key,
+            'purpose'     => 'marketplace',
+            'context'     => 'listing_description',
+        ));
+
+        return $this->output->set_content_type('application/json')
+            ->set_output(json_encode(array('ok' => true, 'url' => $url)));
     }
 
     /** Publish / unpublish / archive any platform listing. */
@@ -271,6 +349,32 @@ class Marketplace extends Admin_Controller {
             $this->session->set_flashdata(empty($res['failed']) ? 'success' : 'warning', $msg);
         }
         redirect('admin/marketplace?tab=listings');
+    }
+
+    /**
+     * Normalize a (possibly multiple) file upload field into a list of
+     * single-file arrays that MediaService::store() understands.
+     */
+    private function collect_uploads($field) {
+        if (empty($_FILES[$field])) return array();
+        $f = $_FILES[$field];
+        if (!is_array($f['name'])) {
+            return ($f['name'] !== '' && $f['name'] !== null) ? array($f) : array();
+        }
+        $out = array();
+        $count = count($f['name']);
+        for ($i = 0; $i < $count; $i++) {
+            $name = $f['name'][$i];
+            if ($name === '' || $name === null) continue;
+            $out[] = array(
+                'name'     => $name,
+                'type'     => isset($f['type'][$i]) ? $f['type'][$i] : '',
+                'tmp_name' => isset($f['tmp_name'][$i]) ? $f['tmp_name'][$i] : '',
+                'error'    => isset($f['error'][$i]) ? $f['error'][$i] : UPLOAD_ERR_NO_FILE,
+                'size'     => isset($f['size'][$i]) ? $f['size'][$i] : 0,
+            );
+        }
+        return $out;
     }
 
     /* -------------------------- categories ------------------------------ */

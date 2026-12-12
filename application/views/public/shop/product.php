@@ -9,7 +9,26 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
     <div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,1fr);gap:2rem;margin-top:1rem">
       <div>
         <div class="card">
-          <?php if (!empty($l->image)): ?><img alt="<?=htmlspecialchars($l->title)?>" src="<?=base_url($l->image)?>" style="width:100%;max-height:22rem;object-fit:cover;border-radius:.75rem" class="mb-4"><?php endif; ?>
+          <?php
+            $gallery = (!empty($listing_images) && is_array($listing_images)) ? $listing_images : array();
+            if (empty($gallery) && !empty($l->image)) {
+                $gallery = array((object)array('storage_key' => $l->image));
+            }
+          ?>
+          <?php if (!empty($gallery)): ?>
+            <div class="mb-4" data-product-gallery>
+              <img data-gallery-main alt="<?=htmlspecialchars($l->title)?>" src="<?=base_url($gallery[0]->storage_key)?>" style="width:100%;max-height:22rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.75rem;display:block;padding:.75rem">
+              <?php if (count($gallery) > 1): ?>
+                <div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.75rem">
+                  <?php foreach ($gallery as $gi => $gimg): ?>
+                    <button type="button" class="product-gallery-thumb <?=$gi === 0 ? 'is-active' : ''?>" data-gallery-thumb data-gallery-src="<?=htmlspecialchars(base_url($gimg->storage_key))?>" aria-label="View image <?=$gi + 1?>">
+                      <img alt="" src="<?=base_url($gimg->storage_key)?>" style="width:4.25rem;height:4.25rem;object-fit:contain;display:block;padding:.2rem;border-radius:.35rem">
+                    </button>
+                  <?php endforeach; ?>
+                </div>
+              <?php endif; ?>
+            </div>
+          <?php endif; ?>
           <div class="row" style="gap:.4rem">
             <span class="badge badge-default"><?=htmlspecialchars($l->category)?></span>
             <span class="badge badge-default"><?=$l->product_type === 'PHYSICAL' ? 'Physical product' : 'Digital product'?></span>
@@ -17,7 +36,7 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
             <?php if (!empty($rating['count'])): ?><span class="badge badge-info">★ <?=number_format($rating['average'],1)?> (<?=$rating['count']?>)</span><?php endif; ?>
           </div>
           <h1 class="mt-3" style="font-size:1.6rem"><?=htmlspecialchars($l->title)?></h1>
-          <div style="white-space:pre-wrap;line-height:1.7" class="mt-2"><?=htmlspecialchars($l->description)?></div>
+          <div class="mt-2 product-description" style="line-height:1.7"><?=marvy_product_description_html($l->description)?></div>
         </div>
 
         <div class="card mt-4">
@@ -100,3 +119,4 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
     </div>
   </div>
 </section>
+<script src="<?=base_url('assets/js/product-gallery.js')?>" <?=csp_nonce_attr()?>></script>

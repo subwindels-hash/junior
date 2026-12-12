@@ -916,3 +916,36 @@ if (!function_exists('marvy_allocate_user_code')) {
         return null;
     }
 }
+
+if (!function_exists('marvy_product_description_html')) {
+    /**
+     * Render a marketplace product description.
+     *
+     * New descriptions are stored as sanitized HTML (rich editor). Legacy
+     * descriptions were stored as plain text and rendered escaped with
+     * preserved line breaks. Detect which form we have so old listings
+     * still display correctly.
+     */
+    function marvy_product_description_html($text) {
+        $text = (string)$text;
+        if (trim($text) === '') return '';
+        if (preg_match('/<\/?(?:p|br|ul|ol|li|h[1-6]|img|table|thead|tbody|tr|th|td|blockquote|figure|figcaption|pre|code|strong|em|b|i|u|s|a|hr|div)\b/i', $text)) {
+            return $text; // sanitized on save
+        }
+        return nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8'));
+    }
+}
+
+if (!function_exists('marvy_product_description_excerpt')) {
+    /**
+     * Plain-text excerpt for product cards.
+     */
+    function marvy_product_description_excerpt($text, $len = 100) {
+        $plain = trim(preg_replace('/\s+/u', ' ', strip_tags((string)$text)));
+        if ($plain === '') return '';
+        if (function_exists('mb_strimwidth')) {
+            return mb_strimwidth($plain, 0, (int)$len, '…', 'UTF-8');
+        }
+        return strlen($plain) > $len ? substr($plain, 0, $len) . '…' : $plain;
+    }
+}

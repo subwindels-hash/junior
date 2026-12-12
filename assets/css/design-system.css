@@ -1225,3 +1225,17 @@ button { font-family:inherit; cursor:pointer; }
   transform: none;
   transform-style: flat;
 }
+
+/* Product description (rich HTML) */
+.product-description img{max-width:100%;height:auto;border-radius:.5rem;margin:.5rem 0;display:block}
+.product-description p{margin:.4rem 0}
+.product-description ul,.product-description ol{padding-left:1.25rem;margin:.5rem 0}
+.product-description h2,.product-description h3,.product-description h4{font-weight:700;margin:.75rem 0 .35rem}
+.product-description table{width:100%;border-collapse:collapse;margin:.5rem 0}
+.product-description th,.product-description td{border:1px solid var(--slate-200,#e2e8f0);padding:.4rem .6rem;text-align:left}
+.product-description blockquote{border-left:3px solid var(--slate-300,#cbd5e1);padding-left:.75rem;color:var(--slate-600,#475569);margin:.5rem 0}
+
+/* Product image gallery (marketplace/shop detail pages) */
+.product-gallery-thumb { padding:0; border:2px solid var(--slate-200,#e2e8f0); border-radius:.5rem; background:var(--surface-muted,#f8fafc); cursor:pointer; line-height:0; }
+.product-gallery-thumb:hover { border-color: var(--slate-400,#94a3b8); }
+.product-gallery-thumb.is-active { border-color: var(--primary,#2563eb); }
