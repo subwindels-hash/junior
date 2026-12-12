@@ -281,6 +281,29 @@ class AffiliateService {
     }
 
     /**
+     * Pay due commissions for one affiliate account (admin-initiated).
+     *
+     * @return array{ok:bool,paid:int,skipped:int,amount:string,error?:string}
+     */
+    public function pay_due_for_account($account_id, $limit = 200) {
+        $account = $this->ci->Referral_account_model->find_by_id((int)$account_id);
+        if (!$account) return array('ok' => false, 'paid' => 0, 'skipped' => 0, 'amount' => '0.00000000', 'error' => 'Affiliate account not found.');
+        if (!$this->enabled()) return array('ok' => false, 'paid' => 0, 'skipped' => 0, 'amount' => '0.00000000', 'disabled' => true, 'error' => 'The affiliate program is disabled.');
+
+        $cutoff = gmdate('Y-m-d H:i:s', time() - ($this->hold_hours() * 3600));
+        $min    = $this->min_payout();
+        $paid = 0; $skipped = 0; $total = '0.00000000';
+
+        foreach ($this->ci->Referral_commission_model->payable_for_referrer((int)$account->user_id, $cutoff, $limit) as $row) {
+            if (bccomp((string)$row->amount, $min, 8) < 0) { $skipped++; continue; }
+            $res = $this->pay($row);
+            if (!empty($res['ok'])) { $paid++; $total = bcadd($total, (string)$row->amount, 8); }
+            else { $skipped++; }
+        }
+        return array('ok' => true, 'paid' => $paid, 'skipped' => $skipped, 'amount' => $total, 'account' => $account);
+    }
+
+    /**
      * Keep an already-accrued commission in step with what the customer
      * actually paid.
      *

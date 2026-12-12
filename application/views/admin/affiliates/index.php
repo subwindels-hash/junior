@@ -46,7 +46,7 @@ $fmt = function ($v) { return rtrim(rtrim(number_format((float)$v, 4, '.', ''), 
     <table class="table">
       <thead>
         <tr><th>Affiliate</th><th>Code</th><th>Rate</th><th>Referred</th>
-            <th class="text-right">Earned</th><th class="text-right">Paid</th><?php if ($can_manage): ?><th></th><?php endif; ?></tr>
+            <th class="text-right">Earned</th><th class="text-right">Paid</th><?php if ($can_manage): ?><th>Actions</th><?php endif; ?></tr>
       </thead>
       <tbody>
       <?php foreach ($accounts as $a): ?>
@@ -62,12 +62,19 @@ $fmt = function ($v) { return rtrim(rtrim(number_format((float)$v, 4, '.', ''), 
           <td class="text-right mono muted"><?=marvy_money($a->total_paid)?></td>
           <?php if ($can_manage): ?>
           <td>
-            <form method="post" action="<?=site_url('admin/affiliates/'.(int)$a->id.'/rate')?>" class="row" style="gap:.35rem">
-              <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
-              <input class="input" name="commission_percent" style="width:6rem" inputmode="decimal"
-                     value="<?=htmlspecialchars($fmt($a->commission_percent))?>" aria-label="Commission percent">
-              <button class="btn btn-ghost btn-sm" type="submit">Save</button>
-            </form>
+            <div class="row" style="gap:.35rem;flex-wrap:wrap;align-items:center">
+              <form method="post" action="<?=site_url('admin/affiliates/'.(int)$a->id.'/rate')?>" class="row" style="gap:.35rem">
+                <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
+                <input class="input" name="commission_percent" style="width:6rem" inputmode="decimal"
+                       value="<?=htmlspecialchars($fmt($a->commission_percent))?>" aria-label="Commission percent">
+                <button class="btn btn-ghost btn-sm" type="submit">Save rate</button>
+              </form>
+              <form method="post" action="<?=site_url('admin/affiliates/'.(int)$a->id.'/payout')?>"
+                    data-confirm="Pay all due commissions for <?=htmlspecialchars($a->username)?> now?">
+                <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
+                <button class="btn btn-secondary btn-sm" type="submit">Pay out</button>
+              </form>
+            </div>
           </td>
           <?php endif; ?>
         </tr>

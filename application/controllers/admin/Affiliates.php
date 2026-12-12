@@ -97,6 +97,38 @@ class Affiliates extends Admin_Controller {
         redirect('admin/affiliates');
     }
 
+    /** POST /admin/affiliates/:id/payout — pay due commissions for one affiliate. */
+    public function payout_account($account_id) {
+        if ($this->input->method(true) !== 'POST') show_404();
+        $this->require_perm('affiliates.manage');
+
+        $account = $this->Referral_account_model->find_by_id((int)$account_id);
+        if (!$account) show_404();
+
+        $result = $this->affiliateservice->pay_due_for_account((int)$account->id, 500);
+        $this->Audit_log_model->record(
+            $this->current_user->id, 'affiliate.payout_user', 'referral_accounts', (string)$account->id,
+            null, $result, $this->input->ip_address(), $this->input->user_agent(), $this->request_id
+        );
+
+        if (!empty($result['disabled'])) {
+            $this->session->set_flashdata('error', 'The affiliate program is disabled.');
+        } elseif (empty($result['ok'])) {
+            $this->session->set_flashdata('error', $result['error'] ?? 'Could not run payout for this affiliate.');
+        } elseif ((int)$result['paid'] === 0) {
+            $this->session->set_flashdata('error', sprintf(
+                'No payable commissions for this affiliate. %d skipped (below minimum or not ready).',
+                (int)$result['skipped']
+            ));
+        } else {
+            $this->session->set_flashdata('success', sprintf(
+                'Paid %d commission(s) totalling %s to this affiliate. %d skipped.',
+                (int)$result['paid'], marvy_money($result['amount']), (int)$result['skipped']
+            ));
+        }
+        redirect('admin/affiliates');
+    }
+
     /** Program-wide totals for the header cards. */
     private function program_totals() {
         $row = $this->db
