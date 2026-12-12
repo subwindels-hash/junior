@@ -112,8 +112,7 @@ $site_name = function_exists('marvy_site_name') ? marvy_site_name() : 'Windels S
     </table>
     </div>
     <p class="muted text-sm mt-3">
-      Deposited wallet funds cannot be withdrawn — only referral and campaign earnings are payable.
-      The two balances are separate ledgers.
+      Wallet balance and earnings balance are separate ledgers.
     </p>
   </div>
 

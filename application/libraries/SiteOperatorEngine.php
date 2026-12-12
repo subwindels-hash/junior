@@ -114,7 +114,7 @@ class SiteOperatorEngine {
 
             case 'about':
                 return $this->ok('about',
-                    SiteOperatorKnowledge::site_name().' is a prepaid reseller panel for social-media services, Nigerian VTU and bills, virtual numbers, identity lookups, gift cards and a platform-owned marketplace. You add funds to a wallet and spend that balance here — there are no customer withdrawals. Start by creating an account, then browse Services or open Pricing.',
+                    SiteOperatorKnowledge::site_name().' is a prepaid reseller panel for social-media services, Nigerian VTU and bills, virtual numbers, identity lookups, gift cards and a platform-owned marketplace. You add funds to a wallet and spend that balance here. Start by creating an account, then browse Services or open Pricing.',
                     $this->nav('services', 'pricing', 'register', 'about'));
 
             case 'register':
@@ -136,7 +136,7 @@ class SiteOperatorEngine {
                 return $this->pricing_reply();
             case 'wallet':
                 return $this->ok('wallet',
-                    'The wallet is a spending balance in the panel base currency (₦ unless the operator changes it). Add funds from the dashboard. There are no customer withdrawals. Default deposit minimum is ₦500.',
+                    'The wallet is a spending balance in the panel base currency (₦ unless the operator changes it). Add funds from the dashboard. Default deposit minimum is ₦500.',
                     $this->nav('pricing', 'dashboard/add-funds'));
 
             case 'services':
@@ -170,7 +170,7 @@ class SiteOperatorEngine {
 
             case 'terms':
                 return $this->ok('terms',
-                    'The Terms of Service cover accounts, prepaid wallet billing, acceptable use, the on-site assistant, and disclaimers. The wallet is a spending balance — leftover deposits are not paid out as cash. Jurisdiction clauses are marked for the operator’s counsel. Open the Terms page for the full text.',
+                    'The Terms of Service cover accounts, prepaid wallet billing, acceptable use, the on-site assistant, and disclaimers. Jurisdiction clauses are marked for the operator’s counsel. Open the Terms page for the full text.',
                     $this->nav('terms', 'acceptable-use', 'refund-policy'));
 
             case 'design_system':
@@ -280,7 +280,7 @@ class SiteOperatorEngine {
         $lines[] = 'Default deposit minimum is ₦500. Volume groups are assigned by staff, not purchased at checkout.';
         return $this->ok('pricing', implode("\n", $lines),
             $this->nav('pricing', 'contact', 'register'),
-            array('Can I withdraw wallet funds?', 'How do volume discounts work?', 'What payment methods can I use?'));
+            array('How do refunds work?', 'How do volume discounts work?', 'What payment methods can I use?'));
     }
 
     private function product_overview() {

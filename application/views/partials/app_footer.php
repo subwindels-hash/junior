@@ -23,7 +23,7 @@ $links[] = array('refund-policy', 'Refunds');
 <footer class="ws-app-footer">
   <div class="row justify-between" style="gap:1rem;flex-wrap:wrap;align-items:center">
     <div>
-      <p class="muted text-sm mb-0">&copy; <?=date('Y')?> <?=htmlspecialchars($site_name)?>. Prepaid wallet — balances are spent on the panel, not withdrawn.</p>
+      <p class="muted text-sm mb-0">&copy; <?=date('Y')?> <?=htmlspecialchars($site_name)?>. Prepaid wallet — balances are spent on the panel.</p>
       <p class="muted text-xs mb-0 ws-footer-credit">Proudly designed by
         <a href="https://wa.me/2348032603032" target="_blank" rel="noopener noreferrer"
            aria-label="Chat with WIL on WhatsApp (+234 803 260 3032)"><strong>WIL</strong></a>.</p>

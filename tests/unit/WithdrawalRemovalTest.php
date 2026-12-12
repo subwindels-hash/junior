@@ -223,12 +223,11 @@ class WithdrawalRemovalTest extends TestCase
                 basename($file).' must not expose a v1 withdrawal path');
         }
 
-        // And the page must state plainly that deposits are not withdrawable,
-        // so nobody reads the earnings section and assumes their topped-up
-        // balance can be cashed out.
+        // And the page must keep the two ledgers clearly apart.
         $main = file_get_contents(self::$root.'/application/views/api/docs.php');
-        $this->assertStringContainsString('Deposited wallet funds cannot be withdrawn', $main,
-            'the docs must say deposits are not withdrawable');
+        $this->assertStringContainsString('separate ledgers', $main,
+            'the docs must keep the wallet and earnings ledgers apart');
+        $this->assertStringNotContainsStringIgnoringCase('cannot be withdrawn', $main);
     }
 
     public function testNoAssetOrUploadReferencesWithdrawals()

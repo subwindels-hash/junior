@@ -8,21 +8,21 @@ if (!class_exists('SiteOperatorKnowledge', false)) {
   <div class="container" style="max-width:760px">
     <p class="ws-kicker">Legal</p>
     <h1>Refund Policy</h1>
-    <p class="ws-lede">Refunds on Windels Social Panel return value to the prepaid wallet. They are not bank payouts. This page follows what the order engines actually do.</p>
+    <p class="ws-lede">Refunds on Windels Social Panel return value to the prepaid wallet. This page follows what the order engines actually do.</p>
     <p class="hint">Effective <?=htmlspecialchars(SiteOperatorKnowledge::EFFECTIVE_DATE)?> · Last updated <?=htmlspecialchars(SiteOperatorKnowledge::UPDATED_DATE)?></p>
   </div>
 </section>
 
 <section class="ws-section-sm">
   <div class="container ws-prose">
-    <h2>Wallet, not cash-out</h2>
-    <p>When a refund is due, the amount is credited back to your panel wallet — your spending balance — through the ledger. The software does not offer customer withdrawals of leftover deposits. Affiliate commissions are a separate programme and are not a refund of deposits.</p>
+    <h2>Wallet refunds</h2>
+    <p>When a refund is due, the amount is credited back to your panel wallet — your spending balance — through the ledger. Affiliate commissions are a separate programme and are not a refund of deposits.</p>
 
     <h2>Social-media orders</h2>
     <ul>
       <li><strong>Partial delivery.</strong> If a provider completes only part of the quantity and partial refunds are enabled, the undelivered quantity is credited to the wallet and the order is marked PARTIAL.</li>
       <li><strong>Cancellation.</strong> You may request a cancel only when the service supports it and the order is still in a cancellable state. Completed work is not cancelled.</li>
-      <li><strong>Refill.</strong> A refill is additional fulfilment, not a cash refund. Use it when the service is marked Refill and you are still inside the refill window.</li>
+      <li><strong>Refill.</strong> A refill is additional fulfilment of the same order. Use it when the service is marked Refill and you are still inside the refill window.</li>
     </ul>
 
     <h2>VTU, numbers, identity and gift cards</h2>

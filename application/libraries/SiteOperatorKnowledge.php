@@ -187,7 +187,7 @@ class SiteOperatorKnowledge {
                 'capabilities' => array(
                     'Bank transfer, card and dedicated virtual-account funding where enabled',
                     'Prices locked at checkout; automatic refunds for failed and partial orders',
-                    'Full transaction history. The wallet is a spending balance and cannot be withdrawn',
+                    'Full transaction history and a running balance',
                 ),
             ),
             array(
@@ -212,7 +212,7 @@ class SiteOperatorKnowledge {
     public static function how_it_works() {
         return array(
             array('Create an account', 'Register with a username, email and password. A wallet in the panel base currency is created automatically. Email verification may be required before some actions.'),
-            array('Add funds', 'Deposit through a payment method the operator has enabled (manual bank transfer is available by default; card and regional gateways are enabled only after credentials are configured). The wallet is a spending balance — deposits cannot be withdrawn.'),
+            array('Add funds', 'Deposit through a payment method the operator has enabled (manual bank transfer is available by default; card and regional gateways are enabled only after credentials are configured). The wallet is a spending balance.'),
             array('Place an order', 'Choose a service or product, confirm the frozen price, and pay from the wallet. The panel records a ledger entry and submits the order to the connected provider when one is configured.'),
             array('Track and follow up', 'Watch status in the dashboard. Request a refill or cancellation when the service supports it. Partial deliveries refund the undelivered quantity to the wallet. Open a ticket if you need a human.'),
         );
@@ -334,7 +334,7 @@ class SiteOperatorKnowledge {
     private static function core_faqs() {
         return array(
             // General
-            array('category' => 'General', 'q' => 'What is '.self::site_name().'?', 'a' => self::site_name().' is a prepaid platform for social-media growth services, Nigerian VTU and bills, virtual numbers, NIN/BVN identity checks, buying and selling gift cards, a platform-owned marketplace, a referral programme and a reseller API. You add funds to a wallet and spend that balance inside the panel. The wallet itself cannot be withdrawn; gift-card sales can be paid to your bank when bank payouts are switched on.'),
+            array('category' => 'General', 'q' => 'What is '.self::site_name().'?', 'a' => self::site_name().' is a prepaid platform for social-media growth services, Nigerian VTU and bills, virtual numbers, NIN/BVN identity checks, buying and selling gift cards, a platform-owned marketplace, a referral programme and a reseller API. You add funds to a wallet and spend that balance inside the panel. Gift-card sales can be paid to your bank when bank payouts are switched on.'),
             array('category' => 'General', 'q' => 'Who is it for?', 'a' => 'Creators placing occasional orders, agencies running many orders, and resellers who want an API. Staff use a separate admin area to run catalogue, providers, payments and support.'),
             array('category' => 'General', 'q' => 'Do I need a subscription?', 'a' => 'No. Accounts are free to open. You pay for the services and products you order from a prepaid wallet. There is no public monthly SaaS plan.'),
             array('category' => 'General', 'q' => 'Which currency is used?', 'a' => 'The base currency is the accounting currency for wallet settlement, orders and the ledger. The default display currency is what customers pay when adding funds through Manual / Bank Transfer or Fundsvera; the confirmed deposit is converted to its base-currency settlement amount at the rate locked when it was opened.'),
@@ -364,7 +364,7 @@ class SiteOperatorKnowledge {
             array('category' => 'Pricing and billing', 'q' => 'How does pricing work?', 'a' => 'SMM services publish a rate, usually per 1,000 units. Your payable amount is quantity × resolved rate, frozen at checkout. VTU, numbers, identity, gift cards and marketplace items use their own product prices. There is no public flat monthly fee.'),
             array('category' => 'Pricing and billing', 'q' => 'What payment methods can I use?', 'a' => 'Manual / bank transfer is available by default. Stripe, PayPal, Paystack, Flutterwave, Razorpay and CoinPayments exist in the software and stay disabled until the operator adds live credentials. Never assume a gateway is active just because this documentation names it.'),
             array('category' => 'Pricing and billing', 'q' => 'What is the minimum deposit?', 'a' => 'The default minimum is ₦500 and the default maximum is ₦5,000,000. The operator can change both in settings.'),
-            array('category' => 'Pricing and billing', 'q' => 'Can I withdraw wallet funds?', 'a' => 'Not deposits. Money you add is a spending balance for purchases on this panel. Money you earn is handled separately: gift cards you sell can be paid to your own bank account where bank payouts are switched on, and referral commissions are paid according to the referral settings (wallet credit, or a bank payout when cash payouts are open).'),
+            array('category' => 'Pricing and billing', 'q' => 'Can I withdraw wallet funds?', 'a' => 'Money you add is a spending balance for purchases on this panel. Money you earn is handled separately: gift cards you sell can be paid to your own bank account where bank payouts are switched on, and referral commissions are paid according to the referral settings (wallet credit, or a bank payout when cash payouts are open).'),
             array('category' => 'Pricing and billing', 'q' => 'How do volume discounts work?', 'a' => 'Staff can assign Silver, Gold or Reseller price groups, or a per-user override. Those rates apply automatically at checkout. They are not purchased as a plan.'),
             array('category' => 'Pricing and billing', 'q' => 'When do I get a refund?', 'a' => 'Undelivered quantities on partial SMM orders return to the wallet. Failed VTU, number, identity or gift-card purchases are refunded when the relevant engine marks them failed or abandoned. Discretionary refunds go through support. See the Refund Policy.'),
 

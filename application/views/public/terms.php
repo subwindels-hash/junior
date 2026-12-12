@@ -119,7 +119,7 @@ $toc = array(
       <p>Orders may be fulfilled by SMM panels, VTpass or another VTU adapter, 5sim or another number adapter, Dojah or another identity adapter, Reloadly or another gift-card adapter, and the payment gateways the operator has enabled. Those vendors have their own terms. The panel is not those vendors, and a failure at a vendor is not automatically a breach by the operator.</p>
 
       <h2 id="payments">10. Payments and billing</h2>
-      <p>The service is prepaid. You add funds through an enabled payment method; the wallet is credited after the payment is verified. Charges for orders and lookups are taken from that wallet through the ledger at the price frozen at checkout. There is no public recurring subscription to cancel. The wallet is a spending balance: the software does not offer customer withdrawals of leftover deposits.</p>
+      <p>The service is prepaid. You add funds through an enabled payment method; the wallet is credited after the payment is verified. Charges for orders and lookups are taken from that wallet through the ledger at the price frozen at checkout. There is no public recurring subscription to cancel. The wallet is a spending balance for orders and lookups on the panel.</p>
       <p>Manual bank transfer ships enabled. Stripe, PayPal, Paystack, Flutterwave, Razorpay and CoinPayments exist in the software and process data only if the operator turns them on.</p>
 
       <h2 id="refunds">11. Refunds and cancellations</h2>

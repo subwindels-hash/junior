@@ -177,7 +177,7 @@ $marvy = ['panel' =&gt; 'ready'];</code></pre>
     <div class="tab-panel mt-4">Tab panels hide with the native <code>hidden</code> attribute.</div>
     <details class="accordion-item mt-4" open>
       <summary>How are refunds paid?</summary>
-      <div class="accordion-body">Back to the prepaid wallet, never as a silent cash withdrawal.</div>
+      <div class="accordion-body">Back to the prepaid wallet.</div>
     </details>
   </section>
 

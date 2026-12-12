@@ -14,13 +14,13 @@ const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 
 const faqs = [
-  ['General', 'What is Windels Social Panel?', 'A prepaid reseller platform for SMM, Nigerian VTU, virtual numbers, identity lookups, gift cards and a platform-owned marketplace. The wallet is a spending balance — there are no customer withdrawals.'],
+  ['General', 'What is Windels Social Panel?', 'A prepaid reseller platform for SMM, Nigerian VTU, virtual numbers, identity lookups, gift cards and a platform-owned marketplace. The wallet is a spending balance for orders and purchases.'],
   ['General', 'Do I need a subscription?', 'No. Accounts are free. You pay published rates from a prepaid wallet. There is no public monthly SaaS plan.'],
   ['Accounts', 'How do I create an account?', 'Register with a username, email and password (at least 8 characters) and accept the Terms. A wallet is created automatically.'],
   ['Accounts', 'I forgot my password.', 'Use Forgot password. If an account matches we email a reset link. The confirmation is the same either way so addresses cannot be probed.'],
   ['Services', 'What can I order?', 'The live SMM catalogue is on /services. Signed-in customers can also use VTU, numbers, identity, gift cards and the marketplace when those products are priced.'],
   ['Pricing and billing', 'How does pricing work?', 'You add funds and pay the published rate for each service. Volume groups (Silver, Gold, Reseller) are assigned by staff. Default deposit minimum is ₦500.'],
-  ['Pricing and billing', 'Can I withdraw wallet funds?', 'No. The wallet is a spending balance for purchases on this panel.'],
+  ['Pricing and billing', 'Can I withdraw wallet funds?', 'The wallet is a spending balance for purchases on this panel.'],
   ['Security', 'Is the site assistant a cloud AI?', 'No. It is an embedded operational engine. It does not call a third-party AI API and cannot place orders.'],
   ['Technical support', 'How do I contact support?', 'Use the contact form. Signed-in customers get a ticket. Include the public order ID.'],
   ['Administrators', 'Where do staff sign in?', 'Use /admin/login. Customer accounts are refused after the password check.'],
@@ -80,7 +80,7 @@ function layout(title, desc, body, extra = '') {
 <div class="ws-announce" role="region" aria-label="Announcements" tabindex="0" data-announce data-announce-interval="9000">
   <div class="ws-announce-viewport">
     <div class="ws-announce-slides">
-      <div class="ws-announce-slide is-active">Prepaid wallet: add funds and spend on services — leftover deposits cannot be withdrawn.</div>
+      <div class="ws-announce-slide is-active">Prepaid wallet: add funds and spend on services, all from one balance.</div>
       <div class="ws-announce-slide">New here? Create an account, then browse Services or read Pricing.</div>
       <div class="ws-announce-slide">Need help? Open the FAQ, send a Contact message, or ask the on-site assistant.</div>
       <div class="ws-announce-slide">Staff sign in at Admin login. Customer passwords cannot open the back office.</div>
@@ -201,7 +201,7 @@ const pages = {
       <h2 class="text-center">How it works</h2>
       <div class="grid grid-4 mt-4">
         <article class="card"><div class="badge badge-brand">01</div><h3 class="card-title">Create an account</h3><p class="muted">Username, email, password. A wallet is created automatically.</p></article>
-        <article class="card"><div class="badge badge-brand">02</div><h3 class="card-title">Add funds</h3><p class="muted">Deposit through an enabled method. No customer withdrawals.</p></article>
+        <article class="card"><div class="badge badge-brand">02</div><h3 class="card-title">Add funds</h3><p class="muted">Deposit through an enabled method and spend the balance on the panel.</p></article>
         <article class="card"><div class="badge badge-brand">03</div><h3 class="card-title">Place an order</h3><p class="muted">Rates freeze at checkout. The ledger records the debit.</p></article>
         <article class="card"><div class="badge badge-brand">04</div><h3 class="card-title">Track and follow up</h3><p class="muted">Refill, cancel or open a ticket when the service allows it.</p></article>
       </div>
@@ -308,7 +308,7 @@ const pages = {
 
   '/terms': () => legal('Terms of Service', ['Acceptance of terms','Eligibility','Account registration','Account security','Payments and billing','On-site assistant','Disclaimers','Governing law (counsel review)']),
   '/privacy': () => legal('Privacy Policy', ['Information collected','How information is used','Cookies','Security measures','Retention','Your rights','Children']),
-  '/refund-policy': () => legal('Refund Policy', ['Wallet, not cash-out','Partial SMM deliveries','Failed automated purchases','Deposits']),
+  '/refund-policy': () => legal('Refund Policy', ['Wallet refunds','Partial SMM deliveries','Failed automated purchases','Deposits']),
   '/acceptable-use': () => legal('Acceptable Use', ['You may','You may not','Enforcement']),
   '/blog': () => layout('Blog', 'Guides and product updates.',
     `<section class="ws-page-hero"><div class="container text-center"><h1>Blog</h1><p class="muted">Guides, product updates, and reseller tips.</p></div></section>
@@ -372,7 +372,7 @@ function legal(title, sections) {
       ['Eligibility', 'You must be able to form a binding contract. The service is not directed at children under 16, or the higher age required in your country.'],
       ['Account registration', 'You provide a unique username, a working email and a password of at least eight characters. A wallet in the panel base currency is created with the account.'],
       ['Account security', 'Keep passwords and API keys confidential. Enable TOTP if you handle significant balance. Logout is POST-only with a CSRF token.'],
-      ['Payments and billing', 'The service is prepaid. The wallet is a spending balance: the software does not offer customer withdrawals of leftover deposits.'],
+      ['Payments and billing', 'The service is prepaid. The wallet is a spending balance for orders and lookups on the panel.'],
       ['On-site assistant', 'The embedded assistant is a local operational engine. It is not a generative cloud model and cannot place orders or move funds.'],
       ['Disclaimers', 'The service is provided as is. Social-platform outcomes, SMS delivery and vendor matches are outside the operator’s sole control.'],
       ['Governing law', 'Requires review by the operator’s legal counsel. Until a jurisdiction is designated, notices go to the configured support email.'],
@@ -387,7 +387,7 @@ function legal(title, sections) {
       ['Children', 'The service is not directed at children under 16. Contact us to delete an account opened by a child.'],
     ],
     'Refund Policy': [
-      ['Wallet, not cash-out', 'Refunds return value to the prepaid wallet through the ledger. They are not bank payouts.'],
+      ['Wallet refunds', 'Refunds return value to the prepaid wallet through the ledger.'],
       ['Partial SMM deliveries', 'Undelivered quantity can be credited when partial refunds are enabled. Completed work is not cancelled.'],
       ['Failed automated purchases', 'VTU, numbers, identity and gift-card engines credit the wallet when they mark a job failed or abandoned. Revealed codes are completed products.'],
       ['Deposits', 'A verified deposit is wallet balance. Chargebacks may lead to account suspension.'],
@@ -478,7 +478,7 @@ function assistantReply(message) {
       [{label:'View Pricing', href:'/pricing'}]);
   }
   if (/withdraw|wallet|add fund/.test(q)) {
-    return ok('Your wallet is a spending balance. Add funds from the dashboard. There are no customer withdrawals.',
+    return ok('Your wallet is a spending balance for orders and purchases. Add funds from the dashboard.',
       [{label:'View Pricing', href:'/pricing'}]);
   }
   if (/admin|staff/.test(q)) {
