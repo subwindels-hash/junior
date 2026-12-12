@@ -81,10 +81,25 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
       </select>
     </div>
   </div>
-  <label class="label" for="image">Shelf image (optional)</label>
-  <?php if ($l && !empty($l->image)): ?><div class="mb-2"><img alt="" src="<?=base_url($l->image)?>" style="width:6rem;height:6rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.5rem;display:block;padding:.25rem"></div><?php endif; ?>
-  <input class="input mb-3" id="image" name="image" type="file" accept="image/*">
-  <p class="text-xs muted mb-3">Uploaded images are validated and re-encoded before being stored.</p>
+  <label class="label" for="images">Shelf images (optional)</label>
+  <?php if (!empty($listing_images)): ?>
+    <div class="row mb-2" style="gap:.75rem;flex-wrap:wrap;align-items:flex-start">
+      <?php foreach ($listing_images as $idx => $img): ?>
+        <div style="width:7.5rem">
+          <img alt="" src="<?=base_url($img->storage_key)?>" style="width:7.5rem;height:7.5rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border:1px solid var(--slate-200,#e2e8f0);border-radius:.5rem;display:block;padding:.25rem">
+          <label class="text-xs muted mt-1" style="display:flex;gap:.35rem;align-items:center;cursor:pointer">
+            <input type="checkbox" name="remove_image_ids[]" value="<?=(int)$img->id?>">
+            Remove
+          </label>
+          <?php if ($idx === 0): ?><div class="text-xs muted">Primary</div><?php endif; ?>
+        </div>
+      <?php endforeach; ?>
+    </div>
+  <?php elseif ($l && !empty($l->image)): ?>
+    <div class="mb-2"><img alt="" src="<?=base_url($l->image)?>" style="width:6rem;height:6rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.5rem;display:block;padding:.25rem"></div>
+  <?php endif; ?>
+  <input class="input mb-3" id="images" name="images[]" type="file" accept="image/*" multiple>
+  <p class="text-xs muted mb-3">You can select more than one image. Uploaded images are validated and re-encoded before being stored. The first image is used as the main shelf image.</p>
   <label class="row mb-4" style="gap:.5rem;align-items:center">
     <input type="checkbox" name="is_featured" value="1" <?=$l && (int)$l->is_featured === 1 ? 'checked' : ''?>>
     <span>Show on the storefront's featured shelf</span>

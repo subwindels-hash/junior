@@ -58,6 +58,11 @@ class MarketplaceService {
         $title = trim((string)($input['title'] ?? ''));
         $category = strtoupper(trim((string)($input['category'] ?? '')));
         $description = trim((string)($input['description'] ?? ''));
+        // Rich-text description: sanitize server-side (allow-list) and validate
+        // length on the plain-text content so tags can't bloat/bypass the limit.
+        $this->ci->load->library('ContentService');
+        $description = trim((string)$this->ci->contentservice->sanitize_html($description));
+        $description_text = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($description), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
         $price = $this->money($input['price'] ?? 0);
         $promo_price = ($input['promo_price'] ?? '') === '' ? null : $this->money($input['promo_price']);
         $currency = strtoupper(trim((string)($input['currency'] ?? ($listing->currency ?? marvy_base_currency()))));
@@ -65,7 +70,24 @@ class MarketplaceService {
         $stock = ($input['stock'] ?? '') === '' ? null : (int)$input['stock'];
         $product_type = strtoupper(trim((string)($input['product_type'] ?? 'DIGITAL')));
         $is_featured = !empty($input['is_featured']) ? 1 : 0;
-        $image = ($input['image'] ?? '') !== '' ? trim((string)$input['image']) : null;
+        // Backward compat: single image key. Prefer new_images[] when present.
+        $legacy_image = ($input['image'] ?? '') !== '' ? trim((string)$input['image']) : null;
+        $new_images = array();
+        if (!empty($input['new_images']) && is_array($input['new_images'])) {
+            foreach ($input['new_images'] as $img) {
+                $img = trim((string)$img);
+                if ($img !== '') $new_images[] = $img;
+            }
+        } elseif ($legacy_image !== null) {
+            $new_images[] = $legacy_image;
+        }
+        $remove_image_ids = array();
+        if (!empty($input['remove_image_ids']) && is_array($input['remove_image_ids'])) {
+            foreach ($input['remove_image_ids'] as $rid) {
+                $rid = (int)$rid;
+                if ($rid >= 0) $remove_image_ids[] = $rid;
+            }
+        }
 
         if (mb_strlen($title) < 5 || mb_strlen($title) > 120) {
             return $this->err('Title must be between 5 and 120 characters', 'BAD_TITLE');
@@ -106,7 +128,6 @@ class MarketplaceService {
             'product_type' => $product_type,
             'is_featured' => $is_featured,
         );
-        if ($image !== null) $fields['image'] = $image;
         // Staff listings are trusted: they go straight to the shelf instead of
         // an approval queue, with the acting operator stamped as approver.
         if (!$listing) {
@@ -128,6 +149,11 @@ class MarketplaceService {
             $before = null;
             $action = 'marketplace.listing.create';
         }
+
+        // Shelf images: append new uploads, apply removals, then sync the
+        // denormalized primary `image` column for backward-compatible displays.
+        $this->sync_listing_images($id, $new_images, $remove_image_ids);
+
         $saved = $this->ci->Marketplace_listing_model->find_id($id);
         $this->audit($user_id, $action, 'marketplace_listing', $saved->public_id, $before,
             array('status' => $saved->status, 'price' => $saved->price,
@@ -946,6 +972,81 @@ class MarketplaceService {
 
     private function money($value) {
         return number_format((float)$value, 8, '.', '');
+    }
+
+    /**
+     * Sync gallery images for a listing and keep the denormalized primary
+     * `image` column in step with the first remaining gallery image.
+     */
+    private function sync_listing_images($listing_id, array $new_images, array $remove_image_ids) {
+        $this->ci->load->model(array('Marketplace_listing_image_model', 'Marketplace_listing_model'));
+        $listing = $this->ci->Marketplace_listing_model->find_id($listing_id);
+        if (!$listing) return;
+
+        $remove_lookup = array();
+        foreach ($remove_image_ids as $rid) { $remove_lookup[(int)$rid] = true; }
+        $remove_legacy = isset($remove_lookup[0]);
+
+        // If the gallery table is not available yet (migration pending), fall
+        // back to the legacy single-image column so listing saves don't break.
+        if (!$this->ci->db->table_exists('marketplace_listing_images')) {
+            if (!empty($new_images)) {
+                $this->ci->Marketplace_listing_model->update_fields($listing_id, array('image' => $new_images[0]));
+            } elseif ($remove_legacy) {
+                $this->ci->Marketplace_listing_model->update_fields($listing_id, array('image' => null));
+            }
+            return;
+        }
+
+        $existing = $this->ci->Marketplace_listing_image_model->for_listing($listing_id);
+
+        // Backward compat: legacy listings stored a single image on the
+        // marketplace_listings row with no gallery rows. Seed it so it can be
+        // managed/ordered/removed like any other gallery image (unless the
+        // admin is explicitly removing that legacy image in this same save).
+        if (empty($existing) && !empty($listing->image) && !$remove_legacy) {
+            $this->ci->Marketplace_listing_image_model->create(array(
+                'listing_id' => (int)$listing_id,
+                'storage_key' => (string)$listing->image,
+                'sort_order' => 0,
+            ));
+            $existing = $this->ci->Marketplace_listing_image_model->for_listing($listing_id);
+        }
+
+        // Remove selected existing images (scoped to this listing).
+        if (!empty($remove_lookup)) {
+            foreach ($existing as $row) {
+                if (isset($remove_lookup[(int)$row->id])) {
+                    $this->ci->Marketplace_listing_image_model->delete_id($row->id, $listing_id);
+                }
+            }
+            $existing = $this->ci->Marketplace_listing_image_model->for_listing($listing_id);
+        }
+
+        // Append newly uploaded images after existing ones.
+        $max_sort = 0;
+        foreach ($existing as $row) {
+            $max_sort = max($max_sort, (int)$row->sort_order);
+        }
+        foreach ($new_images as $key) {
+            $max_sort++;
+            $this->ci->Marketplace_listing_image_model->create(array(
+                'listing_id' => (int)$listing_id,
+                'storage_key' => $key,
+                'sort_order' => $max_sort,
+            ));
+        }
+
+        $remaining = $this->ci->Marketplace_listing_image_model->for_listing($listing_id);
+
+        // No gallery rows, no changes requested: preserve the existing legacy
+        // primary image (e.g. migration not backfilled yet / no-op save).
+        if (empty($remaining) && empty($new_images) && empty($remove_image_ids) && !empty($listing->image)) {
+            return;
+        }
+
+        $primary = !empty($remaining) ? $remaining[0]->storage_key : null;
+        $this->ci->Marketplace_listing_model->update_fields($listing_id, array('image' => $primary));
     }
 
     private function err($message, $code) {

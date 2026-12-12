@@ -5,7 +5,26 @@ $effective_price = $on_sale ? $listing->promo_price : $listing->price;
 <div class="row mb-4" style="gap:.5rem"><a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/marketplace')?>">← Marketplace</a></div>
 <div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:1rem">
   <div class="card">
-    <?php if (!empty($listing->image)): ?><img alt="<?=htmlspecialchars($listing->title)?>" src="<?=base_url($listing->image)?>" style="width:100%;max-height:18rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.5rem;display:block;padding:.75rem" class="mb-4"><?php endif; ?>
+    <?php
+      $gallery = (!empty($listing_images) && is_array($listing_images)) ? $listing_images : array();
+      if (empty($gallery) && !empty($listing->image)) {
+          $gallery = array((object)array('storage_key' => $listing->image));
+      }
+    ?>
+    <?php if (!empty($gallery)): ?>
+      <div class="mb-4" data-product-gallery>
+        <img data-gallery-main alt="<?=htmlspecialchars($listing->title)?>" src="<?=base_url($gallery[0]->storage_key)?>" style="width:100%;max-height:18rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.5rem;display:block;padding:.75rem">
+        <?php if (count($gallery) > 1): ?>
+          <div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.75rem">
+            <?php foreach ($gallery as $gi => $gimg): ?>
+              <button type="button" class="product-gallery-thumb <?=$gi === 0 ? 'is-active' : ''?>" data-gallery-thumb data-gallery-src="<?=htmlspecialchars(base_url($gimg->storage_key))?>" aria-label="View image <?=$gi + 1?>">
+                <img alt="" src="<?=base_url($gimg->storage_key)?>" style="width:4.25rem;height:4.25rem;object-fit:contain;display:block;padding:.2rem;border-radius:.35rem">
+              </button>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
     <span class="badge badge-default"><?=htmlspecialchars($listing->category)?></span>
     <span class="badge badge-default"><?=$listing->product_type === 'PHYSICAL' ? 'Physical product' : 'Digital product'?></span>
     <?php if ((int)$listing->is_featured === 1): ?><span class="badge badge-warning">Featured</span><?php endif; ?>
@@ -44,3 +63,4 @@ $effective_price = $on_sale ? $listing->promo_price : $listing->price;
     <p class="text-xs muted">The final price is always the server-side catalogue price. Your payment remains secured until you accept delivery or the escrow window closes.</p>
   </aside>
 </div>
+<script src="<?=base_url('assets/js/product-gallery.js')?>"></script>
