@@ -318,8 +318,9 @@ class SettingsService {
             'earnings_min_payout' => array('money', 'referrals', 'Minimum payout',
                 'The smallest cash payout the platform will process.', '1000.00000000'),
             'earnings_payouts_enabled' => array('bool', 'referrals', 'Allow cash payouts',
-                'Off still lets users convert earnings into wallet credit. Confirm your licensing, KYC '
-                .'and tax obligations before turning cash payouts on.', false),
+                'On lets users withdraw available earnings (including affiliate commissions) to a bank account. '
+                .'Off still lets users convert earnings into wallet credit. Confirm your licensing, KYC and tax '
+                .'obligations for cash payouts.', true),
 
             'api_enabled' => array('bool', 'api', 'Enable the reseller API',
                 'Off returns a 503 for every /api/v1 call without revoking any keys.', true),

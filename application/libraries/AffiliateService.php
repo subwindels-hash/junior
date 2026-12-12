@@ -16,13 +16,15 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  *      from the order charge and the account's commission percent. It is
  *      idempotent on (referral_id, order_id).
  *   4. **Payout** — `pay()` moves PENDING → PAID and credits the referrer's
- *      wallet through LedgerService with a deterministic idempotency key. The
- *      status UPDATE is a compare-and-set, so a double run credits once.
+ *      earnings balance (AVAILABLE) through EarningsService with a deterministic
+ *      idempotency key, so the user can withdraw to bank or convert to wallet
+ *      credit via the normal payout flow. The status UPDATE is a compare-and-set,
+ *      so a double run credits once.
  *   5. **Reversal** — `reverse_for_order()` voids unpaid commissions when the
  *      underlying order is refunded/canceled.
  *
  * Money is DECIMAL-as-string end to end; this library never touches `wallets`
- * directly — LedgerService remains the only writer (§24/25/56).
+ * directly — commission payouts go to the earnings ledger (EarningsService).
  */
 class AffiliateService {
 
@@ -211,11 +213,14 @@ class AffiliateService {
     /* ------------------------------------------------------------------ */
 
     /**
-     * Pay a single PENDING commission into the referrer's wallet.
+     * Pay a single PENDING commission into the referrer's earnings balance.
      *
-     * The status UPDATE is claimed first (compare-and-set) so two concurrent
-     * workers cannot both credit; the ledger call additionally carries a
-     * deterministic idempotency key as a second line of defence.
+     * Credits the earnings ledger (AVAILABLE immediately, because the affiliate
+     * hold window was already enforced before this row became payable) so the
+     * referrer can withdraw to bank or convert to wallet credit via the normal
+     * earnings/payout flow. The commission row is claimed with a compare-and-set
+     * so two workers cannot both credit it; the earnings credit is also
+     * idempotent on the same deterministic key.
      *
      * @return array{ok:bool,error?:string,code?:string,amount?:string}
      */
@@ -231,23 +236,42 @@ class AffiliateService {
         $referral = $this->ci->Referral_model->find_by_id($commission->referral_id);
         if (!$referral) return array('ok'=>false,'error'=>'Referral not found','code'=>'NO_REFERRAL');
 
-        $wallet = $this->ci->Wallet_model->for_user($referral->referrer_id);
-        if (!$wallet) return array('ok'=>false,'error'=>'Referrer wallet not found','code'=>'NO_WALLET');
-
         $idem = 'referral:commission:'.$commission->id;
-        $credit = $this->ci->ledgerservice->credit(
-            $wallet->id, (string)$commission->amount, 'REFERRAL_BONUS',
-            'ReferralCommission', (string)$commission->id, $idem,
-            array('referral_id' => (int)$commission->referral_id, 'order_id' => $commission->order_id)
-        );
+
+        // Backward-compat: if the legacy wallet-credit path already posted the
+        // wallet transaction (crash window before mark_paid), finalise the
+        // commission without creating a duplicate earning.
+        $legacy_wt = $this->wallet_transaction_id($idem);
+        if ($legacy_wt !== null) {
+            if (!$this->ci->Referral_commission_model->mark_paid($commission->id, $legacy_wt)) {
+                return array('ok'=>false,'error'=>'Already claimed','code'=>'RACE_LOST');
+            }
+            $this->ci->Referral_account_model->add_totals(
+                $referral->referral_account_id, 0, (string)$commission->amount, (string)$commission->amount
+            );
+            $this->notify($referral->referrer_id, $commission);
+            return array('ok'=>true,'amount'=>(string)$commission->amount,'wallet_transaction_id'=>$legacy_wt,'legacy'=>true);
+        }
+
+        $this->ci->load->library('EarningsService');
+        $credit = $this->ci->earningsservice->credit(array(
+            'user_id'         => (int)$referral->referrer_id,
+            'source'          => 'AFFILIATE_COMMISSION',
+            'amount'          => (string)$commission->amount,
+            'hold_hours'      => 0,
+            'description'     => 'Affiliate commission #'.(int)$commission->id,
+            'idempotency_key' => $idem,
+            'suppress_notify' => true,
+        ));
         if (empty($credit['ok'])) {
             return array('ok'=>false,'error'=>$credit['error'] ?? 'Credit failed','code'=>'CREDIT_FAILED');
         }
 
-        $wt_id = $this->wallet_transaction_id($idem);
-        if (!$this->ci->Referral_commission_model->mark_paid($commission->id, $wt_id)) {
-            // Another worker claimed it between our read and write; the ledger
-            // call above was a no-op thanks to the idempotency key.
+        // wallet_transaction_id column is kept for legacy rows/FK shape; store
+        // NULL for earnings-ledger payouts.
+        if (!$this->ci->Referral_commission_model->mark_paid($commission->id, null)) {
+            // Another worker claimed it between our read and write; the earnings
+            // credit above is idempotent on the same key.
             return array('ok'=>false,'error'=>'Already claimed','code'=>'RACE_LOST');
         }
         $this->ci->Referral_account_model->add_totals(
@@ -255,7 +279,7 @@ class AffiliateService {
         );
         $this->notify($referral->referrer_id, $commission);
 
-        return array('ok'=>true,'amount'=>(string)$commission->amount,'wallet_transaction_id'=>$wt_id);
+        return array('ok'=>true,'amount'=>(string)$commission->amount);
     }
 
     /**
@@ -535,7 +559,7 @@ class AffiliateService {
                 'type'      => 'referral.commission',
                 'channel'   => 'IN_APP',
                 'title'     => 'Referral commission credited',
-                'body'      => 'You earned '.$commission->amount.' '.$commission->currency.' from a referral.',
+                'body'      => 'You earned '.$commission->amount.' '.$commission->currency.' from a referral. It is available in your earnings for withdrawal or wallet credit.',
                 'data'      => json_encode(array('commission_id' => (int)$commission->id)),
                 'created_at'=> gmdate('Y-m-d H:i:s'),
             ));

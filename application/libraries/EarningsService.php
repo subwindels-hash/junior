@@ -164,9 +164,11 @@ class EarningsService {
         }
 
         $earning = $this->ci->Earning_model->find_by_id($id);
-        $this->notify($user_id, 'Earning added',
-            marvy_money($amount).' has been added to your earnings'
-            .($status === self::STATUS_PENDING ? ' and will become available after the holding period.' : '.'));
+        if (empty($data['suppress_notify'])) {
+            $this->notify($user_id, 'Earning added',
+                marvy_money($amount).' has been added to your earnings'
+                .($status === self::STATUS_PENDING ? ' and will become available after the holding period.' : '.'));
+        }
 
         return array('ok' => true, 'earning' => $earning);
     }
