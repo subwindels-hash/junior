@@ -21,6 +21,30 @@ class Referrals extends Auth_Controller {
     public function index() {
         $stats = $this->affiliateservice->stats($this->current_user, self::PER_PAGE);
 
+        $this->load->library(array('PayoutService', 'EarningsService'));
+        $user = $this->current_user;
+        $payouts_enabled = $this->earningsservice->payouts_enabled();
+        $accounts = $payouts_enabled ? $this->payoutservice->payout_accounts($user->id) : null;
+        $payout_account = null;
+        if ($accounts && !empty($accounts['account'])) {
+            $a = $accounts['account'];
+            $payout_account = (object)array(
+                'bank_name' => $a['bank_name'],
+                'account_last4' => $a['last4'],
+                'verified_name' => $a['verified_name'],
+            );
+        }
+        $can_verify_bank = $accounts && !empty($accounts['available']);
+        $banks = null;
+        if ($can_verify_bank && (!$payout_account || $this->input->get('change_bank') === '1')) {
+            try {
+                $this->load->library('PrestmitPayoutService');
+                $banks = $this->prestmitpayoutservice->banks();
+            } catch (Throwable $e) {
+                $banks = array('ok' => false, 'error' => 'The bank list is unavailable right now.');
+            }
+        }
+
         $this->load->view('layouts/app', array(
             'title'        => 'Referrals',
             'nav_active'   => 'dashboard/referrals',
@@ -30,6 +54,10 @@ class Referrals extends Auth_Controller {
             'stats'        => $stats,
             'code'         => $stats['code'],
             'link'         => $stats['link'],
+            'payout_account'  => $payout_account,
+            'can_verify_bank' => $can_verify_bank,
+            'banks'           => $banks,
+            'payouts_enabled' => $payouts_enabled,
         ));
     }
 

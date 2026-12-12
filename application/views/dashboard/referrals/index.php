@@ -99,6 +99,61 @@ $currency = marvy_base_currency();
   </div>
 
   <aside class="stack" style="gap:1.5rem">
+    <div class="card" id="payout-account">
+      <h3 class="card-title">Payout account</h3>
+      <?php
+        $payout_account = $payout_account ?? null;
+        $can_verify_bank = !empty($can_verify_bank);
+        $payouts_enabled = !empty($payouts_enabled);
+        $banks = $banks ?? null;
+        $esc = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); };
+      ?>
+      <?php if ($payout_account): ?>
+        <p class="text-sm" style="margin:0 0 .5rem">
+          <strong><?=$esc($payout_account->bank_name)?> •••• <?=$esc($payout_account->account_last4)?></strong><br>
+          <span class="muted"><?=$esc($payout_account->verified_name)?></span>
+          <span class="badge badge-success">Verified</span>
+        </p>
+        <p class="text-xs muted" style="margin:0 0 .75rem">Affiliate commissions are released to your Earnings balance. Withdraw to this bank account from <a href="<?=site_url('dashboard/earnings#withdraw')?>">Earnings</a>.</p>
+        <?php if ($can_verify_bank && $this->input->get('change_bank') !== '1'): ?>
+          <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/referrals?change_bank=1#payout-account')?>">Change account</a>
+        <?php endif; ?>
+      <?php else: ?>
+        <p class="text-sm muted" style="margin:0 0 .75rem">Add a bank account so you can withdraw your affiliate earnings to your bank.</p>
+        <?php if (!$can_verify_bank): ?>
+          <p class="text-xs muted" style="margin:0">You can manage payout details from <a href="<?=site_url('dashboard/earnings#withdraw')?>">Earnings</a>.</p>
+        <?php endif; ?>
+      <?php endif; ?>
+
+      <?php if ($can_verify_bank && (!$payout_account || $this->input->get('change_bank') === '1')): ?>
+      <div class="<?=$payout_account ? 'mt-3 ' : ''?>stack">
+        <h4 style="font-size:.9rem;font-weight:600"><?=$payout_account ? 'Change your payout bank account' : 'Add your payout bank account'?></h4>
+        <?php $banks_list = (is_array($banks) && !empty($banks['ok']) && is_array($banks['banks'] ?? null)) ? $banks['banks'] : null; ?>
+        <?php if ($banks_list === null): ?>
+          <p class="text-sm" role="status"><?=$esc((is_array($banks) && isset($banks['error'])) ? $banks['error'] : 'The bank list is unavailable right now. Please try again later.')?></p>
+        <?php else: ?>
+        <form method="post" action="<?=site_url('dashboard/earnings/bank')?>" class="stack" autocomplete="off">
+          <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
+          <input type="hidden" name="return_to" value="dashboard/referrals#payout-account">
+          <label class="field"><span class="label">Bank</span>
+            <select class="select" name="bank_id" required>
+              <option value="">Choose your bank</option>
+              <?php foreach ($banks_list as $bank): if (empty($bank['available'])) continue; ?>
+                <option value="<?=$esc($bank['id'])?>"><?=$esc($bank['name'])?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <label class="field"><span class="label">Account number (10-digit NUBAN)</span>
+            <input class="input mono" name="account_number" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" required>
+          </label>
+          <p class="text-xs muted">We confirm the account name with your bank before saving. The same account is used for earnings/affiliate payouts.</p>
+          <div><button class="btn btn-secondary" type="submit" data-loading-text="Verifying…">Save and verify</button></div>
+        </form>
+        <?php endif; ?>
+      </div>
+      <?php endif; ?>
+    </div>
+
     <div class="card">
       <h3 class="card-title">How it works</h3>
       <ol class="stack" style="gap:.75rem;padding-left:1.25rem">

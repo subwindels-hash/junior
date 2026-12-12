@@ -94,20 +94,29 @@ class Earnings extends Auth_Controller {
 
     /**
      * POST /dashboard/earnings/bank — add or change the bank-verified payout
-     * account. The same account receives gift-card bank payouts.
+     * account. The same account receives gift-card/affiliate bank payouts.
      */
     public function bank() {
         if ($this->input->method(true) !== 'POST') show_404();
         $accounts = $this->payoutservice->payout_accounts($this->current_user->id);
+        $return_to = $this->safe_return_to($this->input->post('return_to', true), 'dashboard/earnings#withdraw');
         if (!$accounts || !$accounts['available']) {
             $this->session->set_flashdata('error', 'Bank account verification is not available right now.');
-            redirect('dashboard/earnings');
+            redirect($return_to);
         }
         $res = $this->prestmitpayoutservice->save_account($this->current_user,
             $this->input->post('bank_id', true), $this->input->post('account_number', true));
         $this->session->set_flashdata(empty($res['ok']) ? 'error' : 'success', !empty($res['ok'])
             ? 'Payout account verified as '.$res['account']->verified_name.'. Check the name matches your account.' : $res['error']);
-        redirect('dashboard/earnings#withdraw');
+        redirect($return_to);
+    }
+
+    private function safe_return_to($value, $default) {
+        $value = is_string($value) ? trim($value) : '';
+        if ($value === '') return $default;
+        // Allow only same-site relative dashboard paths (no scheme/host).
+        if (preg_match('#^dashboard/[a-z0-9/_-]*(\#[a-z0-9_-]+)?$#i', $value)) return $value;
+        return $default;
     }
 
     /** POST /dashboard/earnings/payouts/:id/cancel */
