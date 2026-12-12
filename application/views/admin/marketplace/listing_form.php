@@ -24,7 +24,27 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     <?php endforeach; ?>
   </select>
   <label class="label" for="description">Description</label>
-  <textarea class="textarea mb-3" id="description" name="description" rows="8" maxlength="10000" required><?=htmlspecialchars((string)$old('description'))?></textarea>
+  <div class="ws-rte" data-rte data-upload-url="<?=site_url('admin/marketplace/upload-description-image')?>">
+    <div class="ws-rte-toolbar">
+      <button type="button" class="ws-rte-btn" data-cmd="bold" title="Bold"><strong>B</strong></button>
+      <button type="button" class="ws-rte-btn" data-cmd="italic" title="Italic"><em>I</em></button>
+      <button type="button" class="ws-rte-btn" data-cmd="underline" title="Underline"><u>U</u></button>
+      <span class="ws-rte-sep"></span>
+      <button type="button" class="ws-rte-btn" data-cmd="formatBlock" data-value="H3" title="Heading">H</button>
+      <button type="button" class="ws-rte-btn" data-cmd="formatBlock" data-value="P" title="Paragraph">P</button>
+      <span class="ws-rte-sep"></span>
+      <button type="button" class="ws-rte-btn" data-cmd="insertUnorderedList" title="Bullet list">• List</button>
+      <button type="button" class="ws-rte-btn" data-cmd="insertOrderedList" title="Numbered list">1. List</button>
+      <span class="ws-rte-sep"></span>
+      <button type="button" class="ws-rte-btn" data-cmd="createLink" title="Link">Link</button>
+      <button type="button" class="ws-rte-btn" data-cmd="image" title="Insert image">Image</button>
+      <button type="button" class="ws-rte-btn" data-cmd="removeFormat" title="Clear formatting">Clear</button>
+    </div>
+    <div class="ws-rte-editor" data-rte-editor contenteditable="true"><?=marvy_product_description_html((string)$old('description'))?></div>
+    <textarea id="description" name="description" data-rte-input required style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0" aria-hidden="true"><?=htmlspecialchars((string)$old('description'))?></textarea>
+    <input type="file" accept="image/*" data-rte-file style="display:none">
+  </div>
+  <p class="text-xs muted mb-3">Format the description and insert product images with the toolbar.</p>
   <div class="row" style="gap:1rem;flex-wrap:wrap">
     <div style="flex:1;min-width:12rem">
       <label class="label" for="price">Price</label>
@@ -62,7 +82,7 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     </div>
   </div>
   <label class="label" for="image">Shelf image (optional)</label>
-  <?php if ($l && !empty($l->image)): ?><div class="mb-2"><img alt="" src="<?=base_url($l->image)?>" style="width:6rem;height:6rem;object-fit:cover;border-radius:.5rem"></div><?php endif; ?>
+  <?php if ($l && !empty($l->image)): ?><div class="mb-2"><img alt="" src="<?=base_url($l->image)?>" style="width:6rem;height:6rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.5rem;display:block;padding:.25rem"></div><?php endif; ?>
   <input class="input mb-3" id="image" name="image" type="file" accept="image/*">
   <p class="text-xs muted mb-3">Uploaded images are validated and re-encoded before being stored.</p>
   <label class="row mb-4" style="gap:.5rem;align-items:center">
@@ -141,3 +161,20 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
   </form>
 </div>
 <?php endif; ?>
+
+<style>
+.ws-rte{border:1px solid var(--slate-200,#e2e8f0);border-radius:.75rem;overflow:hidden;background:var(--surface,#fff)}
+.ws-rte-toolbar{display:flex;flex-wrap:wrap;gap:.25rem;padding:.5rem;border-bottom:1px solid var(--slate-200,#e2e8f0);background:var(--surface-muted,#f8fafc)}
+.ws-rte-btn{border:1px solid var(--slate-200,#e2e8f0);background:var(--surface,#fff);border-radius:.4rem;padding:.3rem .55rem;font-size:.8rem;cursor:pointer;line-height:1.2}
+.ws-rte-btn:hover{background:var(--slate-100,#f1f5f9)}
+.ws-rte-sep{width:1px;background:var(--slate-200,#e2e8f0);margin:0 .15rem}
+.ws-rte-editor{min-height:14rem;padding:.85rem 1rem;outline:none;line-height:1.7}
+.ws-rte-editor:focus{box-shadow:inset 0 0 0 2px rgba(59,130,246,.15)}
+.ws-rte-editor img{max-width:100%;height:auto;border-radius:.5rem;margin:.5rem 0;display:block}
+.ws-rte-editor p{margin:.4rem 0}
+.ws-rte-editor ul,.ws-rte-editor ol{padding-left:1.25rem;margin:.5rem 0}
+.ws-rte-editor h3{font-size:1.1rem;font-weight:700;margin:.75rem 0 .35rem}
+.ws-rte.is-uploading .ws-rte-editor{opacity:.6;pointer-events:none}
+.ws-rte.is-uploading .ws-rte-toolbar::after{content:'Uploading image…';margin-left:auto;font-size:.75rem;color:var(--slate-500,#64748b);align-self:center}
+</style>
+<script src="<?=base_url('assets/js/rich-editor.js')?>" <?=csp_nonce_attr()?>></script>

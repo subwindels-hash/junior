@@ -269,6 +269,7 @@ $route['admin/giftcards/(:any)'] = 'admin/giftcards/detail/$1';
 // here, fulfil orders, resolve disputes and moderate; customers can only buy.
 // Static/named actions precede the (:any) wildcards.
 $route['admin/marketplace'] = 'admin/marketplace/index';
+$route['admin/marketplace/upload-description-image'] = 'admin/marketplace/upload_description_image';
 $route['admin/marketplace/categories'] = 'admin/marketplace/categories';
 $route['admin/marketplace/categories/save'] = 'admin/marketplace/save_category';
 $route['admin/marketplace/categories/(:any)/save'] = 'admin/marketplace/save_category/$1';

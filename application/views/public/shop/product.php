@@ -9,7 +9,7 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
     <div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,1fr);gap:2rem;margin-top:1rem">
       <div>
         <div class="card">
-          <?php if (!empty($l->image)): ?><img alt="<?=htmlspecialchars($l->title)?>" src="<?=base_url($l->image)?>" style="width:100%;max-height:22rem;object-fit:cover;border-radius:.75rem" class="mb-4"><?php endif; ?>
+          <?php if (!empty($l->image)): ?><img alt="<?=htmlspecialchars($l->title)?>" src="<?=base_url($l->image)?>" style="width:100%;max-height:22rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.75rem;display:block;padding:.75rem" class="mb-4"><?php endif; ?>
           <div class="row" style="gap:.4rem">
             <span class="badge badge-default"><?=htmlspecialchars($l->category)?></span>
             <span class="badge badge-default"><?=$l->product_type === 'PHYSICAL' ? 'Physical product' : 'Digital product'?></span>
@@ -17,7 +17,7 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
             <?php if (!empty($rating['count'])): ?><span class="badge badge-info">★ <?=number_format($rating['average'],1)?> (<?=$rating['count']?>)</span><?php endif; ?>
           </div>
           <h1 class="mt-3" style="font-size:1.6rem"><?=htmlspecialchars($l->title)?></h1>
-          <div style="white-space:pre-wrap;line-height:1.7" class="mt-2"><?=htmlspecialchars($l->description)?></div>
+          <div class="mt-2 product-description" style="line-height:1.7"><?=marvy_product_description_html($l->description)?></div>
         </div>
 
         <div class="card mt-4">

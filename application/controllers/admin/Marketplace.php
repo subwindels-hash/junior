@@ -213,9 +213,8 @@ class Marketplace extends Admin_Controller {
         $res = $this->marketplaceservice->save_listing($this->current_user, array(
             'title' => $this->input->post('title', true),
             'category' => $this->input->post('category', true),
-            // XSS filtering is intentionally enabled; listings are rendered as
-            // text, never trusted HTML.
-            'description' => $this->input->post('description', true),
+            // Raw HTML allowed (rich editor). Sanitized server-side in MarketplaceService.
+            'description' => $this->input->post('description'),
             'price' => $this->input->post('price', true),
             'promo_price' => $this->input->post('promo_price', true),
             'currency' => $this->input->post('currency', true),
@@ -227,6 +226,30 @@ class Marketplace extends Admin_Controller {
         ), $public_id);
         $this->flash_result($res, 'Listing saved to the storefront.');
         redirect('admin/marketplace?tab=listings');
+    }
+
+    /** JSON image upload for the listing description rich editor. */
+    public function upload_description_image() {
+        $this->post_only();
+        $this->require_perm('marketplace.manage');
+
+        $file = isset($_FILES['file']) ? $_FILES['file'] : array();
+        $res  = $this->mediaservice->store($file, 'marketplace', $this->current_user->id);
+        if (empty($res['ok'])) {
+            return $this->output->set_content_type('application/json')
+                ->set_status_header(400)
+                ->set_output(json_encode(array('ok' => false, 'error' => $res['error'])));
+        }
+
+        $url = base_url($res['media']->storage_key);
+        $this->audit('media.uploaded', $res['media']->id, null, array(
+            'storage_key' => $res['media']->storage_key,
+            'purpose'     => 'marketplace',
+            'context'     => 'listing_description',
+        ));
+
+        return $this->output->set_content_type('application/json')
+            ->set_output(json_encode(array('ok' => true, 'url' => $url)));
     }
 
     /** Publish / unpublish / archive any platform listing. */

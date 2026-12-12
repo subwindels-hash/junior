@@ -41,7 +41,7 @@ $type_labels = array('' => 'All', 'DIGITAL' => 'Digital Products', 'PHYSICAL' =>
     <div class="ws-landing-cards mb-6">
       <?php foreach ($featured as $item): list($now, $was) = $effective($item); ?>
       <a class="ws-landing-service card card-hover" href="<?=site_url('shop/product/'.$item->public_id)?>">
-        <?php if (!empty($item->image)): ?><img alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>" style="width:100%;height:9rem;object-fit:cover;border-radius:.75rem;margin-bottom:.75rem"><?php endif; ?>
+        <?php if (!empty($item->image)): ?><img alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>" style="width:100%;height:9rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.75rem;margin-bottom:.75rem;display:block;padding:.5rem"><?php endif; ?>
         <span class="badge badge-warning">Featured</span>
         <span class="badge badge-default"><?=htmlspecialchars($item->product_type === 'PHYSICAL' ? 'Physical' : 'Digital')?></span>
         <h3 class="card-title mt-2"><?=htmlspecialchars($item->title)?></h3>
@@ -64,14 +64,14 @@ $type_labels = array('' => 'All', 'DIGITAL' => 'Digital Products', 'PHYSICAL' =>
       <?php foreach ($listings as $item): list($now, $was) = $effective($item); ?>
       <article class="card card-hover" style="display:flex;flex-direction:column">
         <a href="<?=site_url('shop/product/'.$item->public_id)?>" style="text-decoration:none;color:inherit">
-          <?php if (!empty($item->image)): ?><img alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>" style="width:100%;height:9rem;object-fit:cover;border-radius:.75rem;margin-bottom:.75rem"><?php endif; ?>
+          <?php if (!empty($item->image)): ?><img alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>" style="width:100%;height:9rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.75rem;margin-bottom:.75rem;display:block;padding:.5rem"><?php endif; ?>
           <div class="row justify-between">
             <span class="badge badge-default"><?=htmlspecialchars($item->category)?></span>
             <span class="badge badge-default"><?=htmlspecialchars($item->product_type === 'PHYSICAL' ? 'Physical' : 'Digital')?></span>
           </div>
           <h3 class="card-title mt-2"><?=htmlspecialchars($item->title)?></h3>
         </a>
-        <p class="muted text-sm" style="flex:1"><?=htmlspecialchars(mb_strimwidth($item->description, 0, 100, '…'))?></p>
+        <p class="muted text-sm" style="flex:1"><?=htmlspecialchars(marvy_product_description_excerpt($item->description, 100))?></p>
         <p class="text-xs muted"><?=($item->stock === null ? 'In stock' : ((int)$item->stock > 0 ? (int)$item->stock.' left' : 'Sold out'))?></p>
         <div class="row justify-between mt-2">
           <span><strong><?=marvy_price($now, null, true, $item->currency ?? marvy_base_currency())?></strong>
