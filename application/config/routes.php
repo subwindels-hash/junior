@@ -283,6 +283,7 @@ $route['admin/marketplace/listings/(:any)/status'] = 'admin/marketplace/listing_
 $route['admin/marketplace/listings/(:any)/feature'] = 'admin/marketplace/listing_feature/$1';
 $route['admin/marketplace/listings/(:any)/moderate'] = 'admin/marketplace/moderate_listing/$1';
 $route['admin/marketplace/listings/(:any)/digital-file'] = 'admin/marketplace/digital_file/$1';
+$route['admin/marketplace/listings/(:any)/digital-link'] = 'admin/marketplace/digital_link/$1';
 $route['admin/marketplace/listings/(:any)/physical'] = 'admin/marketplace/physical_details/$1';
 
 // Admin Shop hub: downloads, shipments, shipping methods, coupons, reviews.

@@ -176,6 +176,7 @@ class Marketplace extends Admin_Controller {
         // all to a limit of 1 instead of leaving it unlimited.
         $limit_raw = $this->input->post('download_limit', true);
         $this->Digital_product_model->update_fields($res['digital_product_id'], array(
+            'download_url' => null,
             'download_limit' => ($limit_raw !== null && $limit_raw !== '')
                 ? max(1, (int)$limit_raw) : null,
             'link_ttl_hours' => max(1, (int)($this->input->post('link_ttl_hours', true) ?: 168)),
@@ -188,6 +189,43 @@ class Marketplace extends Admin_Controller {
         );
 
         $this->session->set_flashdata('success', 'File uploaded. It will be delivered automatically on the next purchase.');
+        redirect('admin/marketplace/listings/'.$public_id.'/edit');
+    }
+
+    /** POST /admin/marketplace/listings/:id/digital-link — set an external download link (e.g. Google Drive). */
+    public function digital_link($public_id) {
+        $this->post_only();
+        $this->require_perm('marketplace.manage');
+
+        $listing = $this->Marketplace_listing_model->find_public($public_id, false);
+        if (!$listing) show_404();
+        if (strtoupper((string)$listing->product_type) !== 'DIGITAL') {
+            $this->session->set_flashdata('error', 'Only digital listings can have a download link.');
+            return redirect('admin/marketplace/listings/'.$public_id.'/edit');
+        }
+
+        $this->load->library('ShopDeliveryService');
+        $limit_raw = $this->input->post('download_limit', true);
+        $raw_url = trim((string)$this->input->post('download_url')); // validated as http(s) URL below/in service
+        $res = $this->shopdeliveryservice->set_external_link(
+            $listing->id,
+            $raw_url,
+            ($limit_raw !== null && $limit_raw !== '') ? (int)$limit_raw : null,
+            (int)($this->input->post('link_ttl_hours', true) ?: 168)
+        );
+        if (empty($res['ok'])) {
+            $this->session->set_flashdata('error', $res['error']);
+            return redirect('admin/marketplace/listings/'.$public_id.'/edit');
+        }
+
+        $safe_url = mb_substr($raw_url, 0, 2048);
+        $this->Audit_log_model->record(
+            $this->current_user->id, 'marketplace.listing.digital_link_saved', 'marketplace_listing', $public_id,
+            null, array('download_url' => $safe_url),
+            $this->input->ip_address(), $this->input->user_agent(), $this->request_id
+        );
+
+        $this->session->set_flashdata('success', 'Download link saved. It will be delivered automatically on the next purchase.');
         redirect('admin/marketplace/listings/'.$public_id.'/edit');
     }
 

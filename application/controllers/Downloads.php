@@ -35,6 +35,20 @@ class Downloads extends MY_Controller {
             return;
         }
 
+        // External delivery (e.g. Google Drive link): the token/revocation/limit
+        // checks already ran inside resolve_download(), which also recorded the
+        // access. Redirect the buyer to the vendor-supplied URL.
+        if (!empty($res['redirect_url'])) {
+            $url = (string)$res['redirect_url'];
+            // Defence-in-depth: only ever redirect to http(s).
+            if (!preg_match('#^https?://#i', $url)) {
+                show_error('Invalid download link.', 400);
+                return;
+            }
+            redirect($url, 'location', 302);
+            return;
+        }
+
         // Stream, never buffer the whole file into memory — some digital
         // products are large (this class caps uploads at 200MB).
         $this->output->set_content_type($res['mime']);

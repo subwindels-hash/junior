@@ -97,20 +97,34 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
 
 <?php if ($l && strtoupper((string)$l->product_type) === 'DIGITAL'): ?>
 <div class="card mt-4" style="max-width:46rem">
-  <h3 class="card-title">Downloadable file</h3>
+  <h3 class="card-title">Digital delivery</h3>
   <p class="muted text-sm mb-3">
-    Uploaded to private storage — never a public URL. A customer can only reach it through an
-    authenticated, expiring, audited download link after payment clears.
+    Choose one delivery method: upload a file (private, secure download) or paste an external download link (e.g. Google Drive).
   </p>
+
   <?php if (!empty($digital_product)): ?>
-    <p class="text-sm mb-3">
-      Current file: <strong><?=htmlspecialchars($digital_product->original_filename)?></strong>
-      (<?=number_format($digital_product->size_bytes / 1048576, 2)?> MB)
-    </p>
+    <?php if (!empty($digital_product->download_url)): ?>
+      <p class="text-sm mb-2">
+        Current download link:
+        <a href="<?=htmlspecialchars($digital_product->download_url)?>" target="_blank" rel="noopener" style="word-break:break-all"><?=htmlspecialchars($digital_product->download_url)?></a>
+      </p>
+    <?php endif; ?>
+    <?php if (!empty($digital_product->storage_key)): ?>
+      <p class="text-sm mb-2">
+        Current file: <strong><?=htmlspecialchars($digital_product->original_filename)?></strong>
+        <?php if (!empty($digital_product->size_bytes)): ?>(<?=number_format((int)$digital_product->size_bytes / 1048576, 2)?> MB)<?php endif; ?>
+      </p>
+    <?php endif; ?>
+    <?php if (empty($digital_product->download_url) && empty($digital_product->storage_key)): ?>
+      <p class="muted text-sm mb-3">No file or download link attached yet — this listing cannot be delivered automatically until one is added.</p>
+    <?php endif; ?>
   <?php else: ?>
-    <p class="muted text-sm mb-3">No file attached yet — this listing cannot be automatically delivered until one is uploaded.</p>
+    <p class="muted text-sm mb-3">No digital delivery set yet — this listing cannot be delivered automatically until a file or download link is added.</p>
   <?php endif; ?>
-  <form method="post" action="<?=site_url('admin/marketplace/listings/'.$l->public_id.'/digital-file')?>" enctype="multipart/form-data" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap">
+
+  <h4 class="label mb-2" style="font-size:.9rem">Option 1: Upload a file</h4>
+  <p class="muted text-xs mb-2">Uploaded to private storage. The customer gets an authenticated, expiring download link after payment clears.</p>
+  <form method="post" action="<?=site_url('admin/marketplace/listings/'.$l->public_id.'/digital-file')?>" enctype="multipart/form-data" class="row mb-4" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap">
     <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>" value="<?=$this->security->get_csrf_hash()?>">
     <label class="field mb-0" style="flex:1;min-width:16rem"><span class="label">Choose file (max 200 MB)</span>
       <input class="input" type="file" name="file" required></label>
@@ -120,7 +134,25 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     <label class="field mb-0"><span class="label">Link valid for (hours)</span>
       <input class="input mono" type="number" min="1" name="link_ttl_hours" style="width:9rem"
              value="<?=htmlspecialchars((string)($digital_product->link_ttl_hours ?? 168))?>"></label>
-    <button class="btn btn-primary" type="submit">Upload</button>
+    <button class="btn btn-primary" type="submit">Upload file</button>
+  </form>
+
+  <hr class="mb-4" style="border:none;border-top:1px solid var(--slate-200,#e2e8f0)">
+
+  <h4 class="label mb-2" style="font-size:.9rem">Option 2: External download link (Google Drive, etc.)</h4>
+  <p class="muted text-xs mb-2">Paste a shareable download link. The customer will be sent to this link after purchase (access is still gated by your download limit).</p>
+  <form method="post" action="<?=site_url('admin/marketplace/listings/'.$l->public_id.'/digital-link')?>" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap">
+    <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>" value="<?=$this->security->get_csrf_hash()?>">
+    <label class="field mb-0" style="flex:1;min-width:18rem"><span class="label">Download link (https://...)</span>
+      <input class="input" type="url" name="download_url" placeholder="https://drive.google.com/..." required
+             value="<?=htmlspecialchars((string)($digital_product->download_url ?? ''))?>"></label>
+    <label class="field mb-0"><span class="label">Download limit (blank = unlimited)</span>
+      <input class="input mono" type="number" min="1" name="download_limit" style="width:9rem"
+             value="<?=htmlspecialchars((string)($digital_product->download_limit ?? ''))?>"></label>
+    <label class="field mb-0"><span class="label">Access link valid for (hours)</span>
+      <input class="input mono" type="number" min="1" name="link_ttl_hours" style="width:9rem"
+             value="<?=htmlspecialchars((string)($digital_product->link_ttl_hours ?? 168))?>"></label>
+    <button class="btn btn-primary" type="submit">Save link</button>
   </form>
 </div>
 <?php endif; ?>

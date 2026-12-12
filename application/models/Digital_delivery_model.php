@@ -27,8 +27,9 @@ class Digital_delivery_model extends MY_Model {
     public function find_public($public_id) {
         return $this->db
             ->select($this->table.'.*, digital_products.storage_key, digital_products.original_filename, '
-                    .'digital_products.mime_type, digital_products.size_bytes, digital_products.download_limit, '
-                    .'digital_products.link_ttl_hours, marketplace_listings.title AS listing_title', false)
+                    .'digital_products.mime_type, digital_products.size_bytes, digital_products.download_url, '
+                    .'digital_products.download_limit, digital_products.link_ttl_hours, '
+                    .'marketplace_listings.title AS listing_title', false)
             ->from($this->table)
             ->join('digital_products', 'digital_products.id = '.$this->table.'.digital_product_id', 'left')
             ->join('marketplace_listings', 'marketplace_listings.id = digital_products.listing_id', 'left')
@@ -42,7 +43,9 @@ class Digital_delivery_model extends MY_Model {
         return $this->db
             ->select($this->table.'.*, marketplace_listings.title AS listing_title, '
                     .'marketplace_listings.image, digital_products.original_filename, '
-                    .'digital_products.size_bytes, marketplace_orders.public_id AS order_public_id', false)
+                    .'digital_products.size_bytes, digital_products.download_url, '
+                    .'digital_products.download_limit, '
+                    .'marketplace_orders.public_id AS order_public_id', false)
             ->from($this->table)
             ->join('digital_products', 'digital_products.id = '.$this->table.'.digital_product_id', 'left')
             ->join('marketplace_listings', 'marketplace_listings.id = digital_products.listing_id', 'left')
