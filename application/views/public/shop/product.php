@@ -119,4 +119,4 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
     </div>
   </div>
 </section>
-<script src="<?=base_url('assets/js/product-gallery.js')?>"></script>
+<script src="<?=base_url('assets/js/product-gallery.js')?>" <?=csp_nonce_attr()?>></script>

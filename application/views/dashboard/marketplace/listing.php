@@ -63,4 +63,4 @@ $effective_price = $on_sale ? $listing->promo_price : $listing->price;
     <p class="text-xs muted">The final price is always the server-side catalogue price. Your payment remains secured until you accept delivery or the escrow window closes.</p>
   </aside>
 </div>
-<script src="<?=base_url('assets/js/product-gallery.js')?>"></script>
+<script src="<?=base_url('assets/js/product-gallery.js')?>" <?=csp_nonce_attr()?>></script>
