@@ -33,7 +33,7 @@ $price_badges = function ($item) use ($effective) {
 <?php if (!empty($featured)): ?>
 <div class="mb-4">
   <h3 class="card-title">Featured</h3>
-  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:1rem">
+  <div class="ws-product-grid">
   <?php foreach ($featured as $item): ?>
     <a href="<?=site_url('dashboard/marketplace/'.$item->public_id)?>" style="text-decoration:none;color:inherit">
     <article class="card" style="display:flex;flex-direction:column;height:100%;border:1px solid #fde68a;background:#fffbeb">
@@ -68,7 +68,7 @@ $price_badges = function ($item) use ($effective) {
     'action_label' => 'Clear filters',
 )); ?>
 <?php else: ?>
-<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:1rem">
+<div class="ws-product-grid">
 <?php foreach ($listings as $item): ?>
   <article class="card" style="display:flex;flex-direction:column">
     <?php if (!empty($item->image)): ?><img alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>" style="width:100%;height:9rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.5rem;margin-bottom:.75rem;display:block;padding:.5rem"><?php endif; ?>
