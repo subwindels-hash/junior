@@ -73,8 +73,9 @@ emails without an upgrade. Staff can customise or disable any of them by
 creating an `email_templates` row with the same key (a fresh install from
 `database/marvysocials.sql` already has the rows).
 
-The sell form warns that wallet credit cannot be withdrawn as cash, and
-defaults to **Bank transfer** once the seller has a verified payout account.
+The sell form lets the seller choose wallet credit or, when bank payouts are
+switched on, a transfer to their bank, and defaults to **Bank transfer** once
+the seller has a verified payout account.
 
 ## Referral earnings use the same verified account
 

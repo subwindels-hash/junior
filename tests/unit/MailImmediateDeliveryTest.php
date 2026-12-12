@@ -177,7 +177,7 @@ class MailImmediateDeliveryTest extends TestCase
         $row = $this->row(1);
         $this->assertNotNull($row);
         $this->assertSame('Your gift card sale is paid: ₦85,500.00', $row->subject);
-        $this->assertStringContainsString('cannot be withdrawn', $row->body_html);
+        $this->assertStringContainsString('has been added to your wallet', $row->body_html);
         $this->assertStringContainsString('http://x.test/dashboard/giftcards/sell', $row->body_text,
             'the plain-text part keeps the link');
         $this->assertSame('giftcard.sale_credited', $row->template_key);
