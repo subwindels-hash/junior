@@ -37,6 +37,15 @@ ever debited to fund a bank transfer, and wallet credit cannot be cashed out.
      Only the bank name, last four digits and verified name are shown.
    - Limits: one active account per customer and three changes per day.
      The same real account cannot be linked to two customers.
+   - The same page is reachable any time from **Dashboard → Payout account**
+     (`/dashboard/payout-account`), so a customer can replace a closed or
+     renamed account without starting a gift-card sale or a withdrawal. It is
+     one account for both rails: gift-card trade proceeds and referral/earnings
+     withdrawals read the same active row. Changing it there changes it for
+     both, and the page never writes the row itself — it calls
+     `PrestmitPayoutService::save_account()`, so verification, the fingerprint
+     check, the daily ceiling and the audit entry are the same code path as the
+     sell form.
 2. When quoting, the seller picks **NGN wallet credit** or **Bank transfer**.
    - Bank transfer needs a verified account and an estimated payout of at least ₦1,000.
    - The choice is frozen on the sale (`giftcard_sales.payout_method`).
@@ -84,9 +93,11 @@ Cash payouts of referral earnings (**Dashboard → Earnings → Withdraw**, when
 longer to a typed "bank and account number" box:
 
 - When bank payouts are available (this module is on), the customer must add
-  and verify a payout account first. They can do it on the Earnings page, and
-  it is the same account used for gift-card payouts. The request records that
-  account, with the bank-confirmed name, for staff to pay.
+  and verify a payout account first. They can do it on the Earnings page, on
+  the gift-card sell page, or on **Dashboard → Payout account**; all three
+  write the same account, and it is the account used for gift-card payouts.
+  The request records that account, with the bank-confirmed name, for staff to
+  pay.
 - Without this module, the customer must enter a bank name, a valid 10-digit
   NUBAN and the account name. The request is labelled *not verified*, so staff
   confirm the name with the bank before paying.

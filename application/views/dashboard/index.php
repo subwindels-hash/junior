@@ -144,6 +144,10 @@ $name = htmlspecialchars($current_user->username ?? 'there');
     <h3 class="card-title">View orders</h3>
     <p class="muted mb-0">Track status, refills, and history.</p>
   </a>
+  <a class="card card-hover ws-action-card" href="<?=site_url('dashboard/payout-account')?>">
+    <h3 class="card-title">Payout account</h3>
+    <p class="muted mb-0">Update the bank account for gift-card trades and earnings.</p>
+  </a>
   <a class="card card-hover ws-action-card" href="<?=site_url('dashboard/tickets')?>">
     <h3 class="card-title">Contact support</h3>
     <p class="muted mb-0">Open a ticket if something looks wrong.</p>

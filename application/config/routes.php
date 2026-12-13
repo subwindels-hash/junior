@@ -202,6 +202,9 @@ $route['dashboard/inbox/send'] = 'dashboard/inbox/send';
 $route['dashboard/inbox/(:any)/delete'] = 'dashboard/inbox/delete/$1';
 $route['dashboard/inbox/(:any)'] = 'dashboard/inbox/detail/$1';
 $route['dashboard/profile'] = 'dashboard/account/profile';
+// One bank account per customer receives both gift-card trade proceeds and
+// affiliate/earnings withdrawals; this page is the single place to change it.
+$route['dashboard/payout-account'] = 'dashboard/account/payout';
 $route['dashboard/security'] = 'dashboard/account/security';
 
 // Admin

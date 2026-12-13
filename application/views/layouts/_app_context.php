@@ -147,6 +147,7 @@ $nav_groups = $is_admin ? array(
     array('Growth', array(
         array('dashboard/referrals', 'Referrals',  null, 'gift'),
         array('dashboard/earnings',  'Earnings',   null, 'wallet'),
+        array('dashboard/payout-account', 'Payout account', null, 'wallet'),
     )),
     array('Developer', array(
         array('dashboard/api',       'API',        null, 'key'),
