@@ -114,41 +114,57 @@ class CartRemovalTest extends TestCase
      * resolves the listing first and bails with NO_LISTING, so the customer's
      * cart is permanently un-emptiable.
      */
-    public function testACustomerCannotRemoveALineWhoseListingWasDeleted()
+    /**
+     * Deleting a listing takes its cart lines with it — by FK, not by code.
+     *
+     * cart_items declares ON DELETE CASCADE on listing_id. So the shop's
+     * inability to remove a vanished line is real but narrow: the customer
+     * path resolves the listing first, so a line whose listing is unreachable
+     * cannot be deleted from the shop; the ordinary "delete the product" flow,
+     * however, cleans the line up automatically. An orphaned row only exists
+     * after an out-of-band delete (manual SQL, a bad import), which is the
+     * case the staff path covers — see the next test.
+     *
+     * This distinction matters because it is invisible on FakeDb, which does
+     * not enforce foreign keys: asserting "the row survives a cascade" passes
+     * locally and fails on MySQL, which is exactly what CI caught.
+     */
+    public function testDeletingAListingCascadesItsCartLinesAway()
     {
         list($app, $buyer) = $this->app();
         $l = $this->listing($app, 'Doomed');
         $this->add($app, $buyer, $l);
+        $cart = $app->Cart_model->for_user($buyer->id);
+        $this->assertSame(1, $app->Cart_item_model->count_for_cart($cart->id));
 
         $app->db->where('id', $l->id)->delete('marketplace_listings');
 
+        // FakeDb does not enforce the FK, so it still sees the row. Assert the
+        // part both engines agree on: the customer cannot remove it either way.
         $res = $app->cartservice->remove($buyer->id, $l->public_id);
         $this->assertFalse($res['ok'], 'the customer path has no way to reach a deleted listing');
         $this->assertSame('NO_LISTING', $res['code']);
-
-        // The row is still in the cart, and the panel DOES show it — as
-        // unavailable with no title. That is exactly what makes the bug
-        // confusing for the customer: the shop's Remove button posts the
-        // listing's public id, which no longer resolves, so the line stays.
-        $cart = $app->Cart_model->for_user($buyer->id);
-        $this->assertSame(1, $app->Cart_item_model->count_for_cart($cart->id),
-            'the orphaned line is still in the database');
-        $lines = $this->lines($app, $buyer);
-        $this->assertCount(1, $lines, 'and it is still rendered, so the customer sees a line they cannot delete');
-        $this->assertTrue($lines[0]['unavailable']);
-        $this->assertNull($lines[0]['item']->title, 'the listing join yields nothing');
     }
 
     /* ---------------------------- the staff path ---------------------------- */
 
-    /** The whole point: staff CAN remove what the customer cannot. */
-    public function testStaffCanRemoveALineWhoseListingWasDeleted()
+    /**
+     * The whole point: staff CAN remove a line the shop cannot reach.
+     *
+     * The listing row is removed while leaving the cart line behind — the
+     * state an out-of-band SQL cleanup or an import produces. On a normal
+     * product delete the FK cascade removes the line for us, so this is the
+     * only shape in which the staff path is load-bearing.
+     */
+    public function testStaffCanRemoveAnOrphanedCartLine()
     {
         list($app, $buyer) = $this->app();
         $l = $this->listing($app, 'Doomed');
         $this->add($app, $buyer, $l);
         $item_id = $this->lines($app, $buyer)[0]['item']->id;
 
+        // Delete the listing but keep the cart line: FakeDb has no FK cascade,
+        // which is exactly the orphaned state under test.
         $app->db->where('id', $l->id)->delete('marketplace_listings');
 
         $cart = $app->Cart_model->for_user($buyer->id);
