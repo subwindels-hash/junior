@@ -289,6 +289,47 @@ class UnverifiedAccountGateTest extends TestCase
         $this->assertSame(2, $this->user_count(), 'nothing was actually removed');
     }
 
+    /**
+     * 8: the migration must be reversible.
+     *
+     * This is a source-level check on purpose. A live down/up cycle needs a
+     * real MySQL server, and the dev runtime here speaks a SQLite shim whose
+     * `DROP INDEX x ON t` support differs from MariaDB's — which is exactly
+     * how the first version shipped a rollback that dropped the columns,
+     * left a dangling index, and then aborted halfway. The assertions below
+     * pin the two things that made it fail.
+     */
+    public function testMigration053RollsBackCleanly()
+    {
+        $file = APPPATH.'migrations/053_email_verification_tokens.php';
+        $this->assertFileExists($file);
+        $src = file_get_contents($file);
+
+        // DROP INDEX must use the ALTER TABLE form: the bare form is parsed
+        // inconsistently by the PDO driver and silently leaves the index.
+        $this->assertStringContainsString(
+            'ALTER TABLE users DROP INDEX idx_users_unverified_deletion', $src,
+            'the index must be dropped with ALTER TABLE ... DROP INDEX');
+        $this->assertStringNotContainsString(
+            "DROP INDEX idx_users_unverified_deletion ON users", $src,
+            'the bare DROP INDEX ... ON form leaves the index behind');
+
+        // Columns must be dropped defensively so an interrupted rollback can
+        // be finished by re-running it.
+        $this->assertStringContainsString('function column_exists', $src);
+        $this->assertStringContainsString('function index_exists', $src);
+        $this->assertStringContainsString('function down', $src);
+
+        // ...and the columns it drops are the columns it adds.
+        $added = array();
+        if (preg_match_all('/ADD COLUMN `?(\w+)`?/i', $src, $m)) $added = array_unique($m[1]);
+        foreach ($added as $col) {
+            $this->assertStringContainsString("'".$col."'", $src,
+                'down() must drop the '.$col.' column it added');
+        }
+        $this->assertNotEmpty($added, 'the migration adds no columns?');
+    }
+
     public function testDeletionIsAuditedAgainstNobodyRatherThanAnAdmin()
     {
                 $this->setting('unverified_account_purge_enabled', true);

@@ -100,13 +100,24 @@ class Migration_Email_verification_tokens extends CI_Migration {
     }
 
     public function down() {
+        // ALTER TABLE ... DROP INDEX is the form the rest of these migrations
+        // use. Plain `DROP INDEX x ON t` is parsed inconsistently by the PDO
+        // driver and silently leaves the index behind, which then makes the
+        // DROP COLUMN below fail with a dangling-index error.
         if ($this->index_exists('users', 'idx_users_unverified_deletion')) {
-            $this->db->query('DROP INDEX idx_users_unverified_deletion ON users');
+            $this->db->query('ALTER TABLE users DROP INDEX idx_users_unverified_deletion');
         }
         foreach (array('verification_token_hash', 'verification_token_expires_at',
                        'account_deletion_scheduled_at', 'legal_hold',
                        'legal_hold_reason', 'legal_hold_at') as $col) {
-            if ($this->column_exists('users', $col)) {
+            if (!$this->column_exists('users', $col)) continue;
+            try {
+                $this->db->query('ALTER TABLE users DROP COLUMN `'.$col.'`');
+            } catch (Exception $e) {
+                // An index still referencing the column aborts the drop. Drop
+                // the index again and retry once, so an interrupted rollback
+                // can always be finished by re-running it.
+                $this->db->query('ALTER TABLE users DROP INDEX idx_users_unverified_deletion');
                 $this->db->query('ALTER TABLE users DROP COLUMN `'.$col.'`');
             }
         }
