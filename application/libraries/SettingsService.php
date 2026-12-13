@@ -649,6 +649,25 @@ class SettingsService {
                 $value = mb_substr((string)$value, 0, 512);
                 return array('value' => $value, 'error' => null);
             
+            case 'longtext':
+                // Long free text — a multi-line address, hero copy, an
+                // announcement. It used to fall through to `text` and be
+                // silently cut at 255 characters, which truncated a headline
+                // mid-word and dropped every line of an address past the
+                // fourth. A real limit still applies, but it is the column's,
+                // not a display string's.
+                $value = (string)$value;
+                if ($value === '') {
+                    if ((string)$default === '') {
+                        return array('value' => '', 'error' => null);
+                    }
+                    return array('value' => null, 'error' => $label.' cannot be empty.');
+                }
+                if (mb_strlen($value) > 20000) {
+                    return array('value' => null, 'error' => $label.' is too long (20,000 characters maximum).');
+                }
+                return array('value' => $value, 'error' => null);
+
             case 'text':
             default:
                 $value = (string)$value;
