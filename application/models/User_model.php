@@ -40,6 +40,28 @@ class User_model extends MY_Model {
         return $this->db->where('referral_code', $code)->get($this->table)->row();
     }
 
+    /**
+     * The typed (unverified) payout bank details saved on the dashboard's
+     * Payout account page — migration 052. Returns the raw row; the encrypted
+     * number is decrypted by PayoutService, never here.
+     */
+    public function payout_details($user_id) {
+        try {
+            return $this->db->select('payout_bank_name, payout_account_last4, payout_account_encrypted,
+                    payout_account_name, payout_details_updated_at')
+                ->where('id', (int)$user_id)->get($this->table)->row();
+        } catch (Throwable $e) {
+            // Pre-migration database: the page explains the pending upgrade.
+            return null;
+        }
+    }
+
+    /** Store typed payout bank details. Values arrive already validated. */
+    public function set_payout_details($user_id, array $fields) {
+        $fields['updated_at'] = gmdate('Y-m-d H:i:s');
+        return (bool)$this->db->where('id', (int)$user_id)->update($this->table, $fields);
+    }
+
     public function touch_login($user_id, $ip = NULL) {
         return $this->db->where('id', $user_id)->update($this->table, array(
             'last_login_at' => $this->now_utc(),

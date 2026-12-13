@@ -426,10 +426,10 @@ class Account extends Auth_Controller {
         $account   = null;
         $banks     = null;
         $service_error = null;
+        $this->load->library('PayoutService');
         try {
             $this->load->library('PrestmitPayoutService');
             $bank_rail = $this->prestmitpayoutservice->customer_enabled();
-            $this->load->library('PayoutService');
             $accounts = $this->payoutservice->payout_accounts($this->current_user->id);
             if (!empty($accounts['account'])) {
                 $account = (object) $accounts['account'];
@@ -444,20 +444,54 @@ class Account extends Auth_Controller {
             $service_error = 'The payout service is unavailable right now.';
         }
 
+        // The account the customer typed themselves. This needs no partner
+        // account, so it exists on installs where the verified rail is off —
+        // which is precisely when the page used to be a dead end.
+        $saved_details = $this->payoutservice->bank_details_public($this->current_user->id);
+        $details_supported = $this->payoutservice->bank_details_supported();
+
         $this->load->library('EarningsService');
 
         $this->render('Payout account', 'dashboard/account/payout', 'dashboard/payout-account', array(
-            'bank_rail'        => $bank_rail,
-            'earnings_payouts' => $this->earningsservice->payouts_enabled(),
-            'payout_account'   => $account,
-            'banks'            => $banks,
-            'changing'         => $this->input->get('change') === '1',
-            'service_error'    => $service_error,
+            'bank_rail'         => $bank_rail,
+            'earnings_payouts'  => $this->earningsservice->payouts_enabled(),
+            'payout_account'    => $account,
+            'banks'             => $banks,
+            'saved_details'     => $saved_details,
+            'details_supported' => $details_supported,
+            'changing'          => $this->input->get('change') === '1',
+            'service_error'     => $service_error,
         ));
     }
 
     private function payout_save() {
+        $this->load->library('PayoutService');
         $this->load->library('PrestmitPayoutService');
+
+        $rail = false;
+        try {
+            $rail = $this->prestmitpayoutservice->customer_enabled();
+        } catch (Throwable $e) {
+            $rail = false;
+        }
+
+        // Two forms, one page: the verified rail when the payout partner is
+        // configured (provider confirms the holder name), and the customer's own
+        // typed details otherwise. The posted mode is only honoured upward —
+        // a browser cannot ask for verification the platform cannot perform.
+        $mode = strtolower(trim((string)$this->input->post('mode', true)));
+        if (!$rail || $mode === 'manual') {
+            $res = $this->payoutservice->save_bank_details($this->current_user, array(
+                'bank_name'      => $this->input->post('bank_name', true),
+                'account_number' => $this->input->post('account_number', true),
+                'account_name'   => $this->input->post('account_name', true),
+            ));
+            $this->session->set_flashdata(!empty($res['ok']) ? 'success' : 'error', !empty($res['ok'])
+                ? 'Bank account saved. Staff confirm the name with your bank before paying.'
+                : $res['error']);
+            redirect('dashboard/payout-account');
+        }
+
         $res = $this->prestmitpayoutservice->save_account($this->current_user,
             $this->input->post('bank_id', true), $this->input->post('account_number', true));
         $this->session->set_flashdata(!empty($res['ok']) ? 'success' : 'error', !empty($res['ok'])

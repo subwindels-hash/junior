@@ -42,6 +42,8 @@ class PayoutService {
     const METHODS = array('BANK_TRANSFER', 'WALLET_CREDIT');
 
     private $ci;
+    /** Cached answer to "has migration 052 been applied?" (null = not asked yet). */
+    private $bank_details_columns = null;
 
     public function __construct() {
         $this->ci =& get_instance();
@@ -435,6 +437,17 @@ class PayoutService {
             }
         }
         $holder = trim(preg_replace('/\s+/u', ' ', (string)(trim((string)($input['account_name'] ?? '')) !== '' ? $input['account_name'] : ($input['destination_name'] ?? ''))));
+        if ($bank_name === '' && $number === '' && $holder === '') {
+            // Nothing typed on the form: use the account the customer saved on
+            // the Payout account page, so a withdrawal does not start with a
+            // retype. It is still marked unverified — staff confirm the name.
+            $saved = $this->bank_details($user->id);
+            if (!empty($saved) && !empty($saved['number'])) {
+                return array('ok' => true, 'verified' => false,
+                    'destination' => $saved['bank_name'].' '.$saved['number'],
+                    'name' => $saved['account_name'].' — saved account, not verified, confirm the name with the bank before paying');
+            }
+        }
         if ($bank_name === '' && $number === '') {
             return $this->err('NO_DESTINATION', 'Enter the account the money should be sent to.');
         }
@@ -450,6 +463,141 @@ class PayoutService {
         return array('ok' => true, 'verified' => false,
             'destination' => $bank_name.' '.$number,
             'name' => $holder.' — not verified, confirm the name with the bank before paying');
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* The customer's own typed bank details (no verification rail)        */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Are the migration-052 columns present on this database?
+     *
+     * The page degrades to an explanation instead of a fatal error when a
+     * deployment uploads the PHP before running the upgrade.
+     */
+    public function bank_details_supported() {
+        if ($this->bank_details_columns !== null) return $this->bank_details_columns;
+        $this->bank_details_columns = false;
+        try {
+            // field_data() rather than field_exists(): the same driver call the
+            // migrations themselves use, so this works on every driver the
+            // panel ships with.
+            foreach ($this->ci->db->field_data('users') as $field) {
+                if ($field->name === 'payout_bank_name') {
+                    $this->bank_details_columns = true;
+                    break;
+                }
+            }
+        } catch (Throwable $e) {
+            $this->bank_details_columns = false;
+        }
+        return $this->bank_details_columns;
+    }
+
+    /**
+     * The bank account the customer typed themselves, or null.
+     *
+     * Unlike the verified rail this needs no partner account: it is the account
+     * a human pays into after checking the holder name with the bank. The full
+     * number is returned here because callers build a payout destination from
+     * it; use bank_details_public() for anything a view or a log will touch.
+     */
+    public function bank_details($user_id) {
+        if (!$this->bank_details_supported()) return null;
+        try {
+            $this->ci->load->model('User_model');
+            $row = $this->ci->User_model->payout_details($user_id);
+        } catch (Throwable $e) {
+            log_message('error', 'payout bank details lookup failed: '.$e->getMessage());
+            return null;
+        }
+        if (!$row || trim((string)$row->payout_bank_name) === '' || (string)$row->payout_account_last4 === '') return null;
+
+        $number = null;
+        if (!empty($row->payout_account_encrypted)) {
+            try {
+                $this->ci->load->library('EncryptionService');
+                $plain = $this->ci->encryptionservice->open($row->payout_account_encrypted);
+                if (is_string($plain) && preg_match('/^[0-9]{10}$/D', $plain)) $number = $plain;
+            } catch (Throwable $e) {
+                $number = null;
+            }
+        }
+        return array(
+            'bank_name'    => (string)$row->payout_bank_name,
+            'last4'        => (string)$row->payout_account_last4,
+            'account_name' => (string)$row->payout_account_name,
+            'updated_at'   => $row->payout_details_updated_at,
+            'number'       => $number,
+        );
+    }
+
+    /** The same record without the account number. */
+    public function bank_details_public($user_id) {
+        $details = $this->bank_details($user_id);
+        if (!$details) return null;
+        unset($details['number']);
+        return $details;
+    }
+
+    /**
+     * Save the customer's own bank details.
+     *
+     * No provider is called — these are typed details and a human confirms the
+     * holder name with the bank before paying — so the only guarantees are the
+     * ones the payout path itself enforces: a real 10-digit NUBAN, a bank name
+     * and a plausible holder name. The number is encrypted at rest, and only
+     * the last four digits are ever rendered.
+     */
+    public function save_bank_details($user, array $input) {
+        if (!$user) return $this->err('NO_USER', 'Sign in first.');
+        if (!$this->bank_details_supported()) {
+            return $this->err('SCHEMA_MISSING',
+                'Saving a bank account is not available yet on this installation. Ask the operator to run the database upgrade.');
+        }
+
+        $bank   = trim(preg_replace('/\s+/u', ' ', (string)($input['bank_name'] ?? '')));
+        $number = preg_replace('/\s+/', '', (string)($input['account_number'] ?? ''));
+        $holder = trim(preg_replace('/\s+/u', ' ', (string)($input['account_name'] ?? '')));
+
+        if (mb_strlen($bank) < 2 || mb_strlen($bank) > 80) {
+            return $this->err('BAD_BANK', 'Enter the name of your bank.');
+        }
+        if (!preg_match('/^[0-9]{10}$/D', $number)) {
+            return $this->err('BAD_ACCOUNT', 'Enter your 10-digit NUBAN account number.');
+        }
+        if (mb_strlen($holder) < 3 || mb_strlen($holder) > 120 || !preg_match('/\pL/u', $holder)) {
+            return $this->err('BAD_ACCOUNT_NAME', 'Enter the account name exactly as your bank shows it.');
+        }
+
+        $this->ci->load->library('EncryptionService');
+        $now = gmdate('Y-m-d H:i:s');
+        try {
+            $this->ci->load->model('User_model');
+            $ok = $this->ci->User_model->set_payout_details((int)$user->id, array(
+                'payout_bank_name'          => mb_substr($bank, 0, 120),
+                'payout_account_last4'      => substr($number, -4),
+                'payout_account_encrypted'  => $this->ci->encryptionservice->encrypt($number),
+                'payout_account_name'       => mb_substr($holder, 0, 160),
+                'payout_details_updated_at' => $now,
+            ));
+        } catch (Throwable $e) {
+            log_message('error', 'payout bank details save failed: '.$e->getMessage());
+            return $this->err('SAVE_FAILED', 'Could not save the bank account. Try again.');
+        }
+        if (!$ok) return $this->err('SAVE_FAILED', 'Could not save the bank account. Try again.');
+
+        try {
+            $this->ci->load->model('Audit_log_model');
+            $this->ci->Audit_log_model->record((int)$user->id, 'payout.bank_details.saved', 'users',
+                (string)($user->public_id ?? $user->id), null,
+                array('bank' => mb_substr($bank, 0, 120), 'last4' => substr($number, -4)));
+        } catch (Throwable $e) {
+            // The details are saved; a failed audit line must not undo that.
+            log_message('error', 'payout bank details audit failed: '.$e->getMessage());
+        }
+
+        return array('ok' => true, 'details' => $this->bank_details_public($user->id));
     }
 
     /**

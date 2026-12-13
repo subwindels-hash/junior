@@ -154,6 +154,19 @@ class WithdrawalRemovalTest extends TestCase
             // Documents the earnings payout in its own clearly-labelled
             // section; the reseller half is asserted clean separately above.
             'application/views/api/docs.php',
+            // The customer's Payout account page and the controller that serves
+            // it. Both name the *earnings* payout (staff-paid, separate ledger)
+            // because that is where the saved bank account is used; neither
+            // touches the removed deposit-wallet withdrawal.
+            'application/views/dashboard/account/payout.php',
+            'application/controllers/dashboard/Account.php',
+            // Affiliate surfaces. The referral dashboard shows where a
+            // commission is paid, and the commission notification tells the
+            // affiliate the money is available "for withdrawal or wallet
+            // credit" — the same earnings ledger as the Earnings page.
+            'application/controllers/dashboard/Referrals.php',
+            'application/libraries/AffiliateService.php',
+            'application/views/dashboard/referrals/index.php',
         );
         // Prestmit's read-only PARTNER treasury API has an upstream history
         // path containing the word. It never implements customer cash-out.

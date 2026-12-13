@@ -118,10 +118,17 @@ $currency = marvy_base_currency();
         <?php if ($can_verify_bank && $this->input->get('change_bank') !== '1'): ?>
           <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/referrals?change_bank=1#payout-account')?>">Change account</a>
         <?php endif; ?>
+      <?php elseif (!empty($saved_bank_details)): ?>
+        <p class="text-sm" style="margin:0 0 .5rem" data-saved-payout-account>
+          <strong><?=$esc($saved_bank_details['bank_name'])?> •••• <?=$esc($saved_bank_details['last4'])?></strong><br>
+          <span class="muted"><?=$esc($saved_bank_details['account_name'])?></span>
+          <span class="badge badge-warning">not bank-verified</span>
+        </p>
+        <p class="text-xs muted" style="margin:0 0 .75rem">Affiliate commissions are released to your Earnings balance; a withdrawal is paid to this account after staff confirm the name with your bank. Change it on <a href="<?=site_url('dashboard/payout-account?change=1#change-account')?>">Payout account</a>.</p>
       <?php else: ?>
         <p class="text-sm muted" style="margin:0 0 .75rem">Add a bank account so you can withdraw your affiliate earnings to your bank.</p>
         <?php if (!$can_verify_bank): ?>
-          <p class="text-xs muted" style="margin:0">See <a href="<?=site_url('dashboard/payout-account')?>">Payout account</a> for what happens to your commissions today.</p>
+          <p class="text-xs muted" style="margin:0">See <a href="<?=site_url('dashboard/payout-account')?>">Payout account</a> to save where your commissions should be paid.</p>
         <?php endif; ?>
       <?php endif; ?>
 

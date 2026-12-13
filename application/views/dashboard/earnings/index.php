@@ -129,6 +129,13 @@ $payout_badge = function ($s) {
           <?php elseif ($can_verify_bank): ?>
           <p class="text-sm muted">To withdraw to your bank, first <a href="#payout-account">add and verify your bank account</a>.
             We confirm the account name with your bank so the money cannot go to the wrong person.</p>
+          <?php elseif (!empty($saved_bank_details)): ?>
+          <p class="text-sm" data-saved-payout-account>
+            Paid to <strong><?=$esc($saved_bank_details['bank_name'])?> •••• <?=$esc($saved_bank_details['last4'])?></strong>
+            · <?=$esc($saved_bank_details['account_name'])?> <span class="badge badge-warning">not bank-verified</span>
+            <a class="text-xs" href="<?=site_url('dashboard/payout-account?change=1#change-account')?>">Change</a>
+          </p>
+          <p class="muted text-xs">Staff confirm the name with your bank before paying. Leave the fields below empty to use this saved account, or fill them in to pay somewhere else once.</p>
           <?php else: ?>
           <label class="field">
             <span class="label">Bank name</span>

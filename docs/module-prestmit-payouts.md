@@ -37,6 +37,8 @@ ever debited to fund a bank transfer, and wallet credit cannot be cashed out.
      Only the bank name, last four digits and verified name are shown.
    - Limits: one active account per customer and three changes per day.
      The same real account cannot be linked to two customers.
+   - Without this module the customer can still save an account: see
+     *Saving an account without the payout partner* below.
    - The same page is reachable any time from **Dashboard → Payout account**
      (`/dashboard/payout-account`), so a customer can replace a closed or
      renamed account without starting a gift-card sale or a withdrawal. It is
@@ -103,6 +105,44 @@ longer to a typed "bank and account number" box:
   confirm the name with the bank before paying.
 - The JSON API's single `destination` string (e.g. `GTBank 0123456789`) is
   still accepted, but it is split and checked in the same way.
+
+## Saving an account without the payout partner
+
+An install can take deposits through one gateway and still have no payout rail
+(Fundsvera, for example, documents no disbursement endpoint). Before migration
+052 the dashboard's Payout account page was a dead end on those installs: it
+correctly said bank payouts were off, and there was no way to save an account.
+
+Migration 052 adds five nullable columns to `users` —
+`payout_bank_name`, `payout_account_last4`, `payout_account_encrypted`,
+`payout_account_name`, `payout_details_updated_at` — so the customer can type
+their own bank, 10-digit NUBAN and holder name. These are **typed, unverified
+details**, and the code says so:
+
+- The number is encrypted at rest; only the bank name, last four digits and the
+  typed holder name are rendered.
+- `PayoutService::save_bank_details()` validates the same shapes the withdrawal
+  path enforces (bank 2–80 chars, `/^[0-9]{10}$/` NUBAN, holder 3–120 chars with
+  a letter) and audits `payout.bank_details.saved`.
+- `PayoutService::bank_destination()` uses the saved account when a withdrawal
+  form posts no bank fields, and stamps the request *not verified*, so staff
+  confirm the holder name with the bank before paying. A verified account still
+  wins when one exists.
+- The Earnings page shows the saved account instead of three empty fields, with
+  a link to change it.
+- No automatic transfer becomes possible: the verified rail keeps its own table,
+  its own checks and its own availability flags. Gift-card trades on a rail-less
+  install still pay as wallet credit, and the page says so.
+
+Run the upgrade after deploying:
+
+```
+php index.php migrate latest
+# or, for a hand-run cPanel import: database/upgrade-052-user-payout-bank-details.sql
+```
+
+The page detects the missing columns (`db->field_exists`) and explains that the
+upgrade is pending instead of throwing.
 
 ## Treasury flow
 
