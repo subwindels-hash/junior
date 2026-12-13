@@ -449,8 +449,10 @@ button { font-family:inherit; cursor:pointer; }
 .ws-social-btn{display:inline-flex;align-items:center;justify-content:center;
   width:2.25rem;height:2.25rem;border-radius:50%;border:1px solid rgba(15,23,42,.14);
   background:#fff;text-decoration:none;padding:0;
-  transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease}
-.ws-social-btn:hover{text-decoration:none;transform:translateY(-2px);
+  /* Colour/shadow feedback only. The -2px hop on hover shifted the target
+     under the pointer, so a click could land beside the icon. */
+  transition:box-shadow .12s ease,border-color .12s ease}
+.ws-social-btn:hover{text-decoration:none;transform:none;
   border-color:rgba(15,23,42,.26);box-shadow:0 6px 14px -6px rgba(15,23,42,.35)}
 .ws-social-btn svg{display:block}
 @media(max-width:1000px){.ws-footer-grid{grid-template-columns:1fr 1fr}.ws-footer{padding:2.5rem 0 5.5rem}}

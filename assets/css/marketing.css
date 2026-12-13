@@ -80,12 +80,14 @@
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 
-/* ---- Card hover lift (used by service + feature cards) ---- */
+/* ---- Card hover feedback (used by service + feature cards) ----
+   Hover changes shadow and border only. Nothing on the page lifts, scales or
+   tilts when the pointer crosses it: a card that moves is a card whose links
+   and buttons move out from under the click. */
 .ws-landing-service, .ws-landing-cards .card {
-  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+  transition: box-shadow .18s ease, border-color .18s ease;
 }
 .ws-landing-service:hover, .ws-landing-cards .card:hover {
-  transform: translateY(-4px);
   box-shadow: 0 24px 50px -24px rgba(24,119,242,.45);
   border-color: color-mix(in srgb, var(--brand-500) 45%, var(--border));
 }
@@ -150,18 +152,19 @@
   transform:rotateY(-6deg) rotateX(2deg) translateZ(22px);
   transform-origin:center;
   box-shadow:0 48px 88px -34px rgba(0,12,42,.62),0 16px 34px -22px rgba(15,23,42,.35);
-  transition:transform .45s cubic-bezier(.2,.7,.2,1),box-shadow .45s;
+  transition:box-shadow .45s;
 }
 .ws-landing-hero-visual:hover img{
-  transform:rotateY(-2deg) rotateX(.5deg) translateY(-4px) translateZ(34px);
+  /* No transform here on purpose: the hero keeps the static tilt above and
+     only deepens its shadow on hover. */
   box-shadow:0 58px 100px -36px rgba(0,12,42,.68),0 22px 42px -22px rgba(15,23,42,.38);
 }
 .ws-landing-service,.ws-landing-stat,.ms-testimonial,.ws-pricing-card{
-  transform-style:preserve-3d;
-  transition:transform .22s cubic-bezier(.2,.7,.2,1),box-shadow .22s,border-color .22s;
+  transform-style:flat;
+  transition:box-shadow .22s,border-color .22s;
 }
 .ws-landing-service:hover,.ws-landing-stat:hover,.ms-testimonial:hover,.ws-pricing-card:hover{
-  transform:perspective(1000px) translateY(-4px) rotateX(.7deg);
+  transform:none;
   box-shadow:0 28px 52px -30px rgba(24,119,242,.38),0 10px 20px rgba(15,23,42,.08);
 }
 @media (max-width:900px){
@@ -170,7 +173,7 @@
 }
 @media (max-width:560px){
   .ws-landing-hero-visual img{transform:none}
-  .ws-landing-hero-visual:hover img{transform:translateY(-2px)}
+  .ws-landing-hero-visual:hover img{transform:none}
 }
 @media (prefers-reduced-motion:reduce){
   .ws-landing-hero-visual img,.ws-landing-service,.ws-landing-stat,.ms-testimonial,.ws-pricing-card{

@@ -156,6 +156,30 @@ class DesignSystemTest extends TestCase
         $this->assertStringContainsString('btn-danger', $pulse);
     }
 
+    public function testNothingMovesOnHover()
+    {
+        // Hover feedback is colour, border and shadow only. A card, tile, link
+        // or icon that translates, scales, rotates or gains a perspective on
+        // :hover shifts out from under the pointer, so the click lands where
+        // the control used to be — that is what made the marketplace listing
+        // editor feel like it was fighting the vendor.
+        foreach (array('assets/css/design-system.css', 'assets/css/marketing.css') as $file) {
+            $css = $this->get($file);
+            preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
+            foreach ($rules as $rule) {
+                if (strpos($rule[1], ':hover') === false) {
+                    continue;
+                }
+                $moves = preg_match(
+                    '/transform\s*:\s*(?!none\b)[^;]*(translate|scale|rotate|perspective)/i',
+                    $rule[2]
+                );
+                $this->assertSame(0, $moves, $file.' still moves on hover: '
+                    .trim(preg_replace('/\s+/', ' ', $rule[1])));
+            }
+        }
+    }
+
     public function testSharedDepthCoversEveryAreaWithoutMovingControls()
     {
         $css = $this->get('assets/css/design-system.css');
