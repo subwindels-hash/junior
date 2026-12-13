@@ -32,10 +32,13 @@
     </p>
   <?php endif; ?>
   <?php
+    // The signed-in user is shared with every view, never read off the
+    // controller: the controller's copy is a protected property, so a view
+    // may only use the variable it was handed.
     $pending_shop = $this->session->userdata('pending_shop_checkout');
     $is_shop_deposit = is_array($pending_shop)
       && (string)($pending_shop['deposit_public_id'] ?? '') === (string)$d->public_id
-      && (int)($pending_shop['user_id'] ?? 0) === (int)($this->current_user->id ?? 0);
+      && (int)($pending_shop['user_id'] ?? 0) === (int)($current_user->id ?? 0);
   ?>
   <?php if ($is_shop_deposit && $d->status === 'PENDING'): ?>
     <div class="alert alert-info mt-3 mb-0">

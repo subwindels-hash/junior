@@ -6,7 +6,12 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  * (e.g. Google Drive) instead of an uploaded file stored on the server.
  */
 class Migration_Digital_product_download_link extends CI_Migration {
-    public static function tables() { return array('digital_products'); }
+    /**
+     * ALTER-only: this migration relaxes columns on digital_products, which
+     * 025_shop creates. tables() lists the tables a migration *creates*, and
+     * down() deliberately drops nothing, so the list is empty.
+     */
+    public static function tables() { return array(); }
     public static function statements() {
         return array(
             "ALTER TABLE digital_products MODIFY COLUMN storage_key VARCHAR(255) NULL COMMENT 'path under the private storage/ directory, never web-accessible directly'",

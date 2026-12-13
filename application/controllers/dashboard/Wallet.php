@@ -417,7 +417,7 @@ class Wallet extends Auth_Controller {
 
         $orders = isset($res['orders']) && is_array($res['orders']) ? $res['orders'] : array();
         $value = 0.0;
-        $currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD';
+        $currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'NGN';
         $ids = array();
         foreach ($orders as $o) {
             if (!is_object($o)) continue;

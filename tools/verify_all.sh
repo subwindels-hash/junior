@@ -20,6 +20,18 @@
 #   bash tools/verify_all.sh --admin-password '…' --with-load   # + performance
 #
 # Exit code is the number of failed stages, so CI can gate on it.
+#
+# The end-to-end stages register throwaway accounts, and registration is rate
+# limited (3 per IP per 10 minutes — application/config/marvy.php). A second
+# run inside the window therefore failed inside whichever checks register a
+# customer, with no hint that the limiter was the reason. That state belongs to
+# a test run, not to the application, so this script points the limiter at a
+# directory it wipes on start and the application's own production buckets are
+# never touched.
+export RATELIMIT_PATH="${RATELIMIT_PATH:-/tmp/marvy-verify-ratelimit}"
+rm -rf "${RATELIMIT_PATH}"
+mkdir -p "${RATELIMIT_PATH}"
+
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

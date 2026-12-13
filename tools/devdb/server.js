@@ -22,6 +22,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const proto = require('./protocol');
 const { translate, NOOP } = require('./translate');
+const infoschema = require('./infoschema');
 
 // ---------------------------------------------------------------------------
 // CLI
@@ -124,6 +125,10 @@ function listTables() {
     .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .all()
     .map((r) => r.name);
+}
+
+function tablesMatching(sql) {
+  return infoschema.tablesMatching(sql, listTables(), SCHEMA_NAME);
 }
 
 function tableColumns(table) {
@@ -292,7 +297,7 @@ function handleAdminQuery(sql, session) {
 
   // -- information_schema.TABLES -------------------------------------------
   if (/FROM\s+information_schema\.TABLES/i.test(s)) {
-    const names = listTables();
+    const names = tablesMatching(s);
     const wantsCount = /COUNT\s*\(/i.test(s);
     if (wantsCount) {
       return { columns: [{ name: 'c', table: 'TABLES' }], rows: [[String(names.length)]] };

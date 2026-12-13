@@ -57,6 +57,10 @@ REQUIRED=(
   database/upgrade-046-prestmit.sql
   database/upgrade-047-prestmit-payouts.sql
   database/upgrade-048-number-claims.sql
+  database/upgrade-049-digital-product-download-link.sql
+  database/upgrade-050-marketplace-listing-images.sql
+  database/upgrade-051-marketplace-listing-description-mediumtext.sql
+  database/upgrade-052-user-payout-bank-details.sql
   database/upgrade-branding-windels-social-panel.sql
   docs/module-herosms-provider.md
   system/core/CodeIgniter.php
@@ -118,6 +122,10 @@ required = [
     "database/upgrade-046-prestmit.sql",
     "database/upgrade-047-prestmit-payouts.sql",
     "database/upgrade-048-number-claims.sql",
+    "database/upgrade-049-digital-product-download-link.sql",
+    "database/upgrade-050-marketplace-listing-images.sql",
+    "database/upgrade-051-marketplace-listing-description-mediumtext.sql",
+    "database/upgrade-052-user-payout-bank-details.sql",
     "database/upgrade-branding-windels-social-panel.sql",
     "docs/module-herosms-provider.md",
 ]

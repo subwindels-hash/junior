@@ -11,6 +11,25 @@ class Setting_model extends MY_Model {
     private static $table_present = NULL;
 
     /**
+     * Whether $cache was filled while no database connection existed.
+     *
+     * The empty map is the correct answer for a request that has no database
+     * *yet* — but "yet" is the whole problem. `marvy_facebook_pixel_id()` (via
+     * MY_Controller::send_security_headers()) reads a setting while the
+     * constructor is still running, before marvy_load_database() connects.
+     * That read used to memoise an empty map for the rest of the request, so
+     * every later reader — the HTML shell, Admin → Settings — saw defaults:
+     * the screen rendered the shipped values and a successful save looked
+     * like it had not saved at all. The memo is only valid once a connection
+     * exists, so remember how it was filled and discard it when the database
+     * appears.
+     */
+    private static $cache_without_db = FALSE;
+
+    /** Whether $table_present was decided while no connection existed. */
+    private static $table_present_without_db = FALSE;
+
+    /**
      * A single setting, read through the per-request memo (Session 18).
      *
      * This used to issue its own point query every time. The settings table is
@@ -30,6 +49,7 @@ class Setting_model extends MY_Model {
         // process (install wizard, `migrate` then `seed`) creates the table
         // after an earlier read cached its absence.
         self::$table_present = NULL;
+        self::$table_present_without_db = FALSE;
         if (!$this->settings_table_exists()) return FALSE;
         $payload = json_encode(array('value' => $value));
         $exists = $this->db->where('setting_key', $key)->get($this->table)->row();
@@ -37,11 +57,20 @@ class Setting_model extends MY_Model {
         if ($is_public !== NULL) $data['is_public'] = (int)$is_public;
 
         if ($exists) {
-            $this->db->where('setting_key', $key)->update($this->table, $data);
+            $ok = $this->db->where('setting_key', $key)->update($this->table, $data);
         } else {
-            $this->db->insert($this->table, array_merge(array('setting_key' => $key), $data));
+            $ok = $this->db->insert($this->table, array_merge(array('setting_key' => $key), $data));
         }
+        // Report a refused write (a constraint, an unwritable database) as a
+        // failure instead of TRUE. SettingsService uses this result to decide
+        // what the screen says; claiming a save that never happened is the
+        // bug this whole file exists to prevent.
+        if ($ok === FALSE) return FALSE;
+
+        // Only a committed write invalidates the memo. Dropping it up front
+        // (as this used to) left a failed write with no cache and no message.
         self::$cache = NULL;
+        self::$cache_without_db = FALSE;
         return TRUE;
     }
 
@@ -55,17 +84,47 @@ class Setting_model extends MY_Model {
      * `migrate` command that would have created the table. An empty settings
      * map is the correct answer for "no schema yet": callers already supply
      * defaults.
+     *
+     * The memo is only reused while it is still true. A map filled before the
+     * database was connected (`$cache_without_db`) is discarded as soon as a
+     * connection exists — see $cache_without_db for the bug this prevents.
      */
     public function all() {
-        if (self::$cache !== NULL) return self::$cache;
-        if (!$this->settings_table_exists()) return self::$cache = array();
+        if (self::$cache !== NULL) {
+            // Reuse the memo unless it was filled while there was no database
+            // and one has since connected. Then it is stale (it is an empty
+            // map standing in for "no connection"), so discard it and read the
+            // real rows — everything after this point, including the settings
+            // screen, sees the stored values.
+            if (!self::$cache_without_db || !$this->database_is_connected()) return self::$cache;
+            self::$cache = NULL;
+            self::$cache_without_db = FALSE;
+        }
+        if (!$this->settings_table_exists()) {
+            self::$cache_without_db = !$this->database_is_connected();
+            return self::$cache = array();
+        }
 
         $out = array();
         foreach ($this->db->get($this->table)->result() as $row) {
             $val = json_decode($row->setting_value, TRUE);
             $out[$row->setting_key] = (is_array($val) && array_key_exists('value', $val)) ? $val['value'] : $val;
         }
+        self::$cache_without_db = FALSE;
         return self::$cache = $out;
+    }
+
+    /**
+     * Whether the CI super-object holds a real, connected database.
+     *
+     * Same probe marvy_load_database() uses: Loader::database() puts the
+     * driver on the super-object (or '' when the connect failed), so this is
+     * the honest "is there a database right now" answer inside a model.
+     */
+    private function database_is_connected() {
+        if (!function_exists('get_instance')) return FALSE;
+        $ci =& get_instance();
+        return isset($ci->db) && is_object($ci->db) && !empty($ci->db->conn_id);
     }
 
     /**
@@ -85,7 +144,16 @@ class Setting_model extends MY_Model {
      * marvy_load_database() uses.
      */
     private function settings_table_exists() {
-        if (self::$table_present !== NULL) return self::$table_present;
+        if (self::$table_present !== NULL) {
+            // A memo taken with no connection ("table absent") is only a
+            // statement about that moment. Once the database connects, probe
+            // again instead of trusting it — see $cache_without_db.
+            if (!self::$table_present_without_db || !$this->database_is_connected()) {
+                return self::$table_present;
+            }
+            self::$table_present = NULL;
+            self::$table_present_without_db = FALSE;
+        }
 
         $db = NULL;
         if (function_exists('get_instance')) {
@@ -100,8 +168,10 @@ class Setting_model extends MY_Model {
         // must not turn the first page of a fresh install into a database
         // error page — that is exactly what this guard exists for (see all()).
         if (!is_object($db)) {
+            self::$table_present_without_db = TRUE;
             return self::$table_present = FALSE;
         }
+        self::$table_present_without_db = FALSE;
 
         // Only a driver that can positively report the table is missing may
         // suppress the read. Anything else — a driver without table_exists(),
@@ -127,7 +197,9 @@ class Setting_model extends MY_Model {
      */
     public static function flush_cache() {
         self::$cache = NULL;
+        self::$cache_without_db = FALSE;
         self::$table_present = NULL;
+        self::$table_present_without_db = FALSE;
     }
 
     public function by_category($category) {

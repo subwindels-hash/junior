@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { translate } from '../../tools/devdb/translate.js';
+import infoschema from '../../tools/devdb/infoschema.js';
 
 const update = `UPDATE payment_transactions
   SET base_currency = COALESCE(
@@ -24,4 +25,41 @@ assert.doesNotMatch(search[0], /AGAINST|MATCH\s*\(/i);
 const fulltextLiteral = translate("SELECT 'MATCH(name) AGAINST (value)' AS note", {});
 assert.equal(fulltextLiteral[0], "SELECT 'MATCH(name) AGAINST (value)' AS note");
 
-console.log('DEVDB TRANSLATION TEST PASSED (5 assertions)');
+// information_schema.TABLES must honour its WHERE clause. An existence probe
+// asks COUNT(*) for one table precisely so a dropped table answers 0; ignoring
+// the filter made every table "exist" and defeated self-healing migrations.
+const tables = ['coupons', 'coupon_redemptions', 'users'];
+const probe = (sql) => infoschema.tablesMatching(sql, tables, 'marvysocials');
+
+assert.deepEqual(
+  probe("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='marvysocials' AND TABLE_NAME='coupons'"),
+  ['coupons']
+);
+assert.deepEqual(
+  probe("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='marketplace_listing_images'"),
+  [],
+  'a dropped table must not be reported as existing'
+);
+assert.deepEqual(
+  probe("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME LIKE 'coupon%'"),
+  ['coupons', 'coupon_redemptions']
+);
+assert.deepEqual(probe('SELECT TABLE_NAME FROM information_schema.TABLES'), tables);
+assert.deepEqual(
+  probe("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='other_db'"),
+  [],
+  'a foreign schema yields nothing'
+);
+// LIKE semantics: `_` matches one character, `\_` is a literal underscore, and
+// regexp metacharacters in the pattern stay literal.
+assert.deepEqual(
+  probe("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME LIKE 'coupon\\_%'"),
+  ['coupon_redemptions'],
+  'an escaped underscore matches a literal underscore'
+);
+assert.deepEqual(
+  probe("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME LIKE 'coupon_%'"),
+  ['coupons', 'coupon_redemptions']
+);
+
+console.log('DEVDB TRANSLATION TEST PASSED (11 assertions)');

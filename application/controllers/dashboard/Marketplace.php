@@ -66,7 +66,7 @@ class Marketplace extends Auth_Controller {
                     'content_ids' => array((string)$listing->public_id),
                     'content_type' => 'product',
                     'content_name' => (string)$listing->title,
-                    'currency' => strtoupper((string)($listing->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+                    'currency' => strtoupper((string)($listing->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'NGN'))),
                     'value' => round($on_sale ? (float)$listing->promo_price : (float)$listing->price, 2),
                 ),
             ),
@@ -116,7 +116,7 @@ class Marketplace extends Auth_Controller {
         }
         $order = $res['order'];
         $pixel_value = 0.0;
-        $pixel_currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD';
+        $pixel_currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'NGN';
         $pixel_ids = array();
         if (is_object($order)) {
             $pixel_value = (float)($order->gross_amount ?? 0) + (float)($order->shipping_cost ?? 0);

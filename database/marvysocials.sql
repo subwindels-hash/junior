@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 48), roles,
+-- foreign keys, migration bookkeeping (version 52), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -1468,7 +1468,7 @@ CREATE TABLE IF NOT EXISTS marketplace_listings (
   public_id CHAR(26) NOT NULL UNIQUE,
   title VARCHAR(120) NOT NULL,
   category VARCHAR(64) NOT NULL,
-  description MEDIUMTEXT NOT NULL,
+  description TEXT NOT NULL,
   price DECIMAL(20,8) NOT NULL,
   stock INT UNSIGNED NULL COMMENT 'NULL means unlimited',
   delivery_days INT UNSIGNED NOT NULL DEFAULT 1,
@@ -1558,16 +1558,6 @@ CREATE TABLE IF NOT EXISTS marketplace_categories (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_mpcat_status_sort (status, sort_order)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS marketplace_listing_images (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  listing_id BIGINT UNSIGNED NOT NULL,
-  storage_key VARCHAR(255) NOT NULL,
-  sort_order INT NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_mpli_listing_sort (listing_id, sort_order),
-  CONSTRAINT fk_mpli_listing FOREIGN KEY (listing_id) REFERENCES marketplace_listings(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ALTER TABLE marketplace_listings
@@ -1945,11 +1935,10 @@ CREATE TABLE IF NOT EXISTS digital_products (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   public_id CHAR(26) NOT NULL UNIQUE,
   listing_id BIGINT UNSIGNED NOT NULL UNIQUE,
-  storage_key VARCHAR(255) NULL COMMENT 'path under the private storage/ directory, never web-accessible directly',
-  original_filename VARCHAR(255) NULL,
-  mime_type VARCHAR(128) NULL,
-  size_bytes BIGINT UNSIGNED NULL,
-  download_url VARCHAR(2048) NULL COMMENT 'external download link (e.g. Google Drive) used when no stored file is attached',
+  storage_key VARCHAR(255) NOT NULL COMMENT 'path under the private storage/ directory, never web-accessible directly',
+  original_filename VARCHAR(255) NOT NULL,
+  mime_type VARCHAR(128) NOT NULL,
+  size_bytes BIGINT UNSIGNED NOT NULL,
   download_limit INT UNSIGNED NULL COMMENT 'NULL = unlimited downloads per order',
   link_ttl_hours INT UNSIGNED NOT NULL DEFAULT 168 COMMENT 'how long a generated download link stays valid',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2463,6 +2452,51 @@ ALTER TABLE virtual_numbers ADD INDEX idx_vnum_provider_order (provider_order_id
 
 ALTER TABLE service_transactions ADD INDEX idx_stx_domain_ref (service_domain, provider_reference);
 
+-- ---------------------------------------------------------------------
+-- migration 049_digital_product_download_link
+-- ---------------------------------------------------------------------
+
+ALTER TABLE digital_products MODIFY COLUMN storage_key VARCHAR(255) NULL COMMENT 'path under the private storage/ directory, never web-accessible directly';
+
+ALTER TABLE digital_products MODIFY COLUMN original_filename VARCHAR(255) NULL;
+
+ALTER TABLE digital_products MODIFY COLUMN mime_type VARCHAR(128) NULL;
+
+ALTER TABLE digital_products MODIFY COLUMN size_bytes BIGINT UNSIGNED NULL;
+
+ALTER TABLE digital_products ADD COLUMN download_url VARCHAR(2048) NULL COMMENT 'external download link (e.g. Google Drive) used when no stored file is attached' AFTER size_bytes;
+
+-- ---------------------------------------------------------------------
+-- migration 050_marketplace_listing_images
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS marketplace_listing_images (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  listing_id BIGINT UNSIGNED NOT NULL,
+  storage_key VARCHAR(255) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_mpli_listing_sort (listing_id, sort_order),
+  CONSTRAINT fk_mpli_listing FOREIGN KEY (listing_id) REFERENCES marketplace_listings(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- migration 051_marketplace_listing_description_mediumtext
+-- ---------------------------------------------------------------------
+
+ALTER TABLE marketplace_listings MODIFY COLUMN description MEDIUMTEXT NOT NULL;
+
+-- ---------------------------------------------------------------------
+-- migration 052_user_payout_bank_details
+-- ---------------------------------------------------------------------
+
+ALTER TABLE users
+ADD COLUMN payout_bank_name VARCHAR(120) NULL COMMENT 'typed bank name, unverified payout account',
+ADD COLUMN payout_account_last4 CHAR(4) NULL COMMENT 'last four digits, safe to render',
+ADD COLUMN payout_account_encrypted TEXT NULL COMMENT 'full NUBAN, encrypted at rest',
+ADD COLUMN payout_account_name VARCHAR(160) NULL COMMENT 'holder name exactly as the customer typed it',
+ADD COLUMN payout_details_updated_at DATETIME NULL COMMENT 'when the customer last changed these details';
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2477,7 +2511,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (48);
+INSERT INTO migrations (version) VALUES (52);
 
 -- ======================================================================
 -- CORE DATA

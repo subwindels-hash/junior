@@ -420,4 +420,106 @@ class AdminSettingsTest extends TestCase
         $this->assertStringContainsString('$this->audit(', $src);
         $this->assertStringContainsString('Audit_log_model', $src);
     }
+
+    /* ================= "save did nothing" regressions ================== */
+
+    /**
+     * The bug this pair of tests pins down.
+     *
+     * MY_Controller::send_security_headers() calls marvy_facebook_pixel_id(),
+     * which reads a setting — during the constructor, i.e. BEFORE
+     * marvy_load_database() has connected. Setting_model::all() used to
+     * memoise the resulting empty map for the whole request, so every later
+     * reader (the toolbar, the settings screen, the public shell) saw the
+     * shipped defaults. Saving then looked like it did nothing: the row was
+     * written, the page said "1 setting updated", and the screen still showed
+     * the old value. This is that exact read order.
+     */
+    public function testASettingReadBeforeTheDatabaseConnectsDoesNotPoisonTheRequest()
+    {
+        $app = $this->app();
+        $app->Setting_model->set('site_name', 'Stored Name', 'general');
+        Setting_model::flush_cache();
+
+        // Simulate the constructor: the super-object exists but has no
+        // connection yet. The probe must answer "no database" without memoising
+        // it as "no table for the rest of this request".
+        $connected = $app->db;
+        $app->db = '';
+        Setting_model::flush_cache();
+        $early = $app->Setting_model->get('site_name', 'default');
+        $this->assertSame('default', $early,
+            'with no connection yet the caller must get its default');
+
+        // The connection is established (marvy_load_database() runs).
+        $app->db = $connected;
+
+        $this->assertSame('Stored Name', $app->Setting_model->get('site_name', 'default'),
+            'once the database connects, settings must be read from it — not from a '
+            .'memo filled while there was no connection');
+        $this->assertTrue(count($app->settingsservice->current()) > 0,
+            'the settings screen must render the stored values, not the schema defaults');
+    }
+
+    /**
+     * The screen must reflect a row written during the same request, so the
+     * redirect after a save renders the new value.
+     */
+    public function testAWriteInvalidatesTheMemoSoTheNextReadSeesIt()
+    {
+        $app = $this->app();
+
+        $this->assertSame('Windels Social Panel', $app->Setting_model->get('site_name'));
+
+        $res = $app->settingsservice->save(array('site_name' => 'Renamed In This Request'));
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+
+        // No flush_cache() here on purpose: a request that saves and reads
+        // again (the controller redirects; some tests do not) must not be
+        // served the pre-save map.
+        $this->assertSame('Renamed In This Request', $app->Setting_model->get('site_name'),
+            'a write must invalidate the memo, or the render after the redirect '
+            .'still shows the old value and the save looks ignored');
+    }
+
+    /**
+     * `site_name` must actually name the site.
+     *
+     * The tagline helper honoured its setting; this one only read config, so a
+     * rename saved on the screen changed nothing in the header, footer or page
+     * titles — the other half of "saving does not save".
+     */
+    public function testTheSavedSiteNameReachesTheBrandHelper()
+    {
+        $app = $this->app();
+        $app->Setting_model->set('site_name', 'Renamed By Operator', 'general');
+        Setting_model::flush_cache();
+
+        $this->assertSame('Renamed By Operator', marvy_site_name(),
+            'marvy_site_name() is what every view calls; it must read the setting');
+    }
+
+    /**
+     * The same pre-connect read as the model test above, one layer up:
+     * marvy_facebook_pixel_id() is called from send_security_headers() before
+     * the database connects. It must not memoise that empty answer, or a
+     * configured pixel never renders on any page.
+     */
+    public function testThePixelIdIsNotLostToAReadBeforeTheDatabaseConnects()
+    {
+        $app = $this->app();
+        $app->Setting_model->set('facebook_pixel_id', '123456789012345', 'tracking');
+
+        // Simulate the constructor-time call with no connection yet.
+        $connected = $app->db;
+        $app->db = '';
+        Setting_model::flush_cache();
+        $this->assertSame('', marvy_facebook_pixel_id(),
+            'with no database the answer is empty for now');
+
+        $app->db = $connected;
+        $this->assertSame('123456789012345', marvy_facebook_pixel_id(),
+            'once connected the configured pixel must resolve — the earlier call '
+            .'was a provisional answer, not a final one');
+    }
 }

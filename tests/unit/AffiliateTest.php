@@ -195,7 +195,7 @@ class AffiliateTest extends TestCase
 
     /* ------------------------------ payout ----------------------------- */
 
-    public function testPayCreditsWalletThroughLedgerAndMarksPaid()
+    public function testPayCreditsTheEarningsLedgerAndMarksPaid()
     {
         $ci = $this->fresh();
         $ci->referral = (object)array('id'=>31,'referrer_id'=>1,'referred_id'=>2,'referral_account_id'=>21);
@@ -203,14 +203,18 @@ class AffiliateTest extends TestCase
         $commission = (object)array('id'=>77,'referral_id'=>31,'order_id'=>9,'amount'=>'1.00000000','currency'=>'NGN','status'=>'PENDING');
         $ci->commissions[77] = $commission;
 
-        $before = $ci->wallet->balance;
+        $wallet_before = $ci->wallet->balance;
         $res = $svc->pay($commission);
 
         $this->assertTrue($res['ok'], $res['error'] ?? '');
-        $this->assertSame(bcadd($before, '1.00000000', 8), $ci->wallet->balance);
-        $this->assertSame('REFERRAL_BONUS', $ci->last_wallet_tx['type']);
-        $this->assertSame('CREDIT', $ci->last_wallet_tx['direction']);
-        $this->assertSame('referral:commission:77', $ci->last_wallet_tx['idempotency_key']);
+        $this->assertCount(1, $ci->earnings, 'the commission is credited to the earnings ledger');
+        $earning = $ci->earnings[0];
+        $this->assertSame(1, (int)$earning->user_id, 'the referrer is paid, not the referred customer');
+        $this->assertSame('AFFILIATE_COMMISSION', $earning->source);
+        $this->assertSame('1.00000000', $earning->amount);
+        $this->assertSame('referral:commission:77', $earning->idempotency_key);
+        $this->assertSame($wallet_before, $ci->wallet->balance,
+            'earnings and deposits stay separate: a commission must never land in wallets');
         $this->assertSame('PAID', $ci->commissions[77]->status);
         $this->assertSame(1, $ci->notifications);
     }
@@ -249,13 +253,34 @@ class AffiliateTest extends TestCase
         $ci->commissions[80] = $commission;
 
         $svc->pay($commission);
-        $balance_after_first = $ci->wallet->balance;
+        $this->assertCount(1, $ci->earnings);
 
-        // Replay the same commission id: the ledger must treat it as a duplicate.
+        // Replay the same commission id after its status is reset: the ledger
+        // keyed on the commission must treat the second credit as a duplicate
+        // rather than paying twice.
         $commission->status = 'PENDING';
         $svc->pay($commission);
-        $this->assertSame($balance_after_first, $ci->wallet->balance, 'the wallet must be credited exactly once');
-        $this->assertSame(1, $ci->ledger_credits);
+        $this->assertCount(1, $ci->earnings, 'an earnings ledger must never hold two rows for one commission');
+        $this->assertSame(1, $ci->notifications);
+
+        // And a replay that loses the claim must leave nothing behind: the
+        // credit used to be posted before the compare-and-set, so a duplicate
+        // run paid money for a commission it then reported as RACE_LOST.
+        $ci->claim_fails = true;
+        $commission->status = 'PENDING';
+        $third = $svc->pay($commission);
+        $this->assertSame('RACE_LOST', $third['code']);
+        $this->assertCount(1, $ci->earnings, 'a lost claim must not leave a credit behind');
+
+        // A claim whose credit fails is released, so the next run retries
+        // instead of stranding the commission as PAID with nobody paid.
+        $ci->claim_fails = false;
+        $ci->earnings_refuse = true;
+        $commission->status = 'PENDING';
+        $failed = $svc->pay($commission);
+        $this->assertSame('CREDIT_FAILED', $failed['code']);
+        $this->assertSame('PENDING', $ci->commissions[80]->status, 'the claim must be given back');
+        $this->assertCount(1, $ci->earnings);
     }
 
     public function testPayDueRespectsHoldWindowAndMinimum()
@@ -294,11 +319,14 @@ class AffiliateTest extends TestCase
 
     /* --------------------- source-level guarantees --------------------- */
 
-    public function testOnlyLedgerServiceMutatesWallets()
+    public function testCommissionsAreCreditedThroughTheEarningsLedger()
     {
         $src = file_get_contents(self::$root.'/application/libraries/AffiliateService.php');
         $this->assertStringNotContainsString("update('wallets'", $src);
-        $this->assertStringContainsString('ledgerservice->credit', $src);
+        $this->assertStringNotContainsString('ledgerservice->credit', $src,
+            'a commission is owed money, not a deposit: crediting wallets would make '
+            .'deposited funds withdrawable, which migration 018 deliberately removed');
+        $this->assertStringContainsString('earningsservice->credit', $src);
         // The credit is keyed on the commission id, making replays free.
         $this->assertStringContainsString("'referral:commission:'", $src);
     }
@@ -374,8 +402,14 @@ class AffiliateTest extends TestCase
         $this->assertStringContainsString('extends Admin_Controller', $asrc);
         $this->assertStringContainsString("require_perm('affiliates.view')", $asrc);
         $this->assertStringContainsString("require_perm('affiliates.manage')", $asrc);
-        // Both mutations are POST-only.
-        $this->assertSame(2, substr_count($asrc, "method(true) !== 'POST') show_404()"));
+        // Every state-changing route is POST-only: rate, payout-all and
+        // payout-for-one-account. (The class docblock says "both"; the code has
+        // shipped three since per-account payouts were added, and the count is
+        // what protects them.)
+        $this->assertSame(3, substr_count($asrc, "method(true) !== 'POST') show_404()"));
+        foreach (array('function rate(', 'function payout(', 'function payout_account(') as $mutation) {
+            $this->assertStringContainsString($mutation, $asrc);
+        }
         $this->assertStringContainsString('Audit_log_model', $asrc);
     }
 
@@ -594,6 +628,22 @@ class AffFakeCI {
     public $claim_fails = false, $last_wallet_tx = array(), $last_cutoff = null;
     public $seen_idem = array();
 
+    /**
+     * The earnings ledger, standing in for EarningsService.
+     *
+     * AffiliateService::pay() credits the *earnings* ledger (migration 023),
+     * not the deposit wallet: a commission is money the platform owes the
+     * referrer, and paying it into `wallets` would make deposited funds
+     * withdrawable again — the money-transmission problem migration 018
+     * closed. The double therefore records earnings credits, and it drops the
+     * service in under the name CI_Loader would assign so the service's
+     * `load->library('EarningsService')` finds an object instead of null.
+     */
+    public $earnings = array();
+    public $earnings_idem = array();
+    public $earningsservice;
+    public $earnings_refuse = false;
+
     public function __construct() {
         // Register before constructing anything that calls get_instance()
         // inside its own constructor (the real libraries below do).
@@ -617,6 +667,7 @@ class AffFakeCI {
         $this->Setting_model             = new AffFakeSettingModel($this);
         $this->Feature_flag_model        = new AffFakeFlagModel($this);
         $this->ledgerservice             = new LedgerService();
+        $this->earningsservice           = new AffFakeEarningsService($this);
     }
     public function bump($table) { $this->inserts[$table] = ($this->inserts[$table] ?? 0) + 1; }
 }
@@ -770,6 +821,13 @@ class AffFakeCommissionModel {
         $this->ci->commissions[$id]->status = 'REVERSED';
         return true;
     }
+    /** The claim is reversible only while it is still PAID. */
+    public function unclaim($id) {
+        if (!isset($this->ci->commissions[$id]) || $this->ci->commissions[$id]->status !== 'PAID') return false;
+        $this->ci->commissions[$id]->status = 'PENDING';
+        $this->ci->commissions[$id]->wallet_transaction_id = null;
+        return true;
+    }
     /** Mirrors the model: PENDING only, so a paid commission cannot be re-priced. */
     public function reprice($id, $amount) {
         if (!isset($this->ci->commissions[$id]) || $this->ci->commissions[$id]->status !== 'PENDING') return false;
@@ -811,4 +869,30 @@ class AffFakeFlagModel {
     private $ci;
     public function __construct($ci) { $this->ci = $ci; }
     public function enabled($k) { return (bool)($this->ci->flags[$k] ?? true); }
+}
+
+/**
+ * The earnings ledger, as AffiliateService sees it.
+ *
+ * Only credit() is exercised: the service asks for an idempotency key and
+ * trusts the ledger to refuse a replay, which is exactly the contract
+ * EarningsService implements with a UNIQUE column.
+ */
+class AffFakeEarningsService {
+    private $ci;
+    public function __construct($ci) { $this->ci = $ci; }
+    public function credit(array $data) {
+        $key = (string)($data['idempotency_key'] ?? '');
+        // Set by a test to exercise AffiliateService's failure path.
+        if ($this->ci->earnings_refuse) {
+            return array('ok' => false, 'error' => 'ledger unavailable', 'code' => 'INSERT_FAILED');
+        }
+        if ($key !== '' && isset($this->ci->earnings_idem[$key])) {
+            return array('ok' => true, 'duplicate' => true, 'earning' => $this->ci->earnings_idem[$key]);
+        }
+        $row = (object)array_merge(array('id' => count($this->ci->earnings) + 1), $data);
+        $this->ci->earnings[] = $row;
+        if ($key !== '') $this->ci->earnings_idem[$key] = $row;
+        return array('ok' => true, 'earning' => $row);
+    }
 }

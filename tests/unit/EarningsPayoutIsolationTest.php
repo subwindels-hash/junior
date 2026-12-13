@@ -114,13 +114,19 @@ class EarningsPayoutIsolationTest extends TestCase
      */
     public function testCashPayoutsAreDisabledByDefault()
     {
-        $settings = file_get_contents(self::$root.'/application/libraries/SettingsService.php');
+        // Ask the schema what it declares rather than pattern-matching the
+        // source: the help text is prose and may contain anything (it used to
+        // carry a parenthesised clause, which made a `[^)]*` regex unmatchable
+        // no matter what the default was).
+        if (!defined('BASEPATH')) define('BASEPATH', self::$root.'/system/');
+        require_once self::$root.'/application/libraries/SettingsService.php';
+        $schema = SettingsService::schema();
 
-        $this->assertMatchesRegularExpression(
-            "~'earnings_payouts_enabled'\s*=>\s*array\('bool',[^)]*?,\s*false\)~s",
-            $settings,
-            'earnings_payouts_enabled must default to false'
-        );
+        $this->assertArrayHasKey('earnings_payouts_enabled', $schema);
+        $this->assertSame('bool', $schema['earnings_payouts_enabled'][0]);
+        $this->assertFalse($schema['earnings_payouts_enabled'][4],
+            'earnings_payouts_enabled must default to false — enabling cash payouts '
+            .'is a licensing, KYC and tax decision, never a default');
 
         $service = file_get_contents(self::$root.'/application/libraries/EarningsService.php');
         $this->assertStringContainsString("'earnings_payouts_enabled', false", $service,

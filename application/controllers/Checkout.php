@@ -121,7 +121,7 @@ class Checkout extends MY_Controller {
                     'content_type' => 'product',
                     'content_name' => (string)$listing->title,
                     'num_items' => (int)$quantity,
-                    'currency' => strtoupper((string)($listing->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+                    'currency' => strtoupper((string)($listing->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'NGN'))),
                     'value' => round((float)$total, 2),
                 ),
             ),
@@ -295,7 +295,7 @@ class Checkout extends MY_Controller {
     private function finish_checkout($res) {
         $orders = isset($res['orders']) && is_array($res['orders']) ? $res['orders'] : array();
         $value = 0.0;
-        $currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD';
+        $currency = function_exists('marvy_base_currency') ? marvy_base_currency() : 'NGN';
         $ids = array();
         foreach ($orders as $o) {
             if (!is_object($o)) continue;
@@ -347,7 +347,7 @@ class Checkout extends MY_Controller {
                 'content_ids' => array_values($ids),
                 'content_type' => 'product',
                 'num_items' => $count > 0 ? $count : count($ids),
-                'currency' => strtoupper((string)($view['currency'] ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+                'currency' => strtoupper((string)($view['currency'] ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'NGN'))),
                 'value' => round((float)($view['total'] ?? 0), 2),
             ),
         );
