@@ -206,11 +206,15 @@ class DesignSystemTest extends TestCase
             'marketplace staff screens must opt out of all motion');
         foreach (array('app', 'app_theme') as $layout) {
             $src = $this->get('application/views/layouts/'.$layout.'.php');
-            $this->assertStringContainsString("'admin/marketplace'", $src,
-                "layouts/{$layout}.php must flag /admin/marketplace/* as motion-free");
+            $this->assertStringContainsString('admin/marketplace|dashboard/marketplace', $src,
+                "layouts/{$layout}.php must flag both marketplace editors as motion-free");
             $this->assertStringContainsString('ws-no-motion', $src,
                 "layouts/{$layout}.php must add the ws-no-motion body class");
         }
+        // The submit spinner is the one animation the pin must not freeze: a
+        // still spinner on a saving form reads as a hung save.
+        $this->assertStringContainsString('.ws-app-content *:not(.spinner)', $css);
+        $this->assertStringContainsString('animation: ws-spin', $css);
         $this->assertStringContainsString('.ws-landing-hero-visual img', $marketing);
         $this->assertStringContainsString('rotateY(-6deg)', $marketing);
         $this->assertStringContainsString('ws-auth-form-card', $auth);

@@ -41,7 +41,10 @@ if (!empty($impersonation['active']) && $__imp_mode !== 'FULL_ACCESS'): ?>
   // Marketplace staff screens are pinned (see .ws-no-motion in
   // assets/css/design-system.css): no hover lift, tilt, bob or entrance
   // animation may move a control while a vendor is filling a listing in.
-  $__no_motion = strpos(trim((string) $this->uri->uri_string(), '/'), 'admin/marketplace') === 0;
+  $__no_motion = (bool) preg_match(
+      '#^(admin/marketplace|dashboard/marketplace)#',
+      trim((string) $this->uri->uri_string(), '/')
+  );
 ?>
 <body class="min-h-screen bg-slate-50 text-slate-900 antialiased ws-app-shell<?=$__no_motion ? ' ws-no-motion' : ''?><?=!empty($impersonation['active']) ? ($__imp_mode === 'FULL_ACCESS' ? ' impersonation-full-access' : ' impersonation-read-only') : ''?>">
 <?php if (empty($is_admin)): ?>

@@ -1281,12 +1281,18 @@ button { font-family:inherit; cursor:pointer; }
    transform-driven switches; if one is added, give it an explicit
    `transform` override next to this block. */
 body.ws-no-motion .ws-app-content,
-body.ws-no-motion .ws-app-content * {
+body.ws-no-motion .ws-app-content *:not(.spinner) {
   transform: none !important;
   transform-style: flat !important;
   perspective: none !important;
   animation: none !important;
   transition: none !important;
+}
+/* The one exception: the submit spinner. It is status, not decoration — it
+   only appears after the click, so it can never move a target under the
+   pointer, and a frozen spinner reads as a hung save. */
+body.ws-no-motion .ws-app-content .spinner {
+  animation: ws-spin .7s linear infinite !important;
 }
 body.ws-no-motion .ws-app-content .card:hover,
 body.ws-no-motion .ws-app-content .card-hover:hover,
