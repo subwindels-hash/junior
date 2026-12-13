@@ -81,7 +81,17 @@ class Settings extends Admin_Controller {
     public function save() {
         $this->guard();
 
-        $post = $this->input->post(null, true);
+        // NOTE the deliberate FALSE: settings are stored as plain text and
+        // escaped on output (every view uses htmlspecialchars). CI3's
+        // xss_clean() escapes ampersands on the way IN, so passing TRUE here
+        // re-encoded the stored value on every single save — a tagline
+        // containing "&" grew "&amp;" -> "&amp;amp;" -> … each time the form
+        // was submitted. The screen showed a broader and broader entity
+        // instead of the text the operator typed, which is the other half of
+        // "saving a setting does not save it". Validation and escaping still
+        // happen: SettingsService::coerce() validates each type and the views
+        // escape on render, so nothing is written unescaped anywhere.
+        $post = $this->input->post(null, false);
 
         // The base currency is not an ordinary setting: switching it has to
         // convert every stored amount, so it is handled before the generic

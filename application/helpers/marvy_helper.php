@@ -52,6 +52,17 @@ if (!function_exists('marvy_facebook_pixel_id')) {
             if (function_exists('get_instance')) {
                 $ci = @get_instance();
                 if ($ci) {
+                    // send_security_headers() calls this BEFORE
+                    // marvy_load_database() connects, so a read here with no
+                    // connection would memoise '' forever and a configured
+                    // pixel would never render. When the database is not up
+                    // yet, answer '' for this call but do not mark the answer
+                    // final — the next call (the view, after the connection
+                    // exists) resolves it for real.
+                    if (!isset($ci->db) || !is_object($ci->db) || empty($ci->db->conn_id)) {
+                        $resolved = false;
+                        return '';
+                    }
                     if (!isset($ci->Setting_model)) $ci->load->model('Setting_model');
                     $raw = (string)$ci->Setting_model->get('facebook_pixel_id', '');
                 }
@@ -69,13 +80,19 @@ if (!function_exists('marvy_site_name')) {
     /**
      * Single source of truth for the public-facing brand name.
      *
-     * Reads application/config/marvy.php -> public_name so a deployment can
-     * change the marketing site without touching dozens of views. Falls back to
-     * the internal product name, then to the codebase default.
+     * Admin → Settings `site_name` wins: an operator who renames the panel
+     * there expects the header, footer, page titles and emails to follow, and
+     * this helper is what those views call. Config
+     * (application/config/marvy.php -> public_name) is the fallback for a
+     * deployment that has no settings row yet, then the internal product name
+     * and finally the codebase default.
      */
     function marvy_site_name(){
         static $name = null;
-        if ($name !== null) return $name;
+        static $revision = null;
+        $current = function_exists('marvy_settings_revision') ? marvy_settings_revision() : 'none';
+        if ($name !== null && $revision === $current) return $name;
+        $revision = $current;
         $name = 'Windels Social Panel';
         if (function_exists('get_instance')) {
             $ci = @get_instance();
@@ -88,6 +105,11 @@ if (!function_exists('marvy_site_name')) {
                 }
             }
         }
+        // Admin → Settings `site_name` overrides the config default.
+        if (function_exists('marvy_brand_setting')) {
+            $setting = marvy_brand_setting('site_name');
+            if ($setting !== null && $setting !== '') $name = (string)$setting;
+        }
         return $name;
     }
 }
@@ -98,7 +120,10 @@ if (!function_exists('marvy_site_tagline')) {
      */
     function marvy_site_tagline(){
         static $tagline = null;
-        if ($tagline !== null) return $tagline;
+        static $revision = null;
+        $current = function_exists('marvy_settings_revision') ? marvy_settings_revision() : 'none';
+        if ($tagline !== null && $revision === $current) return $tagline;
+        $revision = $current;
         $tagline = 'Prepaid commerce for social media, VTU, virtual numbers, identity, gift cards and digital goods';
         if (function_exists('get_instance')) {
             $ci = @get_instance();
@@ -143,6 +168,46 @@ if (!function_exists('marvy_brand_logo')) {
     }
 }
 
+if (!function_exists('marvy_settings_are_readable')) {
+    /**
+     * Whether a settings read would be answered by the database right now.
+     *
+     * MY_Controller's constructor runs send_security_headers() BEFORE
+     * marvy_load_database(), so the first branding/pixel read of a request has
+     * no connection to read from. Every helper below must treat that answer as
+     * provisional: caching it would show a stale brand (or hide a configured
+     * pixel) for the rest of the request, and on a long-lived worker that
+     * never resets, for the rest of the process.
+     */
+    function marvy_settings_are_readable() {
+        if (!function_exists('get_instance')) return false;
+        $ci = @get_instance();
+        return $ci && isset($ci->db) && is_object($ci->db) && !empty($ci->db->conn_id);
+    }
+}
+
+if (!function_exists('marvy_settings_revision')) {
+    /**
+     * A value that changes whenever the settings map is re-read.
+     *
+     * The brand helpers memoise per process (a page render reads the logo and
+     * favicon several times). That memo is only valid for one settings state:
+     * a worker that serviced a save, a test suite that reuses a harness
+     * database, or a cron process that outlives an operator's change would
+     * otherwise serve the previous brand forever. Setting_model drops its
+     * memo on every successful write, so its cache identity is the signal.
+     */
+    function marvy_settings_revision() {
+        if (!class_exists('Setting_model', false)) return 0;
+        $r = new ReflectionClass('Setting_model');
+        if (!$r->hasProperty('cache')) return 0;
+        $p = $r->getProperty('cache');
+        $p->setAccessible(true);
+        $cache = $p->getValue();
+        return is_array($cache) ? count($cache) . ':' . md5(serialize($cache)) : 'none';
+    }
+}
+
 if (!function_exists('marvy_brand_setting')) {
     /**
      * Read a branding setting (brand_logo_url, brand_favicon_url, …) saved
@@ -151,21 +216,25 @@ if (!function_exists('marvy_brand_setting')) {
      */
     function marvy_brand_setting($key, $default = null) {
         static $cache = array();
-        if (array_key_exists($key, $cache)) {
-            return $cache[$key] !== null ? $cache[$key] : $default;
+        // Only a value read from a live connection may be memoised, and only
+        // while the settings map is unchanged (see above).
+        if (!marvy_settings_are_readable()) return $default;
+        $revision = marvy_settings_revision();
+        if (isset($cache[$key]) && $cache[$key]['revision'] === $revision) {
+            $v = $cache[$key]['value'];
+            return $v !== null ? $v : $default;
         }
-        $cache[$key] = null;
+        $value = null;
         try {
-            if (function_exists('get_instance')) {
-                $ci =& get_instance();
-                if ($ci && isset($ci->db) && is_object($ci->db) && !empty($ci->db->conn_id)) {
-                    $ci->load->model('Setting_model');
-                    $v = $ci->Setting_model->get($key);
-                    if ($v !== null && $v !== '') $cache[$key] = $v;
-                }
-            }
-        } catch (Throwable $e) { $cache[$key] = null; }
-        return $cache[$key] !== null ? $cache[$key] : $default;
+            $ci =& get_instance();
+            $ci->load->model('Setting_model');
+            $v = $ci->Setting_model->get($key);
+            if ($v !== null && $v !== '') $value = $v;
+        } catch (Throwable $e) {
+            $value = null;
+        }
+        $cache[$key] = array('revision' => $revision, 'value' => $value);
+        return $value !== null ? $value : $default;
     }
 }
 

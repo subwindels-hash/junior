@@ -516,7 +516,17 @@ class SettingsService {
         foreach ($clean as $key => $value) {
             $before = $this->ci->Setting_model->get($key, $schema[$key][4]);
             if ((string)$before === (string)$value) continue;
-            $this->ci->Setting_model->set($key, $value, $schema[$key][1]);
+            // set() answers FALSE for a write the database refused (no table,
+            // a constraint, a read-only replica). Silently recording it as
+            // changed is how "Saved" and "the screen still shows the old
+            // value" happened together — report it instead of claiming a
+            // success that did not happen.
+            if ($this->ci->Setting_model->set($key, $value, $schema[$key][1]) === FALSE) {
+                return array('ok' => false, 'changed' => $changed,
+                    'error' => 'Could not save '.$schema[$key][2]
+                        .' — the database refused the write.'
+                        .(empty($changed) ? '' : ' The settings before it were saved.'));
+            }
             $changed[$key] = array('before' => $before, 'after' => $value);
         }
 
