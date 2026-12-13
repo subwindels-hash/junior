@@ -49,6 +49,9 @@ class Earnings extends Auth_Controller {
             'payout_account'  => $account,
             'can_verify_bank' => $can_verify,
             'banks'           => $banks,
+            // The account the customer typed on the Payout account page. It is
+            // what a withdrawal falls back to when no bank-verified rail exists.
+            'saved_bank_details' => $this->payoutservice->bank_details_public($user->id),
         ));
     }
 

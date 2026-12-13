@@ -58,6 +58,9 @@ class Referrals extends Auth_Controller {
             'can_verify_bank' => $can_verify_bank,
             'banks'           => $banks,
             'payouts_enabled' => $payouts_enabled,
+            // Typed account saved on Payout account (migration 052): shown so an
+            // affiliate can see, at a glance, where a commission withdrawal goes.
+            'saved_bank_details' => $this->payoutservice->bank_details_public($user->id),
         ));
     }
 

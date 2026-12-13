@@ -1,25 +1,34 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed'); ?>
 <?php
 /**
- * Payout bank account — the one account the platform pays customers into.
+ * Payout bank account — the bank account the platform pays this customer into.
  *
- * The same verified row pays gift-card trade proceeds and affiliate/earnings
- * withdrawals, so this page is the place to see and change it without having
- * to start a sale or a withdrawal first.
+ * Two shapes, chosen by what the installation can actually do:
  *
- * Copy rule: bank payouts are only described as available when the rail is
- * actually switched on ($bank_rail). When it is off, the page says what does
- * happen to the money (wallet credit, Earnings balance) and never offers a
- * bank transfer the platform cannot make.
+ *   1. Verified (bank-verified rail on): the partner resolves the holder name,
+ *      and the same account pays gift-card trades and earnings withdrawals.
+ *      Saved by PrestmitPayoutService::save_account().
+ *   2. Typed (rail off, or the customer prefers to note it down): the customer
+ *      enters bank, NUBAN and holder name themselves. Staff confirm the name
+ *      with the bank before paying, and the saved account is what an earnings
+ *      withdrawal uses. Saved by PayoutService::save_bank_details().
+ *
+ * Copy rule: an automatic bank transfer is only described when the rail is on.
+ * With the rail off, what is promised is exactly what happens — wallet credit
+ * for gift-card trades and a staff-reviewed withdrawal for earnings.
  */
 $esc = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); };
-$bank_rail        = !empty($bank_rail);
-$earnings_payouts = !empty($earnings_payouts);
-$payout_account   = $payout_account ?? null;
-$banks            = $banks ?? null;
-$changing         = !empty($changing);
+$bank_rail         = !empty($bank_rail);
+$earnings_payouts  = !empty($earnings_payouts);
+$payout_account    = $payout_account ?? null;
+$saved_details     = $saved_details ?? null;
+$details_supported = !empty($details_supported);
+$banks             = $banks ?? null;
+$changing          = !empty($changing);
 $banks_list = (is_array($banks) && !empty($banks['ok']) && is_array($banks['banks'] ?? null))
     ? $banks['banks'] : null;
+$show_verified_form = $bank_rail && (!$payout_account || $changing);
+$show_manual_form   = $details_supported && !$bank_rail;
 ?>
 
 <div class="stack" style="gap:1.5rem">
@@ -28,12 +37,12 @@ $banks_list = (is_array($banks) && !empty($banks['ok']) && is_array($banks['bank
     <h2 class="card-title">Payout bank account</h2>
     <p class="muted text-sm" style="margin:0 0 1rem">
       <?php if ($bank_rail): ?>
-        This is the bank account the platform pays you into — the same account for a
-        gift-card trade paid by transfer and for an affiliate earnings withdrawal.
+        The account the platform pays you into. One account covers a gift-card trade
+        paid by transfer and an affiliate earnings withdrawal.
       <?php else: ?>
-        Bank payouts are not switched on for this platform right now. When they are,
-        this page is where you add and change the account that receives gift-card
-        trade proceeds and affiliate earnings.
+        Save the bank account you want to be paid into. Affiliate/earnings withdrawals
+        are paid by staff, who confirm the holder name with your bank first. Gift-card
+        trades are paid as wallet credit on this installation.
       <?php endif; ?>
     </p>
 
@@ -50,79 +59,123 @@ $banks_list = (is_array($banks) && !empty($banks['ok']) && is_array($banks['bank
         <p class="text-sm muted" style="margin:0">Account name: <?=$esc($payout_account->verified_name)?></p>
         <p class="text-xs muted" style="margin:0">Confirmed with the bank when you saved it. Money is only ever sent to an account in your own name.</p>
       </div>
-      <?php if ($bank_rail && !$changing): ?>
+      <?php if (!$changing): ?>
         <a class="btn btn-secondary" href="<?=site_url('dashboard/payout-account?change=1#change-account')?>">Change bank account</a>
       <?php endif; ?>
+
+    <?php elseif ($saved_details): ?>
+      <div class="stack" style="gap:.35rem;margin-bottom:1rem" data-saved-payout-account>
+        <p style="margin:0">
+          <strong><?=$esc($saved_details['bank_name'])?> •••• <?=$esc($saved_details['last4'])?></strong>
+          <span class="badge badge-warning">Saved — not bank-verified</span>
+        </p>
+        <p class="text-sm muted" style="margin:0">Account name: <?=$esc($saved_details['account_name'])?></p>
+        <?php if (!empty($saved_details['updated_at'])): ?>
+          <p class="text-xs muted" style="margin:0">Last changed <?=$esc(date('j M Y', strtotime($saved_details['updated_at'].' UTC')))?>.</p>
+        <?php endif; ?>
+        <p class="text-xs muted" style="margin:0">
+          Staff check this name with your bank before sending money. Change it below if the
+          account is closed or the name no longer matches.
+        </p>
+      </div>
+      <?php if (!$changing && $bank_rail): ?>
+        <a class="btn btn-secondary" href="<?=site_url('dashboard/payout-account?change=1#change-account')?>">Change bank account</a>
+      <?php endif; ?>
+
     <?php else: ?>
       <div class="alert alert-info" role="status">
         <?php if (!empty($service_error)): ?>
           We could not load your saved payout details just now. Refresh this page to try again.
-        <?php elseif ($bank_rail): ?>
-          No bank account saved yet. Add one below so gift-card trades and earnings withdrawals can be paid to your bank.
+        <?php elseif (!$details_supported): ?>
+          Saving a bank account is not available yet on this installation — the database upgrade has not been applied.
         <?php else: ?>
-          No bank account saved. Bank payouts are not available on this platform right now, so there is nothing to add yet.
+          No bank account saved yet. Add one below<?=$bank_rail ? ' so gift-card trades and earnings withdrawals can be paid to your bank' : ' and an earnings withdrawal will use it'?>.
         <?php endif; ?>
       </div>
     <?php endif; ?>
   </div>
 
-  <?php if (!$bank_rail && empty($service_error)): ?>
-    <div class="card">
-      <h3 class="card-title">Where your money goes instead</h3>
-      <ul class="stack text-sm" style="gap:.5rem;padding-left:1.25rem;margin:0">
-        <li>Gift-card trades are paid as <strong>NGN wallet credit</strong> the moment the trade settles.</li>
-        <li>Affiliate commissions collect in your <a href="<?=site_url('dashboard/earnings')?>">Earnings</a> balance<?=$earnings_payouts ? ', where you can request a payout once it is reviewed' : ''?>.</li>
-        <li>Wallet credit spends on any service on the panel — it is not limited to the product you sold.</li>
-      </ul>
-      <p class="text-xs muted" style="margin:.75rem 0 0">
-        When the operator switches on bank payouts, this page gains the form to add and verify your account — no code change needed on your side.
-      </p>
-    </div>
-  <?php else: ?>
-
-    <div class="card">
-      <h3 class="card-title">What this account is used for</h3>
-      <ul class="stack text-sm" style="gap:.5rem;padding-left:1.25rem;margin:0">
+  <div class="card">
+    <h3 class="card-title">What this account is used for</h3>
+    <ul class="stack text-sm" style="gap:.5rem;padding-left:1.25rem;margin:0">
+      <?php if ($bank_rail): ?>
         <li><strong>Gift-card trades</strong> — when you choose bank transfer for a sale, the proceeds are queued to this account.</li>
-        <li><strong>Affiliate earnings</strong> — commissions land in <a href="<?=site_url('dashboard/earnings')?>">Earnings</a>; a withdrawal is paid to this account.</li>
-        <li>The account must be in your own name. One real account cannot collect for several customers, and an account already linked to another customer is refused.</li>
-      </ul>
-    </div>
-
-    <?php if (!$payout_account || $changing): ?>
-      <div class="card" id="change-account">
-        <h3 class="card-title"><?=$payout_account ? 'Change your payout bank account' : 'Add your payout bank account'?></h3>
-        <?php if ($banks_list === null): ?>
-          <p class="text-sm" role="status"><?=$esc((is_array($banks) && isset($banks['error'])) ? $banks['error'] : 'The bank list is unavailable right now. Please try again later.')?></p>
-          <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/payout-account')?>">Try again</a>
-        <?php else: ?>
-          <form method="post" action="<?=site_url('dashboard/payout-account')?>" class="stack" autocomplete="off">
-            <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
-            <label class="field"><span class="label">Bank</span>
-              <select class="select" name="bank_id" required>
-                <option value="">Choose your bank</option>
-                <?php foreach ($banks_list as $bank): if (empty($bank['available'])) continue; ?>
-                  <option value="<?=$esc($bank['id'])?>"><?=$esc($bank['name'])?></option>
-                <?php endforeach; ?>
-              </select>
-            </label>
-            <label class="field"><span class="label">Account number (10-digit NUBAN)</span>
-              <input class="input mono" name="account_number" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" required>
-            </label>
-            <p class="text-xs muted" style="margin:0">
-              We confirm the account name with your bank before saving, and show it to you afterwards. Up to three changes per day — contact support if you need more.
-            </p>
-            <div>
-              <button class="btn btn-primary" type="submit" data-loading-text="Verifying…">Save and verify</button>
-              <?php if ($payout_account): ?>
-                <a class="btn btn-ghost" href="<?=site_url('dashboard/payout-account')?>">Cancel</a>
-              <?php endif; ?>
-            </div>
-          </form>
-        <?php endif; ?>
-      </div>
+      <?php else: ?>
+        <li><strong>Gift-card trades</strong> — paid as <strong>NGN wallet credit</strong> the moment the trade settles; bank transfers are switched off on this installation.</li>
+      <?php endif; ?>
+      <li><strong>Affiliate earnings</strong> — commissions collect in <a href="<?=site_url('dashboard/earnings')?>">Earnings</a><?=$earnings_payouts ? ', and a withdrawal request pays to this account' : ''?>.</li>
+      <li>The account must be in your own name — a payout is only made to you.</li>
+    </ul>
+    <?php if (!$bank_rail): ?>
+      <p class="text-xs muted" style="margin:.75rem 0 0">
+        Wallet credit from a trade spends on any service on the panel — it is not limited to the product you sold.
+      </p>
     <?php endif; ?>
+  </div>
 
+  <?php if ($show_verified_form): ?>
+    <div class="card" id="change-account">
+      <h3 class="card-title"><?=$payout_account ? 'Change your payout bank account' : 'Add your payout bank account'?></h3>
+      <?php if ($banks_list === null): ?>
+        <p class="text-sm" role="status"><?=$esc((is_array($banks) && isset($banks['error'])) ? $banks['error'] : 'The bank list is unavailable right now. Please try again later.')?></p>
+        <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/payout-account')?>">Try again</a>
+      <?php else: ?>
+        <form method="post" action="<?=site_url('dashboard/payout-account')?>" class="stack" autocomplete="off">
+          <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
+          <input type="hidden" name="mode" value="verified">
+          <label class="field"><span class="label">Bank</span>
+            <select class="select" name="bank_id" required>
+              <option value="">Choose your bank</option>
+              <?php foreach ($banks_list as $bank): if (empty($bank['available'])) continue; ?>
+                <option value="<?=$esc($bank['id'])?>"><?=$esc($bank['name'])?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <label class="field"><span class="label">Account number (10-digit NUBAN)</span>
+            <input class="input mono" name="account_number" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" required>
+          </label>
+          <p class="text-xs muted" style="margin:0">
+            We confirm the account name with your bank before saving, and show it to you afterwards. Up to three changes per day — contact support if you need more.
+          </p>
+          <div>
+            <button class="btn btn-primary" type="submit" data-loading-text="Verifying…">Save and verify</button>
+            <?php if ($payout_account): ?>
+              <a class="btn btn-ghost" href="<?=site_url('dashboard/payout-account')?>">Cancel</a>
+            <?php endif; ?>
+          </div>
+        </form>
+      <?php endif; ?>
+    </div>
+  <?php endif; ?>
+
+  <?php if (!$show_verified_form && $show_manual_form): ?>
+    <div class="card" id="change-account">
+      <h3 class="card-title"><?=$saved_details ? 'Change your bank account' : 'Add your bank account'?></h3>
+      <form method="post" action="<?=site_url('dashboard/payout-account')?>" class="stack" autocomplete="off">
+        <input type="hidden" name="<?=htmlspecialchars($this->security->get_csrf_token_name())?>" value="<?=htmlspecialchars($this->security->get_csrf_hash())?>" readonly>
+        <input type="hidden" name="mode" value="manual">
+        <label class="field"><span class="label">Bank name</span>
+          <input class="input" name="bank_name" maxlength="80" required
+                 placeholder="e.g. GTBank" value="<?=$saved_details ? $esc($saved_details['bank_name']) : ''?>">
+        </label>
+        <label class="field"><span class="label">Account number (10-digit NUBAN)</span>
+          <input class="input mono" name="account_number" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" required
+                 placeholder="<?=$saved_details ? 'Re-enter to change' : '0123456789'?>">
+        </label>
+        <label class="field"><span class="label">Account name, exactly as your bank shows it</span>
+          <input class="input" name="account_name" maxlength="120" required
+                 value="<?=$saved_details ? $esc($saved_details['account_name']) : ''?>">
+        </label>
+        <p class="text-xs muted" style="margin:0">
+          We store the account number encrypted and only ever show the last four digits.
+          Staff confirm the holder name with your bank before paying, so a typo is caught
+          before anything is sent.
+        </p>
+        <div>
+          <button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save bank account</button>
+        </div>
+      </form>
+    </div>
   <?php endif; ?>
 
 </div>

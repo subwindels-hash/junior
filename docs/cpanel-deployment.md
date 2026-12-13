@@ -23,6 +23,9 @@ updates use the included release-specific upgrade files described below.
    - 044 or 045 → `database/upgrade-046-prestmit.sql` → 046
    - 046 → `database/upgrade-047-prestmit-payouts.sql` → 047
    - 047 → `database/upgrade-048-number-claims.sql` → 048
+   - 051 → `database/upgrade-052-user-payout-bank-details.sql` → 052
+     (adds five nullable `users` columns for the customer-saved payout account;
+     until it runs the Payout account page explains that the upgrade is pending)
 
    Read each file's result and confirm the resulting migration version before
    proceeding; an out-of-sequence script deliberately does nothing. Older
