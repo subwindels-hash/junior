@@ -20,11 +20,11 @@
         <p class="muted">Gift cards are not on sale yet. Check back soon.</p>
       </div>
     <?php else: ?>
-    <div class="ws-landing-cards">
+    <div class="ws-product-grid">
       <?php foreach ($brands as $b): ?>
-      <article class="card card-hover">
-        <?php if (!empty($b->logo_url)): ?><img alt="<?=htmlspecialchars($b->name)?>" src="<?=htmlspecialchars($b->logo_url)?>" style="width:100%;height:5rem;object-fit:contain;margin-bottom:.75rem"><?php endif; ?>
-        <h3 class="card-title"><?=htmlspecialchars($b->name)?></h3>
+      <article class="card card-hover ws-product-card">
+        <?php if (!empty($b->logo_url)): ?><img class="ws-product-card-media" alt="<?=htmlspecialchars($b->name)?>" src="<?=htmlspecialchars($b->logo_url)?>" style="height:5rem"><?php endif; ?>
+        <h3 class="ws-product-card-title"><?=htmlspecialchars($b->name)?></h3>
         <p class="muted text-sm"><?=(int)$b->product_count?> denomination<?=(int)$b->product_count===1?'':'s'?> available</p>
         <?php if ($current_user): ?>
           <a class="btn btn-primary btn-sm mt-2" href="<?=site_url('dashboard/giftcards')?>">Buy now →</a>
