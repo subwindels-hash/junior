@@ -342,6 +342,7 @@ default.
 | Admin login works but every `/admin` page bounces to Security | `admin_mfa_required` is on and the account has no authenticator yet | Turn the setting off in Admin → Settings, or update `admin_mfa_required=0` in the `settings` table. |
 | Provider keys stopped working after a move | `VP_ENCRYPTION_KEY` changed | Restore the old key in `.env`. |
 | Uploaded images 404 | `assets/uploads/` missing or not writable | Create it in File Manager and set 755/775. |
+| A CSS/JS fix shipped but the browser (or a shared host's cache) still shows the old design — e.g. cards still lift and tilt on hover | Static assets are cached hard | Not usually needed: `assets/css/*.css` and `assets/js/*.js` are linked through `marvy_asset_url()`, which appends `?v=<file mtime>`, so a replaced file gets a new URL automatically. Keep file timestamps when copying (do not force them all to one date) and clear the CDN/host page cache once. A hard reload (Ctrl/Cmd+Shift+R) clears the old copy from the browser. |
 
 The application log is `storage/logs/log-YYYY-MM-DD.php`, readable from File
 Manager.

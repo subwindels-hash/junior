@@ -4,4 +4,4 @@
 // and must be loaded through this partial so CSP/CSRF plumbing stays in one
 // place.
 ?>
-<script src="<?=base_url('assets/js/app.js')?>"></script>
+<script src="<?=marvy_asset_url('assets/js/app.js')?>"></script>

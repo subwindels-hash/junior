@@ -17,8 +17,8 @@ require __DIR__.'/_app_context.php';
 <meta name="csrf-token" content="<?=htmlspecialchars($this->security->get_csrf_hash())?>">
 <meta name="csrf-endpoint" content="<?=htmlspecialchars(site_url('csrf'))?>">
 <?php $this->load->view('partials/web_fonts', array('font_variant' => 'full')); ?>
-<link rel="stylesheet" href="<?=base_url('assets/css/tailwind.css')?>">
-<link rel="stylesheet" href="<?=base_url('assets/css/design-system.css')?>">
+<link rel="stylesheet" href="<?=marvy_asset_url('assets/css/tailwind.css')?>">
+<link rel="stylesheet" href="<?=marvy_asset_url('assets/css/design-system.css')?>">
 <?php if (!empty($brand['brand_primary_color'])): ?>
 <style><?=':root{--ws-primary:'.htmlspecialchars($brand['brand_primary_color']).'}'?></style>
 <?php endif; ?>
@@ -37,7 +37,13 @@ if (!empty($impersonation['active']) && $__imp_mode !== 'FULL_ACCESS'): ?>
 <?php $this->load->view('partials/facebook_pixel', array('position' => 'head', 'pixel_event' => isset($pixel_event) ? $pixel_event : null, 'pixel_events' => isset($pixel_events) ? $pixel_events : null)); ?>
 <?php endif; ?>
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900 antialiased ws-app-shell<?=!empty($impersonation['active']) ? ($__imp_mode === 'FULL_ACCESS' ? ' impersonation-full-access' : ' impersonation-read-only') : ''?>">
+<?php
+  // Marketplace staff screens are pinned (see .ws-no-motion in
+  // assets/css/design-system.css): no hover lift, tilt, bob or entrance
+  // animation may move a control while a vendor is filling a listing in.
+  $__no_motion = strpos(trim((string) $this->uri->uri_string(), '/'), 'admin/marketplace') === 0;
+?>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased ws-app-shell<?=$__no_motion ? ' ws-no-motion' : ''?><?=!empty($impersonation['active']) ? ($__imp_mode === 'FULL_ACCESS' ? ' impersonation-full-access' : ' impersonation-read-only') : ''?>">
 <?php if (empty($is_admin)): ?>
 <?php $this->load->view('partials/facebook_pixel', array('position' => 'noscript')); ?>
 <?php endif; ?>

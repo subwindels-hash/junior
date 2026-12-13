@@ -156,17 +156,36 @@ class DesignSystemTest extends TestCase
         $this->assertStringContainsString('btn-danger', $pulse);
     }
 
-    public function testSharedDepthAndThreeDimensionalSurfacesCoverEveryArea()
+    public function testSharedDepthCoversEveryAreaWithoutMovingControls()
     {
         $css = $this->get('assets/css/design-system.css');
         $marketing = $this->get('assets/css/marketing.css');
         $auth = $this->get('application/views/layouts/auth.php');
 
         // All authenticated pages use one shell; public and auth layouts also
-        // load the design system. The depth is CSS-native and degrades without JS.
-        foreach (array('.ws-app-content .card:hover', '.ws-public-shell main .card:hover',
-                       'perspective(1100px)', 'transform-style:preserve-3d') as $needle) {
+        // load the design system. Depth is a box-shadow, never motion: a card
+        // that translates or tilts on hover drags its buttons out from under
+        // the pointer, which is exactly what obstructed the marketplace
+        // listing editor's Save control.
+        foreach (array('.ws-app-content .card:hover', '.ws-public-shell main .card:hover') as $needle) {
             $this->assertStringContainsString($needle, $css);
+        }
+        $this->assertStringNotContainsString('rotateX(.55deg)', $css,
+            'hovering a card must not tilt it in 3D');
+        $this->assertStringNotContainsString('perspective(1100px)', $css,
+            'hovering a card must not put it in a 3D perspective');
+        $this->assertStringContainsString('Staff screens never move', $css,
+            'the staff opt-out must stay explicit');
+        $this->assertStringContainsString('transform: none !important', $css,
+            'staff cards must be pinned, not merely left untransitioned');
+        $this->assertStringContainsString('ws-no-motion', $css,
+            'marketplace staff screens must opt out of all motion');
+        foreach (array('app', 'app_theme') as $layout) {
+            $src = $this->get('application/views/layouts/'.$layout.'.php');
+            $this->assertStringContainsString("'admin/marketplace'", $src,
+                "layouts/{$layout}.php must flag /admin/marketplace/* as motion-free");
+            $this->assertStringContainsString('ws-no-motion', $src,
+                "layouts/{$layout}.php must add the ws-no-motion body class");
         }
         $this->assertStringContainsString('.ws-landing-hero-visual img', $marketing);
         $this->assertStringContainsString('rotateY(-6deg)', $marketing);

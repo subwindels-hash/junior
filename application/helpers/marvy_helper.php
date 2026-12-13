@@ -976,3 +976,31 @@ if (!function_exists('marvy_product_description_excerpt')) {
         return strlen($plain) > $len ? substr($plain, 0, $len) . '…' : $plain;
     }
 }
+
+if (!function_exists('marvy_asset_url')) {
+    /**
+     * A stylesheet/script URL with a cache-busting version.
+     *
+     * The design system ships as static files, and browsers plus shared hosts
+     * cache them hard. Without a version query, a corrected rule (for example
+     * switching off the 3D card tilt that makes staff forms move under the
+     * pointer) keeps being served from cache long after the file changed.
+     *
+     * The stamp is the file's mtime, memoised per request. When the file
+     * cannot be read — a test render with no FCPATH, a CDN origin without the
+     * file — the plain URL is returned rather than a broken one.
+     *
+     * @param string $path path relative to the web root, e.g. assets/css/app.css
+     */
+    function marvy_asset_url($path) {
+        static $stamps = array();
+        $path = ltrim((string)$path, '/');
+        $url = function_exists('base_url') ? base_url($path) : '/'.$path;
+        if (!isset($stamps[$path])) {
+            $file = (defined('FCPATH') ? FCPATH : '') . $path;
+            $stamps[$path] = (is_file($file) ? @filemtime($file) : false) ?: null;
+        }
+        if ($stamps[$path] === null) return $url;
+        return $url . (strpos($url, '?') === false ? '?' : '&') . 'v=' . $stamps[$path];
+    }
+}
