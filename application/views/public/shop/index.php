@@ -38,13 +38,13 @@ $type_labels = array('' => 'All', 'DIGITAL' => 'Digital Products', 'PHYSICAL' =>
 
     <?php if (!empty($featured) && $f['search'] === '' && $f['category'] === '' && $f['type'] === ''): ?>
     <h2 class="ws-section-title mb-3">Featured</h2>
-    <div class="ws-landing-cards mb-6">
+    <div class="ws-product-grid mb-6">
       <?php foreach ($featured as $item): list($now, $was) = $effective($item); ?>
-      <a class="ws-landing-service card card-hover" href="<?=site_url('shop/product/'.$item->public_id)?>">
-        <?php if (!empty($item->image)): ?><img alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>" style="width:100%;height:9rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.75rem;margin-bottom:.75rem;display:block;padding:.5rem"><?php endif; ?>
+      <a class="ws-landing-service card card-hover ws-product-card" href="<?=site_url('shop/product/'.$item->public_id)?>">
+        <?php if (!empty($item->image)): ?><img class="ws-product-card-media" alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>"><?php endif; ?>
         <span class="badge badge-warning">Featured</span>
         <span class="badge badge-default"><?=htmlspecialchars($item->product_type === 'PHYSICAL' ? 'Physical' : 'Digital')?></span>
-        <h3 class="card-title mt-2"><?=htmlspecialchars($item->title)?></h3>
+        <h3 class="ws-product-card-title mt-2"><?=htmlspecialchars($item->title)?></h3>
         <div class="mt-2"><strong><?=marvy_price($now, null, true, $item->currency ?? marvy_base_currency())?></strong>
           <?php if ($was !== null): ?> <span class="text-xs muted" style="text-decoration:line-through"><?=marvy_price($was, null, false, $item->currency ?? marvy_base_currency())?></span><?php endif; ?>
         </div>
@@ -60,20 +60,20 @@ $type_labels = array('' => 'All', 'DIGITAL' => 'Digital Products', 'PHYSICAL' =>
         <a class="btn btn-secondary mt-4" href="<?=site_url('shop')?>">Clear filters</a>
       </div>
     <?php else: ?>
-    <div class="ws-landing-cards">
+    <div class="ws-product-grid">
       <?php foreach ($listings as $item): list($now, $was) = $effective($item); ?>
-      <article class="card card-hover" style="display:flex;flex-direction:column">
+      <article class="card card-hover ws-product-card">
         <a href="<?=site_url('shop/product/'.$item->public_id)?>" style="text-decoration:none;color:inherit">
-          <?php if (!empty($item->image)): ?><img alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>" style="width:100%;height:9rem;object-fit:contain;background:var(--surface-muted,#f8fafc);border-radius:.75rem;margin-bottom:.75rem;display:block;padding:.5rem"><?php endif; ?>
+          <?php if (!empty($item->image)): ?><img class="ws-product-card-media" alt="<?=htmlspecialchars($item->title)?>" src="<?=base_url($item->image)?>"><?php endif; ?>
           <div class="row justify-between">
             <span class="badge badge-default"><?=htmlspecialchars($item->category)?></span>
             <span class="badge badge-default"><?=htmlspecialchars($item->product_type === 'PHYSICAL' ? 'Physical' : 'Digital')?></span>
           </div>
-          <h3 class="card-title mt-2"><?=htmlspecialchars($item->title)?></h3>
+          <h3 class="ws-product-card-title mt-2"><?=htmlspecialchars($item->title)?></h3>
         </a>
-        <p class="muted text-sm" style="flex:1"><?=htmlspecialchars(marvy_product_description_excerpt($item->description, 100))?></p>
+        <p class="muted text-sm ws-product-card-excerpt"><?=htmlspecialchars(marvy_product_description_excerpt($item->description, 100))?></p>
         <p class="text-xs muted"><?=($item->stock === null ? 'In stock' : ((int)$item->stock > 0 ? (int)$item->stock.' left' : 'Sold out'))?></p>
-        <div class="row justify-between mt-2">
+        <div class="ws-product-card-actions">
           <span><strong><?=marvy_price($now, null, true, $item->currency ?? marvy_base_currency())?></strong>
             <?php if ($was !== null): ?><br><span class="text-xs muted" style="text-decoration:line-through"><?=marvy_price($was, null, false, $item->currency ?? marvy_base_currency())?></span><?php endif; ?>
           </span>

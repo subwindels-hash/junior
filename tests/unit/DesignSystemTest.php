@@ -156,6 +156,39 @@ class DesignSystemTest extends TestCase
         $this->assertStringContainsString('btn-danger', $pulse);
     }
 
+    public function testMarketplaceGridIsFourAcrossOnDesktopAndTwoOnMobile()
+    {
+        $css = $this->get('assets/css/design-system.css');
+
+        // Four products per row on desktop and laptop. The column count is not
+        // left to auto-fit: an auto-fit track count changes with the viewport
+        // and the browser's zoom, so the shop row would silently become three.
+        $this->assertMatchesRegularExpression(
+            '/\.ws-product-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/',
+            $css,
+            'the product grid must put four products on one desktop row'
+        );
+        $this->assertMatchesRegularExpression(
+            '/@media\s*\(max-width:\s*1023px\)\s*\{\s*\.ws-product-grid\s*\{[^}]*repeat\(2,/',
+            $css,
+            'the product grid must drop to two per row on phones and tablets'
+        );
+
+        // The shop and the vendor catalogue used the marketing card grid, whose
+        // breakpoint belongs to the landing pages. They must use the product
+        // grid so the four/two rule is the one that applies.
+        foreach (array(
+            'application/views/public/shop/index.php',
+            'application/views/public/shop/gift_cards.php',
+            'application/views/dashboard/marketplace/index.php',
+        ) as $rel) {
+            $src = $this->get($rel);
+            $this->assertStringContainsString('ws-product-grid', $src, $rel.' must use the product grid');
+            $this->assertStringContainsString('ws-product-card', $src, $rel.' cards must carry the product-card class');
+            $this->assertStringNotContainsString('ws-landing-cards', $src, $rel.' must not use the marketing card grid');
+        }
+    }
+
     public function testNothingMovesOnHover()
     {
         // Hover feedback is colour, border and shadow only. A card, tile, link
