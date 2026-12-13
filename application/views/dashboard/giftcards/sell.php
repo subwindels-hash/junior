@@ -91,6 +91,7 @@ $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank trans
       · verified name <strong><?=$esc($payout_account->verified_name)?></strong></p>
     <p class="text-sm muted">Only accounts in your own name are paid. Staff check this name before every transfer.</p>
     <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/giftcards/sell?change_bank=1')?>">Change account</a>
+    <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/payout-account')?>">Manage payout account</a>
   <?php elseif (empty($banks['ok'])): ?>
     <p role="status"><?=$esc($banks['error'] ?? 'The bank list is unavailable right now.')?></p>
   <?php else: ?>

@@ -114,14 +114,14 @@ $currency = marvy_base_currency();
           <span class="muted"><?=$esc($payout_account->verified_name)?></span>
           <span class="badge badge-success">Verified</span>
         </p>
-        <p class="text-xs muted" style="margin:0 0 .75rem">Affiliate commissions are released to your Earnings balance. Withdraw to this bank account from <a href="<?=site_url('dashboard/earnings#withdraw')?>">Earnings</a>.</p>
+        <p class="text-xs muted" style="margin:0 0 .75rem">Affiliate commissions are released to your Earnings balance. Withdraw to this bank account from <a href="<?=site_url('dashboard/earnings#withdraw')?>">Earnings</a>. The same account receives gift-card trade payouts — update it any time on <a href="<?=site_url('dashboard/payout-account')?>">Payout account</a>.</p>
         <?php if ($can_verify_bank && $this->input->get('change_bank') !== '1'): ?>
           <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/referrals?change_bank=1#payout-account')?>">Change account</a>
         <?php endif; ?>
       <?php else: ?>
         <p class="text-sm muted" style="margin:0 0 .75rem">Add a bank account so you can withdraw your affiliate earnings to your bank.</p>
         <?php if (!$can_verify_bank): ?>
-          <p class="text-xs muted" style="margin:0">You can manage payout details from <a href="<?=site_url('dashboard/earnings#withdraw')?>">Earnings</a>.</p>
+          <p class="text-xs muted" style="margin:0">See <a href="<?=site_url('dashboard/payout-account')?>">Payout account</a> for what happens to your commissions today.</p>
         <?php endif; ?>
       <?php endif; ?>
 

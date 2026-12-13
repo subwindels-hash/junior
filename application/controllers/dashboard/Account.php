@@ -401,6 +401,71 @@ class Account extends Auth_Controller {
         redirect('dashboard/api');
     }
 
+    /* -------------------------- payout account -------------------------- */
+
+    /**
+     * GET  /dashboard/payout-account — the bank account the platform pays out to.
+     * POST /dashboard/payout-account — register and verify a new one.
+     *
+     * Two different things land in this account: the cash from a gift-card
+     * trade and an affiliate/earnings withdrawal. Both rails read the same
+     * active row in Payout_bank_account_model, so changing it in one place
+     * changes it for both — which is why it lives on its own page instead of
+     * being buried inside "sell a gift card" or "withdraw earnings".
+     *
+     * This page writes nothing itself: verification, the "one real account per
+     * customer" fingerprint check, the three-changes-a-day ceiling and the
+     * audit entry all stay in PrestmitPayoutService::save_account().
+     */
+    public function payout() {
+        if ($this->input->method(true) === 'POST') {
+            return $this->payout_save();
+        }
+
+        $bank_rail = false;
+        $account   = null;
+        $banks     = null;
+        $service_error = null;
+        try {
+            $this->load->library('PrestmitPayoutService');
+            $bank_rail = $this->prestmitpayoutservice->customer_enabled();
+            $this->load->library('PayoutService');
+            $accounts = $this->payoutservice->payout_accounts($this->current_user->id);
+            if (!empty($accounts['account'])) {
+                $account = (object) $accounts['account'];
+            }
+            // The bank list is a provider round-trip, so it is only fetched when
+            // the form can actually be shown.
+            if ($bank_rail && (!$account || $this->input->get('change') === '1')) {
+                $banks = $this->prestmitpayoutservice->banks();
+            }
+        } catch (Throwable $e) {
+            log_message('error', 'payout account page failed: '.$e->getMessage());
+            $service_error = 'The payout service is unavailable right now.';
+        }
+
+        $this->load->library('EarningsService');
+
+        $this->render('Payout account', 'dashboard/account/payout', 'dashboard/payout-account', array(
+            'bank_rail'        => $bank_rail,
+            'earnings_payouts' => $this->earningsservice->payouts_enabled(),
+            'payout_account'   => $account,
+            'banks'            => $banks,
+            'changing'         => $this->input->get('change') === '1',
+            'service_error'    => $service_error,
+        ));
+    }
+
+    private function payout_save() {
+        $this->load->library('PrestmitPayoutService');
+        $res = $this->prestmitpayoutservice->save_account($this->current_user,
+            $this->input->post('bank_id', true), $this->input->post('account_number', true));
+        $this->session->set_flashdata(!empty($res['ok']) ? 'success' : 'error', !empty($res['ok'])
+            ? 'Payout account verified as '.$res['account']->verified_name.'. Check the name matches your account.'
+            : $res['error']);
+        redirect('dashboard/payout-account');
+    }
+
     /* ------------------------------ helper ----------------------------- */
 
     private function render($title, $view, $nav, $extra) {

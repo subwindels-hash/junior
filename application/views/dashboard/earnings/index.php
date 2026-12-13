@@ -123,7 +123,8 @@ $payout_badge = function ($s) {
           <p class="text-sm" data-verified-payout-account>
             Bank transfers go to <strong><?=$esc($payout_account->bank_name)?> •••• <?=$esc($payout_account->account_last4)?></strong>
             · <?=$esc($payout_account->verified_name)?> <span class="badge badge-success">name verified</span>
-            <a class="text-xs" href="<?=site_url('dashboard/earnings?change_bank=1#payout-account')?>">Change</a>
+            <a class="text-xs" href="<?=site_url('dashboard/payout-account?change=1#change-account')?>">Change</a>
+            · <a class="text-xs" href="<?=site_url('dashboard/payout-account')?>">Manage payout account</a>
           </p>
           <?php elseif ($can_verify_bank): ?>
           <p class="text-sm muted">To withdraw to your bank, first <a href="#payout-account">add and verify your bank account</a>.
