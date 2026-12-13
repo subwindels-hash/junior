@@ -833,7 +833,7 @@ class MailService {
         return array(
             'giftcard.sale_credited' => array('Your gift card sale is paid: {{amount}}',
                 '<p>Hi {{username}},</p><p>Good news — your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete and <strong>{{amount}}</strong> has been added to your wallet.</p>'
-                .'<p>Wallet credit can be spent on any service on {{site_name}}; it cannot be withdrawn as cash.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>',
+                .'<p>You can spend it on any service on {{site_name}}.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>',
                 $sale_vars),
             'giftcard.sale_bank_queued' => array('Your gift card sale is approved: {{amount}} to your bank',
                 '<p>Hi {{username}},</p><p>Your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete. <strong>{{amount}}</strong> will be sent to your bank account <strong>{{bank}}</strong>.</p>'

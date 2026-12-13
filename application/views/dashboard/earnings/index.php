@@ -114,7 +114,7 @@ $payout_badge = function ($s) {
             <?php if ($bank_ready): ?>
               <option value="BANK_TRANSFER" selected>Bank transfer (reviewed by staff)</option>
             <?php endif; ?>
-            <option value="WALLET_CREDIT">Add to my wallet balance (instant, cannot be withdrawn later)</option>
+            <option value="WALLET_CREDIT">Add to my wallet balance (instant)</option>
           </select>
         </label>
 

@@ -224,4 +224,4 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
 .ws-rte.is-uploading .ws-rte-editor{opacity:.6;pointer-events:none}
 .ws-rte.is-uploading .ws-rte-toolbar::after{content:'Uploading image…';margin-left:auto;font-size:.75rem;color:var(--slate-500,#64748b);align-self:center}
 </style>
-<script src="<?=base_url('assets/js/rich-editor.js')?>" <?=csp_nonce_attr()?>></script>
+<script src="<?=marvy_asset_url('assets/js/rich-editor.js')?>" <?=csp_nonce_attr()?>></script>

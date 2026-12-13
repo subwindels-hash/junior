@@ -121,7 +121,7 @@ $toc = array(
       <p>Depending on where you live you may have rights to access, correct, delete, restrict or port personal data, and to object to certain processing. Use the contact form or a signed-in ticket. We may need to verify the request. Some records (ledger rows, completed tax-relevant payments) cannot be erased without breaking the integrity of the books; we will explain if that applies.</p>
 
       <h2 id="deletion">9. Account deletion</h2>
-      <p>Ask support to close the account. Closure prevents further sign-in and further charges. Wallet leftovers are not paid out as cash. Historical ledger and order rows remain as required to keep the books consistent and to handle chargebacks.</p>
+      <p>Ask support to close the account. Closure prevents further sign-in and further charges. Historical ledger and order rows remain as required to keep the books consistent and to handle chargebacks.</p>
 
       <h2 id="transfers">10. International transfers</h2>
       <p>If the operator, a payment gateway or a fulfilment vendor stores data in another country, that is an international transfer. <strong>The operator must document the transfer tool (for example standard contractual clauses) once the hosting and vendor locations are known.</strong> This policy does not invent those locations.</p>

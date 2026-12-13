@@ -178,7 +178,7 @@ button { font-family:inherit; cursor:pointer; }
   border-radius:var(--radius-lg); box-shadow:var(--shadow-card);
   padding:1.5rem; transition:box-shadow .2s, transform .2s;
 }
-.card-hover:hover { box-shadow:var(--shadow-card-hover); transform:translateY(-2px); }
+.card-hover:hover { box-shadow:var(--shadow-card-hover); transform:none; }
 .card-title { font-family:var(--font-display); font-size:1.15rem; margin:0 0 .5rem; }
 .card-meta { font-size:.85rem; color:var(--color-text-muted); }
 
@@ -449,8 +449,10 @@ button { font-family:inherit; cursor:pointer; }
 .ws-social-btn{display:inline-flex;align-items:center;justify-content:center;
   width:2.25rem;height:2.25rem;border-radius:50%;border:1px solid rgba(15,23,42,.14);
   background:#fff;text-decoration:none;padding:0;
-  transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease}
-.ws-social-btn:hover{text-decoration:none;transform:translateY(-2px);
+  /* Colour/shadow feedback only. The -2px hop on hover shifted the target
+     under the pointer, so a click could land beside the icon. */
+  transition:box-shadow .12s ease,border-color .12s ease}
+.ws-social-btn:hover{text-decoration:none;transform:none;
   border-color:rgba(15,23,42,.26);box-shadow:0 6px 14px -6px rgba(15,23,42,.35)}
 .ws-social-btn svg{display:block}
 @media(max-width:1000px){.ws-footer-grid{grid-template-columns:1fr 1fr}.ws-footer{padding:2.5rem 0 5.5rem}}
@@ -1167,8 +1169,8 @@ button { font-family:inherit; cursor:pointer; }
 .ws-auth-form-card{
   border-color:color-mix(in srgb,var(--color-border) 88%,var(--brand-100));
   box-shadow:var(--depth-shadow);
-  transform-style:preserve-3d;
-  transition:transform .22s cubic-bezier(.2,.7,.2,1),box-shadow .22s,border-color .22s;
+  transform-style:flat;
+  transition:box-shadow .22s,border-color .22s;
 }
 .dark .ws-app-content .card,
 .dark .ws-public-shell main .card,
@@ -1176,7 +1178,12 @@ button { font-family:inherit; cursor:pointer; }
 .ws-app-content .card:hover,
 .ws-public-shell main .card:hover,
 .ws-auth-form-card:hover{
-  transform:perspective(1100px) translateY(-3px) rotateX(.55deg);
+  /* Hover feedback is a shadow and border change ONLY — no lift, no 3D tilt.
+     The old perspective/rotateX/translateY move shifted cards under the
+     pointer, which dragged buttons out from under a click and left staff
+     forms (the marketplace listing editor especially) moving while they were
+     being filled in. */
+  transform:none;
   box-shadow:var(--depth-shadow-hover);
   border-color:color-mix(in srgb,var(--brand-400) 44%,var(--color-border));
 }
@@ -1207,8 +1214,10 @@ button { font-family:inherit; cursor:pointer; }
 
 @media (max-width:767px){
   .ws-page-head{padding:1rem;border-radius:var(--radius-lg)}
+  /* No hover lift on touch screens: :hover sticks after a tap on mobile, so a
+     lifted card stays lifted and the next tap lands on a shifted control. */
   .ws-app-content .card:hover,.ws-public-shell main .card:hover,.ws-auth-form-card:hover{
-    transform:translateY(-2px);
+    transform:none;
   }
 }
 @media (prefers-reduced-motion:reduce){
@@ -1228,20 +1237,69 @@ button { font-family:inherit; cursor:pointer; }
   transform-style: flat;
 }
 
-/* Admin/dashboard cards: the 3D hover tilt distracts and makes controls
-   harder to click (same hit-testing issue as auth forms). */
+/* Staff screens never move. Cards, action tiles and stat tiles keep a static
+   box-shadow and may change shadow/border on hover, but nothing may translate,
+   rotate or tilt: a form that shifts under the pointer is a data-entry hazard
+   (a click on Save lands on whatever slid into its place). */
 .ws-app-content .card,
 .ws-app-content .card:hover,
-.ws-app-content .card:focus-within {
+.ws-app-content .card:focus-within,
+.ws-app-content .card-hover,
+.ws-app-content .card-hover:hover,
+.ws-app-content .ws-action-card,
+.ws-app-content .ws-action-card:hover,
+.ws-app-content .ws-stat-card,
+.ws-app-content .ws-stat-card:hover {
   transform: none !important;
   transform-style: flat !important;
+  perspective: none !important;
   box-shadow: var(--depth-shadow);
+}
+.ws-app-content .card:hover,
+.ws-app-content .card-hover:hover,
+.ws-app-content .ws-action-card:hover {
+  box-shadow: var(--depth-shadow-hover);
+}
+.ws-app-content .animate-slide-up,
+.ws-app-content .animate-fade-in {
+  animation: none !important;
 }
 @media (max-width:767px) {
   .ws-app-content .card:hover,
   .ws-app-content .card:focus-within {
     transform: none !important;
   }
+}
+
+/* Absolute stop for the marketplace staff screens. The layouts add
+   `ws-no-motion` to <body> for /admin/marketplace/*, and inside that shell
+   nothing may translate, rotate, scale, tilt or animate at all: hover and
+   focus feedback is limited to colour, border and shadow. These pages are
+   data-entry forms (prices, stock, digital delivery links), so a control that
+   shifts under the pointer can move Save out from under a click. Form
+   controls are excluded from nothing here because these screens use no
+   transform-driven switches; if one is added, give it an explicit
+   `transform` override next to this block. */
+body.ws-no-motion .ws-app-content,
+body.ws-no-motion .ws-app-content *:not(.spinner) {
+  transform: none !important;
+  transform-style: flat !important;
+  perspective: none !important;
+  animation: none !important;
+  transition: none !important;
+}
+/* The one exception: the submit spinner. It is status, not decoration — it
+   only appears after the click, so it can never move a target under the
+   pointer, and a frozen spinner reads as a hung save. */
+body.ws-no-motion .ws-app-content .spinner {
+  animation: ws-spin .7s linear infinite !important;
+}
+body.ws-no-motion .ws-app-content .card:hover,
+body.ws-no-motion .ws-app-content .card-hover:hover,
+body.ws-no-motion .ws-app-content .ws-action-card:hover,
+body.ws-no-motion .ws-app-content .ws-stat-card:hover {
+  transform: none !important;
+  box-shadow: var(--depth-shadow-hover);
 }
 
 /* Product description (rich HTML) */

@@ -67,7 +67,6 @@ $plans = SiteOperatorKnowledge::pricing_plans();
           <tr><td>Platform fee</td><td>None</td><td>None</td><td>By agreement</td></tr>
           <tr><td>SMM rates</td><td>Default group</td><td>Silver / Gold / Reseller</td><td>Negotiated catalogue</td></tr>
           <tr><td>Wallet</td><td>Required</td><td>Required</td><td>Required</td></tr>
-          <tr><td>Withdrawing deposits</td><td>Not available</td><td>Not available</td><td>Not available</td></tr>
           <tr><td>Reseller API</td><td>Optional key</td><td>Optional key</td><td>Optional key</td></tr>
           <tr><td>How to start</td><td><a href="<?=site_url('register')?>">Register</a></td><td><a href="<?=site_url('contact')?>">Contact sales</a></td><td><a href="<?=site_url('contact')?>">Contact sales</a></td></tr>
         </tbody>
@@ -90,7 +89,7 @@ $plans = SiteOperatorKnowledge::pricing_plans();
       </div>
       <div class="card">
         <h3 class="card-title">Cancellation</h3>
-        <p>There is no subscription to cancel. You can stop adding funds at any time. Individual orders cancel only when the service supports it and the order is still in a cancellable state. Wallet leftovers are not paid out as cash — see the <a href="<?=site_url('refund-policy')?>">Refund Policy</a>.</p>
+        <p>There is no subscription to cancel. You can stop adding funds at any time. Individual orders cancel only when the service supports it and the order is still in a cancellable state. See the <a href="<?=site_url('refund-policy')?>">Refund Policy</a> for how refunds are credited.</p>
       </div>
       <div class="card">
         <h3 class="card-title">Selling gift cards</h3>

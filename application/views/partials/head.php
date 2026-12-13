@@ -50,8 +50,8 @@ $canonical_url = site_url($canonical);
 <meta name="csrf-name" content="<?=htmlspecialchars($this->security->get_csrf_token_name())?>">
 <meta name="csrf-token" content="<?=htmlspecialchars($this->security->get_csrf_hash())?>">
 <meta name="csrf-endpoint" content="<?=htmlspecialchars(site_url('csrf'))?>">
-<link rel="stylesheet" href="<?=base_url('assets/css/tailwind.css')?>">
-<link rel="stylesheet" href="<?=base_url('assets/css/design-system.css')?>">
+<link rel="stylesheet" href="<?=marvy_asset_url('assets/css/tailwind.css')?>">
+<link rel="stylesheet" href="<?=marvy_asset_url('assets/css/design-system.css')?>">
 <?php
 // Structured data — one Organization/WebSite block driven by the same brand
 // config as the rest of the shell, so a rename never leaves stale JSON-LD.

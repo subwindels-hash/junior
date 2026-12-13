@@ -45,7 +45,7 @@ $signed_in = !empty($current_user);
     'page_og_type'   => $page_data['og_type'] ?? 'website',
     'page_og_image'  => $page_data['og_image'] ?? base_url('assets/images/home/hero.jpg'),
 ))); ?>
-<link rel="stylesheet" href="<?=base_url('assets/css/marketing.css')?>">
+<link rel="stylesheet" href="<?=marvy_asset_url('assets/css/marketing.css')?>">
 <?php if (!empty($brand['brand_primary_color'])): ?>
 <style><?=':root{--ws-primary:'.htmlspecialchars($brand['brand_primary_color']).'}'?></style>
 <?php endif; ?>

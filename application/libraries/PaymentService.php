@@ -26,6 +26,16 @@ class PaymentService {
     const CARD_GATEWAY_CODES = array('paystack', 'flutterwave', 'razorpay', 'stripe');
 
     /**
+     * Hosted gateways a marketplace checkout may use with an empty wallet.
+     *
+     * Card adapters plus Fundsvera, whose secured checkout is the Nigerian
+     * bank-transfer route. These are the gateways where "the operator pasted
+     * credentials" is enough to take the payment, so checkout offers them even
+     * when their Add-funds tile is off.
+     */
+    const CHECKOUT_HOSTED_CODES = array('paystack', 'flutterwave', 'razorpay', 'stripe', 'fundsvera');
+
+    /**
      * Deposit methods whose charge follows the panel default currency.
      *
      * These are the two bank-transfer choices shown on Add Funds. A caller may
@@ -111,7 +121,18 @@ class PaymentService {
     public function deposit($user, array $input) {
         $method = $this->resolve_method($input['payment_method'] ?? null);
         if (!$method) return array('ok'=>false,'error'=>'Unknown payment method','code'=>'NO_METHOD');
-        if (!(int)$method->is_active) return array('ok'=>false,'error'=>'That payment method is unavailable','code'=>'METHOD_INACTIVE');
+        // A marketplace checkout may pay with a hosted gateway whose tile the
+        // operator never switched on in Admin -> Payments -> Deposit methods.
+        // Working credentials are the thing that decides whether a payment can
+        // be taken; leaving a customer who holds an empty wallet with no way to
+        // pay is worse than honouring the credentials the operator supplied.
+        // Add funds keeps the strict is_active rule — it only offers tiles that
+        // are switched on.
+        $allow_inactive = !empty($input['allow_inactive_gateway'])
+            && in_array(strtolower((string)$method->code), self::CHECKOUT_HOSTED_CODES, true);
+        if (!(int)$method->is_active && !$allow_inactive) {
+            return array('ok'=>false,'error'=>'That payment method is unavailable','code'=>'METHOD_INACTIVE');
+        }
 
         // Existing installations may still be on the pre-042 schema. Do not
         // take payments offline while an administrator schedules the SQL
@@ -1411,6 +1432,61 @@ class PaymentService {
     }
 
     /**
+     * Card gateways a marketplace checkout may offer right now.
+     *
+     * `payable_methods()` answers "which tiles does the operator show on Add
+     * funds". That is the wrong question at checkout: a customer buying a
+     * marketplace product with an empty wallet needs a way to pay, and a card
+     * gateway whose API credentials are present can take that payment even if
+     * its Add-funds tile was never switched on. This returns those rows so
+     * checkout can offer card / ATM next to (or instead of) wallet balance.
+     *
+     * It still fails closed: no credentials, no row; a gateway that cannot
+     * collect the panel's payment currency is left out rather than offered and
+     * then refused at the provider.
+     *
+     * @return array payment_methods rows, in CARD_GATEWAY_CODES order
+     */
+    public function checkout_card_methods() {
+        return $this->checkout_gateway_methods(self::CARD_GATEWAY_CODES);
+    }
+
+    /**
+     * Every hosted gateway a marketplace checkout can pay through right now.
+     *
+     * Card adapters first, then Fundsvera's bank-transfer checkout — the
+     * provider most Nigerian operators start with. Same rule as the card list:
+     * credentials decide, not the Add-funds tile.
+     *
+     * @return array payment_methods rows
+     */
+    public function checkout_hosted_methods() {
+        return $this->checkout_gateway_methods(self::CHECKOUT_HOSTED_CODES);
+    }
+
+    /**
+     * Resolve configured, payable rows for the given gateway codes.
+     *
+     * `method_accepts_payments()` is used rather than `method_is_configured()`
+     * so a gateway whose own "enabled" switch is off (Fundsvera defaults to
+     * off) is not offered and then refused at the first click.
+     *
+     * @param array $codes lower-case gateway codes
+     * @return array payment_methods rows
+     */
+    private function checkout_gateway_methods(array $codes) {
+        $out = array();
+        foreach ($codes as $code) {
+            $row = $this->resolve_method($code);
+            if (!$row) continue;
+            if (!$this->method_accepts_payments($row)) continue;
+            if (!$this->method_supports_currency($row, $this->charge_currency_for($row))) continue;
+            $out[] = $row;
+        }
+        return $out;
+    }
+
+    /**
      * The first configured hosted card gateway for a card fallback.
      *
      * Fundsvera is a bank-transfer provider; its checkout URL is a transfer
@@ -1706,6 +1782,31 @@ class PaymentService {
         $code = strtolower((string)$method->code);
         if (!in_array($code, $this->implemented_gateways(), true)) return false;
         return method_exists($this->gateway_for_code($code, $method), 'is_configured');
+    }
+
+    /**
+     * Whether a gateway is configured AND switched on in its own settings.
+     *
+     * "Credentials are present" is not the same as "this adapter will take a
+     * payment": every hosted adapter also carries an `enabled` flag from the
+     * environment/settings (Fundsvera defaults to false). Offering a method
+     * that fails on the first click is worse than hiding it, so checkout asks
+     * this question before it shows one.
+     */
+    public function method_accepts_payments($method) {
+        if (!$method || !$this->method_is_configured($method)) return false;
+        $code = strtolower((string)$method->code);
+        if (!in_array($code, $this->implemented_gateways(), true)) return true;
+        $gateway = $this->gateway_for_code($code, $method);
+        if (!method_exists($gateway, 'config')) return true;
+        try {
+            $cfg = $gateway->config();
+            if (is_array($cfg) && array_key_exists('enabled', $cfg)) return !empty($cfg['enabled']);
+        } catch (Throwable $e) {
+            log_message('error', 'could not read '.$code.' enabled flag: '.$e->getMessage());
+            return false;
+        }
+        return true;
     }
 
     /**

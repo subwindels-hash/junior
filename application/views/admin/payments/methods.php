@@ -16,6 +16,30 @@ $can_manage = in_array('*', $permissions ?? array(), true)
     provider's callback URL is <code class="mono"><?=htmlspecialchars(site_url('webhook/'))?>&lt;code&gt;</code>.
   </p>
 
+  <?php $checkout_cards = $checkout_cards ?? array(); $checkout_fundsvera = !empty($checkout_fundsvera); ?>
+  <?php if (empty($checkout_cards)): ?>
+    <div class="alert alert-warning">
+      <strong>Card payments are not live.</strong>
+      A marketplace buyer whose wallet is empty has no card or ATM option until one of Paystack,
+      Flutterwave, Stripe or Razorpay has API credentials: add them under
+      <a href="<?=site_url('admin/settings')?>#gateways">Settings → Card and wallet gateways</a>.
+      Checkout offers a card gateway as soon as its keys are present — you do not have to switch its row on here.
+      <?php if ($checkout_fundsvera): ?>
+        Bank transfer is available at checkout through Fundsvera in the meantime.
+      <?php else: ?>
+        Fundsvera is a bank-transfer provider only: its credentials let buyers pay by bank transfer,
+        not by card, so a card acquirer is still needed for card and ATM payments.
+      <?php endif; ?>
+    </div>
+  <?php else: ?>
+    <div class="alert alert-info">
+      <strong>Card payments are live at marketplace checkout</strong> through
+      <?=htmlspecialchars(implode(', ', array_map(function ($m) { return (string)$m->name; }, $checkout_cards)))?>.
+      Buyers can pay a marketplace order with card or ATM without adding wallet funds first.
+      <?php if ($checkout_fundsvera): ?>Fundsvera is also offered for buyers who prefer bank transfer.<?php endif; ?>
+    </div>
+  <?php endif; ?>
+
   <div class="overflow-x-auto mt-4">
     <table class="table">
       <thead>

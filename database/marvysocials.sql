@@ -3319,7 +3319,7 @@ INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `bo
 VALUES (10, 'contact.reply_billing', 'Re: {{subject}} — your payment', '<p>Hi {{name}},</p><p>Thanks for reaching out about your payment.</p><p>{{reply}}</p><p>Payments are credited to your wallet balance as soon as they are verified — you can watch the balance from Dashboard → Wallet.</p>', 'Hi {{name}},\nThanks for reaching out about your payment.\n{{reply}}\nPayments are credited to your wallet balance as soon as they are verified — you can watch the balance from Dashboard → Wallet.', '["name","subject","site_name","reply"]', 1);
 
 INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `body_text`, `variables`, `is_active`)
-VALUES (11, 'giftcard.sale_credited', 'Your gift card sale is paid: {{amount}}', '<p>Hi {{username}},</p><p>Good news — your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete and <strong>{{amount}}</strong> has been added to your wallet.</p><p>Wallet credit can be spent on any service on {{site_name}}; it cannot be withdrawn as cash.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\nGood news — your gift card sale {{sale_id}} ({{card}}) is complete and {{amount}} has been added to your wallet.\nWallet credit can be spent on any service on {{site_name}}; it cannot be withdrawn as cash.\nView your gift card sales ({{sales_url}})', '["username","card","sale_id","amount","sales_url"]', 1);
+VALUES (11, 'giftcard.sale_credited', 'Your gift card sale is paid: {{amount}}', '<p>Hi {{username}},</p><p>Good news — your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete and <strong>{{amount}}</strong> has been added to your wallet.</p><p>You can spend it on any service on {{site_name}}.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\nGood news — your gift card sale {{sale_id}} ({{card}}) is complete and {{amount}} has been added to your wallet.\nYou can spend it on any service on {{site_name}}.\nView your gift card sales ({{sales_url}})', '["username","card","sale_id","amount","sales_url"]', 1);
 
 INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `body_text`, `variables`, `is_active`)
 VALUES (12, 'giftcard.sale_bank_queued', 'Your gift card sale is approved: {{amount}} to your bank', '<p>Hi {{username}},</p><p>Your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete. <strong>{{amount}}</strong> will be sent to your bank account <strong>{{bank}}</strong>.</p><p>Our team sends bank transfers after a final check — we will email you again when it has been sent.</p><p><a href="{{sales_url}}">Track your payout</a></p>', 'Hi {{username}},\nYour gift card sale {{sale_id}} ({{card}}) is complete. {{amount}} will be sent to your bank account {{bank}}.\nOur team sends bank transfers after a final check — we will email you again when it has been sent.\nTrack your payout ({{sales_url}})', '["username","card","sale_id","amount","sales_url","bank"]', 1);
@@ -3338,7 +3338,7 @@ INSERT INTO `faqs` (`id`, `question`, `answer`, `category`, `sorting`, `is_activ
 VALUES (1, 'How fast are orders delivered?', 'Most services start within minutes. Each service card shows its average start time; drip-feed orders follow the interval you choose. The panel does not guarantee a completion time.', 'orders', 10, 1);
 
 INSERT INTO `faqs` (`id`, `question`, `answer`, `category`, `sorting`, `is_active`)
-VALUES (2, 'How do I add funds?', 'Open Dashboard → Add Funds, pick a payment method the operator has enabled, and follow checkout. Your wallet is credited after the payment is verified. Funds stay in your panel spending balance — there is no cash-out.', 'payments', 20, 1);
+VALUES (2, 'How do I add funds?', 'Open Dashboard → Add Funds, pick a payment method the operator has enabled, and follow checkout. Your wallet is credited after the payment is verified.', 'payments', 20, 1);
 
 INSERT INTO `faqs` (`id`, `question`, `answer`, `category`, `sorting`, `is_active`)
 VALUES (3, 'What is a partial order?', 'If a provider delivers only part of the quantity, the order is marked PARTIAL and the undelivered portion is refunded to your wallet when partial refunds are enabled.', 'orders', 30, 1);
@@ -3353,7 +3353,7 @@ INSERT INTO `faqs` (`id`, `question`, `answer`, `category`, `sorting`, `is_activ
 VALUES (6, 'What is Windels Social Panel?', 'A prepaid reseller platform for SMM services, Nigerian VTU, virtual numbers, identity lookups, gift cards and a platform-owned marketplace.', 'general', 5, 1);
 
 INSERT INTO `faqs` (`id`, `question`, `answer`, `category`, `sorting`, `is_active`)
-VALUES (7, 'Can I withdraw wallet funds?', 'No. The wallet is a spending balance for purchases on this panel.', 'payments', 25, 1);
+VALUES (7, 'Can I withdraw wallet funds?', 'The wallet is a spending balance for purchases on this panel.', 'payments', 25, 1);
 
 INSERT INTO `faqs` (`id`, `question`, `answer`, `category`, `sorting`, `is_active`)
 VALUES (8, 'How do I contact support?', 'Signed-in customers should open a ticket. Visitors can use the contact form. Include the public order ID.', 'support', 60, 1);

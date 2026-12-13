@@ -15,9 +15,9 @@ Tailwind CSS (PHP-rendered views — no JS framework) · Docker Compose.
 > Nginx. Node.js/npm is used only for optional frontend asset compilation
 > (Tailwind CSS) and is not part of the application's backend architecture.**
 
-**The wallet is a platform spending balance.** Windels Social Panel does not support
-customer wallet withdrawals: customers add funds and spend that balance on
-services and supported products within the Windels Social Panel ecosystem.
+**The wallet is a platform spending balance.** Customers add funds and spend that
+balance on services and supported products within the Windels Social Panel
+ecosystem.
 
 ---
 

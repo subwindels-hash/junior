@@ -135,6 +135,17 @@ class Payments extends Admin_Controller {
             );
         }
 
+        $checkout_cards = array();
+        $checkout_fundsvera = false;
+        try {
+            foreach ($this->paymentservice->checkout_hosted_methods() as $hosted) {
+                if (strtolower((string)$hosted->code) === 'fundsvera') $checkout_fundsvera = true;
+                else $checkout_cards[] = $hosted;
+            }
+        } catch (Throwable $e) {
+            log_message('error', 'could not resolve checkout gateways: '.$e->getMessage());
+        }
+
         $this->load->view('layouts/app', array(
             'title'        => 'Deposit methods',
             'nav_active'   => 'admin/payments',
@@ -143,6 +154,12 @@ class Payments extends Admin_Controller {
             'permissions'  => $this->auth->permissions(),
             'methods'      => $rows,
             'state'        => $state,
+            // Gateways a marketplace checkout can already reach. Checkout
+            // deliberately accepts a configured gateway even when its tile
+            // here is off, so this is what actually decides whether a buyer
+            // with an empty wallet has any way to pay at all.
+            'checkout_cards'     => $checkout_cards,
+            'checkout_fundsvera' => $checkout_fundsvera,
             'page_description' => 'Which deposit methods customers see, what each charges, and whether its '
                                   .'credentials are in place. Manual / Bank Transfer and Fundsvera charge the '
                                   .'panel default currency, never the accounting/base currency. A method with no '

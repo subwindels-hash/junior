@@ -156,18 +156,65 @@ class DesignSystemTest extends TestCase
         $this->assertStringContainsString('btn-danger', $pulse);
     }
 
-    public function testSharedDepthAndThreeDimensionalSurfacesCoverEveryArea()
+    public function testNothingMovesOnHover()
+    {
+        // Hover feedback is colour, border and shadow only. A card, tile, link
+        // or icon that translates, scales, rotates or gains a perspective on
+        // :hover shifts out from under the pointer, so the click lands where
+        // the control used to be — that is what made the marketplace listing
+        // editor feel like it was fighting the vendor.
+        foreach (array('assets/css/design-system.css', 'assets/css/marketing.css') as $file) {
+            $css = $this->get($file);
+            preg_match_all('/([^{}]+)\{([^{}]*)\}/', $css, $rules, PREG_SET_ORDER);
+            foreach ($rules as $rule) {
+                if (strpos($rule[1], ':hover') === false) {
+                    continue;
+                }
+                $moves = preg_match(
+                    '/transform\s*:\s*(?!none\b)[^;]*(translate|scale|rotate|perspective)/i',
+                    $rule[2]
+                );
+                $this->assertSame(0, $moves, $file.' still moves on hover: '
+                    .trim(preg_replace('/\s+/', ' ', $rule[1])));
+            }
+        }
+    }
+
+    public function testSharedDepthCoversEveryAreaWithoutMovingControls()
     {
         $css = $this->get('assets/css/design-system.css');
         $marketing = $this->get('assets/css/marketing.css');
         $auth = $this->get('application/views/layouts/auth.php');
 
         // All authenticated pages use one shell; public and auth layouts also
-        // load the design system. The depth is CSS-native and degrades without JS.
-        foreach (array('.ws-app-content .card:hover', '.ws-public-shell main .card:hover',
-                       'perspective(1100px)', 'transform-style:preserve-3d') as $needle) {
+        // load the design system. Depth is a box-shadow, never motion: a card
+        // that translates or tilts on hover drags its buttons out from under
+        // the pointer, which is exactly what obstructed the marketplace
+        // listing editor's Save control.
+        foreach (array('.ws-app-content .card:hover', '.ws-public-shell main .card:hover') as $needle) {
             $this->assertStringContainsString($needle, $css);
         }
+        $this->assertStringNotContainsString('rotateX(.55deg)', $css,
+            'hovering a card must not tilt it in 3D');
+        $this->assertStringNotContainsString('perspective(1100px)', $css,
+            'hovering a card must not put it in a 3D perspective');
+        $this->assertStringContainsString('Staff screens never move', $css,
+            'the staff opt-out must stay explicit');
+        $this->assertStringContainsString('transform: none !important', $css,
+            'staff cards must be pinned, not merely left untransitioned');
+        $this->assertStringContainsString('ws-no-motion', $css,
+            'marketplace staff screens must opt out of all motion');
+        foreach (array('app', 'app_theme') as $layout) {
+            $src = $this->get('application/views/layouts/'.$layout.'.php');
+            $this->assertStringContainsString('admin/marketplace|dashboard/marketplace', $src,
+                "layouts/{$layout}.php must flag both marketplace editors as motion-free");
+            $this->assertStringContainsString('ws-no-motion', $src,
+                "layouts/{$layout}.php must add the ws-no-motion body class");
+        }
+        // The submit spinner is the one animation the pin must not freeze: a
+        // still spinner on a saving form reads as a hung save.
+        $this->assertStringContainsString('.ws-app-content *:not(.spinner)', $css);
+        $this->assertStringContainsString('animation: ws-spin', $css);
         $this->assertStringContainsString('.ws-landing-hero-visual img', $marketing);
         $this->assertStringContainsString('rotateY(-6deg)', $marketing);
         $this->assertStringContainsString('ws-auth-form-card', $auth);
