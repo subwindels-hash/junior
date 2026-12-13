@@ -71,22 +71,22 @@ class PaymentsTest extends TestCase
     }
 
     /**
-     * A marketplace checkout may pay with a card gateway the operator never
-     * switched on, because a buyer with an empty wallet has no other way to
-     * pay. That allowance must stay scoped to card adapters: it must not
-     * re-open a disabled bank-transfer method for any caller.
+     * A marketplace checkout may pay through a hosted gateway the operator
+     * never switched on, because a buyer with an empty wallet has no other way
+     * to pay. That allowance must stay scoped to those adapters: it must not
+     * re-open the manual bank-transfer method for any caller.
      */
-    public function testInactiveMethodAllowanceIsScopedToCardGateways()
+    public function testInactiveMethodAllowanceIsScopedToHostedGateways()
     {
         $ci = $this->fresh();
         $svc = new PaymentService();
         $ci->method->is_active = 0;
         $res = $svc->deposit($ci->user, array(
-            'payment_method' => 'manual', 'amount' => 10, 'allow_inactive_card' => true,
+            'payment_method' => 'manual', 'amount' => 10, 'allow_inactive_gateway' => true,
         ));
         $this->assertFalse($res['ok']);
         $this->assertSame('METHOD_INACTIVE', $res['code'],
-            'the card-checkout allowance must not enable a disabled bank method');
+            'the checkout allowance must not enable a disabled manual bank method');
     }
 
     public function testDepositValidatesAmountAndBounds()

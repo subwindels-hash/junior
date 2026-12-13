@@ -10,9 +10,10 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  *
  * When the customer chooses a gateway method (card/bank/ATM) instead of
  * wallet, the order total is collected as a normal deposit (same
- * PaymentService flow as Add Funds). Card gateways are offered here whenever
- * their credentials are configured, even if the operator never switched the
- * Add-funds tile on, so a buyer with no wallet balance can still pay. Once
+ * PaymentService flow as Add Funds). Card gateways and Fundsvera are offered
+ * here whenever their credentials are configured, even if the operator never
+ * switched the Add-funds tile on, so a buyer with no wallet balance can still
+ * pay. Once
  * that deposit is confirmed the wallet is credited and the pending checkout
  * is completed automatically on the deposit return page
  * (Wallet::deposits / maybe_complete_shop_checkout).
@@ -210,10 +211,10 @@ class Checkout extends MY_Controller {
                 'payment_method' => $method->code,
                 'amount' => $pay_amount,
                 'currency' => $pay_currency,
-                // Checkout may use a configured card gateway whose Add-funds
-                // tile is switched off; the flag is scoped to card adapters
-                // inside PaymentService::deposit().
-                'allow_inactive_card' => true,
+                // Checkout may use a configured card/Fundsvera gateway whose
+                // Add-funds tile is switched off; the flag is scoped to those
+                // adapters inside PaymentService::deposit().
+                'allow_inactive_gateway' => true,
                 'idempotency_key' => 'shopchk:' . substr(hash('sha256', (string)($intent['post']['idempotency_key'] ?? bin2hex(random_bytes(8)))), 0, 40),
             ));
         } catch (Throwable $e) {
@@ -252,10 +253,11 @@ class Checkout extends MY_Controller {
      * Every way this checkout can be paid.
      *
      * Active deposit methods first (manual bank transfer on a default install),
-     * then any card gateway whose credentials are configured — even when its
-     * Add-funds tile is switched off. A marketplace buyer with an empty wallet
-     * must still be able to pay by card, and the credentials the operator
-     * pasted in Settings are what make that possible.
+     * then any hosted gateway whose credentials are configured — card gateways
+     * and Fundsvera's bank-transfer checkout — even when its Add-funds tile is
+     * switched off. A marketplace buyer with an empty wallet must still be able
+     * to pay, and the credentials the operator pasted in Settings are what make
+     * that possible.
      *
      * @return array payment_methods rows
      */
@@ -269,7 +271,7 @@ class Checkout extends MY_Controller {
         try {
             $seen = array();
             foreach ($methods as $m) $seen[(string)$m->code] = true;
-            foreach ($this->paymentservice->checkout_card_methods() as $row) {
+            foreach ($this->paymentservice->checkout_hosted_methods() as $row) {
                 if (isset($seen[(string)$row->code])) continue;
                 $seen[(string)$row->code] = true;
                 $methods[] = $row;
