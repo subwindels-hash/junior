@@ -22,6 +22,10 @@
   <a class="card card-hover ws-action-card" href="<?=site_url('admin/marketplace?tab=orders')?>">
     <h3 class="card-title">Orders</h3><p class="muted text-sm">The full order queue — escrow, delivery and disputes.</p>
   </a>
+  <a class="card card-hover ws-action-card" href="<?=site_url('admin/shop/carts')?>">
+    <h3 class="card-title">Carts</h3>
+    <p class="muted text-sm">Baskets holding items &mdash; and the ones containing a product nobody can buy. Remove a line or empty a cart for a customer who is stuck.</p>
+  </a>
   <a class="card card-hover ws-action-card" href="<?=site_url('admin/shop/downloads')?>">
     <h3 class="card-title">Digital downloads</h3><p class="muted text-sm">See and, if necessary, revoke a customer's download access.</p>
   </a>

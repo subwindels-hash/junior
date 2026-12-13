@@ -263,7 +263,10 @@ class AdminPanelTest extends TestCase
             // sessions killed, customer notified).
             'Users.php'    => array('status','role','price_group','adjust','wallet_currency','impersonate',
                                     'pin_reset','pin_reveal','pin_unlock','mfa_disable','email_verify',
-                                    'force_logout','revoke_keys','password_reset','set_password','delete'),
+                                    'force_logout','revoke_keys','password_reset','set_password','delete',
+                                    // Editing a customer's basket is catalogue work
+                                    // (marketplace.manage), not account work.
+                                    'cart_remove','cart_clear'),
             // Operations refunds through the schedulers' own cancel paths.
             'Operations.php' => array('refill_request','cancel','dripfeed_action','subscription_action'),
         );

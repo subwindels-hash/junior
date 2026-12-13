@@ -395,6 +395,85 @@ $pin_revealable = $pin_set && !empty($user->pin_cipher);
   <?php endif; ?>
 </div>
 
+<?php if (!empty($cart_view) && !empty($cart_view['can_manage'])): ?>
+<div class="card mb-4" id="cart">
+  <div class="row justify-between mb-3" style="align-items:center;flex-wrap:wrap;gap:.5rem">
+    <div>
+      <h3 style="font-size:1rem;font-weight:600" class="mb-1">Shopping cart</h3>
+      <p class="muted text-xs mb-0">
+        What this customer is holding right now. Removing a line here does not refund
+        or cancel anything — it only empties the basket.
+      </p>
+    </div>
+    <?php if (!empty($cart_view['lines'])): ?>
+      <form method="post" action="<?=site_url('admin/customers/'.$user->public_id.'/cart/clear')?>"
+            onsubmit="return confirm('Empty this customer\'s whole cart?');">
+        <?=$csrf()?>
+        <button class="btn btn-ghost btn-sm" type="submit">Clear cart</button>
+      </form>
+    <?php endif; ?>
+  </div>
+
+  <?php if (empty($cart_view['lines'])): ?>
+    <p class="muted text-sm">This cart is empty.</p>
+  <?php else: ?>
+  <div class="overflow-x-auto">
+    <table class="table">
+      <thead><tr><th>Product</th><th class="text-right">Unit price</th><th>Qty</th>
+                 <th class="text-right">Line total</th><th>State</th><th></th></tr></thead>
+      <tbody>
+      <?php foreach ($cart_view['lines'] as $line): $item = $line['item']; ?>
+        <tr>
+          <td class="text-sm">
+            <?php if (!empty($item->listing_public_id)): ?>
+              <a href="<?=site_url('shop/product/'.$item->listing_public_id)?>" target="_blank" rel="noopener">
+                <?=htmlspecialchars((string)($item->title ?? 'Listing removed'))?>
+              </a>
+            <?php else: ?>
+              <span class="muted">(listing no longer exists)</span>
+            <?php endif; ?>
+            <div class="muted text-xs">Added <?=htmlspecialchars(date('M j, Y', strtotime($item->created_at)))?></div>
+          </td>
+          <td class="text-right mono"><?=marvy_money($line['unit_price'], $cart_view['currency'])?></td>
+          <td class="mono"><?=(int)$item->quantity?></td>
+          <td class="text-right mono"><?=marvy_money($line['line_total'], $cart_view['currency'])?></td>
+          <td class="text-xs">
+            <?php if ($line['unavailable']): ?>
+              <span class="badge badge-danger">Not for sale</span>
+            <?php elseif (!empty($line['price_error'])): ?>
+              <span class="badge badge-warning">No price</span>
+            <?php elseif (!empty($line['out_of_stock'])): ?>
+              <span class="badge badge-warning">Stock</span>
+            <?php else: ?>
+              <span class="badge badge-success badge-dot">Ready</span>
+            <?php endif; ?>
+          </td>
+          <td class="text-right">
+            <form method="post" action="<?=site_url('admin/customers/'.$user->public_id.'/cart/remove')?>">
+              <?=$csrf()?>
+              <input type="hidden" name="item_id" value="<?=(int)$item->id?>">
+              <button class="btn btn-ghost btn-sm" type="submit">Remove</button>
+            </form>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted text-xs" style="margin:.75rem 0 0">
+    Subtotal <?=marvy_money($cart_view['subtotal'], $cart_view['currency'])?>
+    <?php if (!empty($cart_view['coupon'])): ?>
+      · coupon <strong><?=htmlspecialchars((string)$cart_view['coupon']->code)?></strong> applied
+    <?php endif; ?>
+  </p>
+  <p class="muted text-xs" style="margin:.35rem 0 0">
+    Payments and orders are untouched by this panel. A line whose product was deleted
+    can only be removed from here — the shop itself cannot see it any more.
+  </p>
+  <?php endif; ?>
+</div>
+<?php endif; ?>
+
 <?php if (!empty($can_view_earnings)): ?>
 <div class="card mb-4">
   <div class="row justify-between mb-3" style="align-items:center">

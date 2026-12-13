@@ -185,6 +185,97 @@ class CartService {
         return array('ok' => true);
     }
 
+    /**
+     * Every line in a customer's cart, for the staff view.
+     *
+     * Same shape as view() but WITHOUT creating a cart: an operator opening a
+     * customer file must not quietly add a shopping_carts row to an account
+     * that never used the shop. A missing cart is simply an empty list.
+     */
+    public function staff_view($user_id) {
+        $cart = $this->ci->Cart_model->for_user($user_id);
+        if (!$cart) {
+            return array('cart' => null, 'lines' => array(), 'count' => 0,
+                'subtotal' => '0.00000000', 'currency' => marvy_base_currency());
+        }
+        $view = $this->view($user_id);
+        $view['count'] = count($view['lines']);
+        return $view;
+    }
+
+    /**
+     * Remove one line from a customer's cart BY CART, not by user.
+     *
+     * The customer path (remove()) resolves the listing through find_public()
+     * and then deletes by (cart_id, listing_id). Staff need the same guarantee
+     * but must also be able to remove a line whose listing has been deleted
+     * outright: find_public() returns null then, so the customer path can no
+     * longer reach that row at all and the item is stuck in the cart forever.
+     * Here the id comes from the cart_items row itself, already scoped to the
+     * cart being viewed, so a delisted/deleted product is removable too.
+     *
+     * @return array{ok:bool,error?:string,removed?:array}
+     */
+    public function staff_remove_line($cart_id, $item_id, $user_id) {
+        $cart = $this->ci->Cart_model->for_user($user_id);
+        if (!$cart || (int)$cart->id !== (int)$cart_id) {
+            return $this->err('NO_CART', 'That customer has no cart.');
+        }
+
+        // Scoped to this cart: an id from another customer's cart simply does
+        // not resolve, so a guessed id cannot remove somebody else's line.
+        $item = $this->ci->db->where('id', (int)$item_id)
+            ->where('cart_id', (int)$cart->id)
+            ->get('cart_items')->row();
+        if (!$item) return $this->err('NO_ITEM', 'That item is no longer in the cart.');
+
+        $listing = $this->ci->db->where('id', (int)$item->listing_id)
+            ->get('marketplace_listings')->row();
+
+        $this->ci->Cart_item_model->remove($cart->id, (int)$item->listing_id);
+        $this->ci->Cart_model->touch($cart->id);
+
+        return array('ok' => true, 'removed' => array(
+            'item_id'    => (int)$item->id,
+            'listing_id' => (int)$item->listing_id,
+            'title'      => $listing ? (string)$listing->title : null,
+            'quantity'   => (int)$item->quantity,
+        ));
+    }
+
+    /**
+     * Empty a customer's cart (and release any coupon it was holding).
+     *
+     * Returns what was in it so the audit trail can record the detail rather
+     * than just "cleared".
+     */
+    public function staff_clear($cart_id, $user_id) {
+        $cart = $this->ci->Cart_model->for_user($user_id);
+        if (!$cart || (int)$cart->id !== (int)$cart_id) {
+            return $this->err('NO_CART', 'That customer has no cart.');
+        }
+
+        $before = $this->staff_view($user_id);
+        $lines = array();
+        foreach ($before['lines'] as $line) {
+            $lines[] = array(
+                'item_id'    => (int)$line['item']->id,
+                'listing_id' => (int)$line['item']->listing_id,
+                'title'      => (string)($line['item']->title ?? ''),
+                'quantity'   => (int)$line['item']->quantity,
+            );
+        }
+        $coupon = (string)($cart->coupon_code ?? '');
+
+        $this->ci->Cart_model->clear($cart->id);
+
+        return array('ok' => true, 'removed' => array(
+            'lines'  => $lines,
+            'count'  => count($lines),
+            'coupon' => $coupon ?: null,
+        ));
+    }
+
     /** Apply a coupon code to the cart. Validity is re-checked at checkout too. */
     public function apply_coupon($user_id, $code) {
         $code = strtoupper(trim((string)$code));

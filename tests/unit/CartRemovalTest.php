@@ -1,0 +1,304 @@
+<?php
+use PHPUnit\Framework\TestCase;
+
+require_once dirname(__DIR__).'/_support/FakeDb.php';
+require_once dirname(__DIR__).'/_support/IntegrationHarness.php';
+
+/**
+ * Removing lines from a cart — the customer's own, and staff's on their behalf.
+ *
+ * The staff path exists for a specific failure the customer path cannot fix:
+ * CartService::remove() resolves the listing by public id BEFORE deleting, so
+ * once a listing row is gone the line is unreachable from the shop — the cart
+ * renders two of three items and can never be emptied. staff_remove_line()
+ * works from the cart_items row instead, which is already scoped to the cart
+ * being viewed.
+ */
+class CartRemovalTest extends TestCase
+{
+    private static $root;
+
+    public static function setUpBeforeClass(): void
+    {
+        self::$root = dirname(dirname(__DIR__));
+        if (!defined('BASEPATH')) define('BASEPATH', self::$root.'/system/');
+        if (!defined('APPPATH')) define('APPPATH', self::$root.'/application/');
+        if (!class_exists('CI_Model')) eval('#[AllowDynamicProperties] class CI_Model { public $db; }');
+        if (!function_exists('get_instance')) eval('function &get_instance(){ return $GLOBALS["__fake_ci"]; }');
+        if (!function_exists('log_message')) eval('function log_message($l,$m){}');
+        require_once self::$root.'/application/core/MY_Model.php';
+        require_once self::$root.'/application/helpers/marvy_helper.php';
+    }
+
+    private function app()
+    {
+        if (!isset($GLOBALS['__fake_ci'])) $GLOBALS['__fake_ci'] = null;
+        $app = new IntegrationHarness();
+        $app->seed_minimal();
+        $buyer = $app->register('cartbuyer', 'cartbuyer@x.test');
+        $app->library(array('CartService'));
+        $app->model(array('Cart_model', 'Cart_item_model', 'Marketplace_listing_model',
+                          'Coupon_model', 'Setting_model'));
+        $GLOBALS['__fake_ci'] = $app;
+        // Deliberately NOT calling Setting_model::flush_cache() here.
+        //
+        // The cache is process-wide and the FakeDb behind this harness is
+        // shared across test classes, so flushing it re-reads whatever an
+        // EARLIER class left behind — AdminSettingsTest writes site_name as
+        // "Renamed By Operator", and flushing after that poisons the name for
+        // every later class (ContactInboxTest asserts the configured brand in
+        // a subject line). A test that flushes a cache it does not own is a
+        // test that fails somewhere else. Everything asserted below is
+        // unaffected by settings, so the cache is left exactly as found.
+        return array($app, $buyer);
+    }
+
+    private function listing($app, $title = 'A thing', $status = 'ACTIVE')
+    {
+        $now = gmdate('Y-m-d H:i:s');
+        $app->db->insert('marketplace_listings', array(
+            'public_id' => 'MPS'.str_pad((string)random_int(1, 999999), 23, '0', STR_PAD_LEFT),
+            'category' => 'DIGITAL_GOODS', 'title' => $title,
+            'description' => 'A listing used to exercise cart removal.',
+            'product_type' => 'DIGITAL', 'price' => '1000.00000000', 'currency' => 'NGN',
+            'promo_price' => null, 'is_featured' => 0, 'image' => null, 'stock' => 10,
+            'delivery_days' => 1, 'status' => $status, 'created_at' => $now, 'updated_at' => $now,
+        ));
+        return $app->db->where('id', $app->db->insert_id())->get('marketplace_listings')->row();
+    }
+
+    private function add($app, $buyer, $listing, $qty = 1)
+    {
+        $res = $app->cartservice->add($buyer->id, $listing->public_id, $qty);
+        $this->assertTrue($res['ok'], 'fixture add failed: '.json_encode($res));
+        return $res;
+    }
+
+    private function lines($app, $buyer)
+    {
+        return $app->cartservice->staff_view($buyer->id)['lines'];
+    }
+
+    /* --------------------------- the customer path --------------------------- */
+
+    public function testACustomerCanRemoveALineTheyAdded()
+    {
+        list($app, $buyer) = $this->app();
+        $l = $this->listing($app, 'Removable');
+        $this->add($app, $buyer, $l);
+        $this->assertCount(1, $this->lines($app, $buyer));
+
+        $res = $app->cartservice->remove($buyer->id, $l->public_id);
+        $this->assertTrue($res['ok']);
+        $this->assertCount(0, $this->lines($app, $buyer), 'the line is gone');
+    }
+
+    public function testACustomerCanRemoveADelistedLine()
+    {
+        list($app, $buyer) = $this->app();
+        $l = $this->listing($app, 'Paused thing', 'ACTIVE');
+        $this->add($app, $buyer, $l);
+
+        // Take it off sale while it sits in the basket.
+        $app->db->where('id', $l->id)->update('marketplace_listings', array('status' => 'PAUSED'));
+
+        $res = $app->cartservice->remove($buyer->id, $l->public_id);
+        $this->assertTrue($res['ok'], 'a paused listing must still be removable by the customer');
+        $this->assertCount(0, $this->lines($app, $buyer));
+    }
+
+    /**
+     * The gap this feature closes.
+     *
+     * A deleted listing leaves a cart_items row nothing can reach: remove()
+     * resolves the listing first and bails with NO_LISTING, so the customer's
+     * cart is permanently un-emptiable.
+     */
+    public function testACustomerCannotRemoveALineWhoseListingWasDeleted()
+    {
+        list($app, $buyer) = $this->app();
+        $l = $this->listing($app, 'Doomed');
+        $this->add($app, $buyer, $l);
+
+        $app->db->where('id', $l->id)->delete('marketplace_listings');
+
+        $res = $app->cartservice->remove($buyer->id, $l->public_id);
+        $this->assertFalse($res['ok'], 'the customer path has no way to reach a deleted listing');
+        $this->assertSame('NO_LISTING', $res['code']);
+
+        // The row is still in the cart, and the panel DOES show it — as
+        // unavailable with no title. That is exactly what makes the bug
+        // confusing for the customer: the shop's Remove button posts the
+        // listing's public id, which no longer resolves, so the line stays.
+        $cart = $app->Cart_model->for_user($buyer->id);
+        $this->assertSame(1, $app->Cart_item_model->count_for_cart($cart->id),
+            'the orphaned line is still in the database');
+        $lines = $this->lines($app, $buyer);
+        $this->assertCount(1, $lines, 'and it is still rendered, so the customer sees a line they cannot delete');
+        $this->assertTrue($lines[0]['unavailable']);
+        $this->assertNull($lines[0]['item']->title, 'the listing join yields nothing');
+    }
+
+    /* ---------------------------- the staff path ---------------------------- */
+
+    /** The whole point: staff CAN remove what the customer cannot. */
+    public function testStaffCanRemoveALineWhoseListingWasDeleted()
+    {
+        list($app, $buyer) = $this->app();
+        $l = $this->listing($app, 'Doomed');
+        $this->add($app, $buyer, $l);
+        $item_id = $this->lines($app, $buyer)[0]['item']->id;
+
+        $app->db->where('id', $l->id)->delete('marketplace_listings');
+
+        $cart = $app->Cart_model->for_user($buyer->id);
+        $res = $app->cartservice->staff_remove_line($cart->id, $item_id, $buyer->id);
+
+        $this->assertTrue($res['ok'], 'staff must be able to clear a dead line');
+        $this->assertSame(0, $app->Cart_item_model->count_for_cart($cart->id));
+        $this->assertNull($res['removed']['title'], 'the listing title is gone with the listing');
+        $this->assertSame((int)$item_id, $res['removed']['item_id']);
+    }
+
+    /** A guessed item id must not reach another customer's cart. */
+    public function testStaffCannotRemoveAnItemFromAnotherCustomersCart()
+    {
+        list($app, $buyer) = $this->app();
+        $victim = $app->register('victim', 'victim@x.test');
+        $other  = $app->register('other', 'other@x.test');
+
+        $this->add($app, $victim, $this->listing($app, 'Victim thing'));
+        $this->add($app, $other,  $this->listing($app, 'Other thing'));
+
+        $victim_cart = $app->Cart_model->for_user($victim->id);
+        $other_item  = $this->lines($app, $other)[0]['item']->id;
+
+        $res = $app->cartservice->staff_remove_line($victim_cart->id, $other_item, $victim->id);
+
+        $this->assertFalse($res['ok']);
+        $this->assertSame('NO_ITEM', $res['code']);
+        $this->assertCount(1, $this->lines($app, $other), "the other customer's cart is untouched");
+        $this->assertCount(1, $this->lines($app, $victim));
+    }
+
+    /** A cart id that does not belong to the user is refused outright. */
+    public function testStaffCannotActOnACartThatIsNotTheCustomers()
+    {
+        list($app, $buyer) = $this->app();
+        $other = $app->register('other2', 'other2@x.test');
+        $this->add($app, $other, $this->listing($app, 'Other two'));
+
+        $other_cart = $app->Cart_model->for_user($other->id);
+        $item = $this->lines($app, $other)[0]['item']->id;
+
+        $res = $app->cartservice->staff_remove_line($other_cart->id, $item, $buyer->id);
+        $this->assertFalse($res['ok']);
+        $this->assertSame('NO_CART', $res['code']);
+    }
+
+    public function testStaffClearEmptiesTheCartAndReleasesTheCoupon()
+    {
+        list($app, $buyer) = $this->app();
+        $this->add($app, $buyer, $this->listing($app, 'One'));
+        $this->add($app, $buyer, $this->listing($app, 'Two'));
+        $cart = $app->Cart_model->for_user($buyer->id);
+        $app->Cart_model->set_coupon($cart->id, 'SAVE10');
+
+        $res = $app->cartservice->staff_clear($cart->id, $buyer->id);
+
+        $this->assertTrue($res['ok']);
+        $this->assertSame(2, $res['removed']['count']);
+        $this->assertSame('SAVE10', $res['removed']['coupon']);
+        $this->assertSame(0, $app->Cart_item_model->count_for_cart($cart->id));
+        $this->assertNull($app->Cart_model->for_user($buyer->id)->coupon_code,
+            'a coupon must not survive the lines it discounted');
+    }
+
+    public function testStaffClearOnAnEmptyCartIsHarmless()
+    {
+        list($app, $buyer) = $this->app();
+        $this->add($app, $buyer, $this->listing($app, 'Only'));
+        $cart = $app->Cart_model->for_user($buyer->id);
+        $app->cartservice->staff_clear($cart->id, $buyer->id);
+
+        $again = $app->cartservice->staff_clear($cart->id, $buyer->id);
+        $this->assertTrue($again['ok'], 'clearing twice is not an error');
+        $this->assertSame(0, $again['removed']['count']);
+    }
+
+    /** Reading a cart must never create one. */
+    public function testStaffViewDoesNotCreateACartForSomebodyWhoNeverShopped()
+    {
+        list($app, $buyer) = $this->app();
+        $idle = $app->register('idle', 'idle@x.test');
+
+        $this->assertNull($app->Cart_model->for_user($idle->id));
+        $view = $app->cartservice->staff_view($idle->id);
+        $this->assertSame(array(), $view['lines']);
+        $this->assertNull($app->Cart_model->for_user($idle->id),
+            'opening a customer file must not add a shopping_carts row');
+    }
+
+    /**
+     * The queue lists carts holding something, and ignores empty ones.
+     *
+     * Asserted on ROW MEMBERSHIP, not on line_count: the FakeDb double does not
+     * evaluate COUNT()/MAX() aggregates, so those come back NULL here while
+     * working on MySQL (the live queue renders "3 lines" correctly). Testing
+     * the one thing the double can faithfully represent keeps this honest.
+     */
+    public function testTheQueueExcludesEmptyCarts()
+    {
+        list($app, $buyer) = $this->app();
+        $idle = $app->register('idle2', 'idle2@x.test');
+        $app->Cart_model->find_or_create($idle->id);         // row exists, holds nothing
+        $this->add($app, $buyer, $this->listing($app, 'Held'));
+
+        $rows = $app->Cart_model->admin_search('all', 50, 0);
+        $this->assertCount(1, $rows, 'only the cart with a line is listed');
+        $this->assertSame((int)$buyer->id, (int)$rows[0]->user_id);
+        $this->assertSame(1, $app->Cart_model->admin_count('all'));
+    }
+
+    /**
+     * The "needs attention" filter is asserted at the SQL level, deliberately.
+     *
+     * FakeDb explicitly treats an unknown parenthesised WHERE fragment as
+     * always-true (see matchesOne()), so any predicate that expresses
+     * "deleted OR not active" will match every row in the double no matter how
+     * it is written. Asserting the generated fragment tests the part that is
+     * actually testable here; the filter's real behaviour — All carts (2),
+     * Needs attention (2) with a paused listing — is covered by the live e2e
+     * check instead of being faked here.
+     */
+    public function testTheQueueFilterTargetsDeletedAndDelistedListings()
+    {
+        list($app, $buyer) = $this->app();
+        $this->add($app, $buyer, $this->listing($app, 'Whatever'));
+
+        $app->Cart_model->admin_count('blocked');
+        $sql = '';
+        foreach ($app->db->queries as $q) {
+            $sql .= json_encode($q);
+        }
+        $this->assertStringContainsString('marketplace_listings.id IS NULL', $sql,
+            'a cart holding a deleted listing must be found');
+        $this->assertStringContainsString("marketplace_listings.status != 'ACTIVE'", $sql,
+            'a cart holding a delisted listing must be found');
+        // ...and the two arms must be parenthesised, or the OR would swallow
+        // the other conditions in the same WHERE.
+        $this->assertStringContainsString('(marketplace_listings.id IS NULL OR', $sql);
+    }
+
+    /** The filter is opt-in: the default listing is unaffected. */
+    public function testTheQueueListsEveryNonEmptyCartByDefault()
+    {
+        list($app, $buyer) = $this->app();
+        $other = $app->register('def', 'def@x.test');
+        $this->add($app, $buyer, $this->listing($app, 'One'));
+        $this->add($app, $other, $this->listing($app, 'Two'));
+
+        $this->assertSame(2, $app->Cart_model->admin_count('all'));
+        $this->assertCount(2, $app->Cart_model->admin_search('all', 50, 0));
+    }
+}

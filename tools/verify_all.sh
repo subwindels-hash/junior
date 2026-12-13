@@ -125,7 +125,7 @@ else
   for check in smm_provider_check admin_check settings_validation_check feature_flags_check \
                notifications_check support_check api_check analytics_check security_check \
                chrome_check attachment_check legal_check pin_check pin_rotation_check \
-               unverified_gate_check; do
+               unverified_gate_check cart_removal_check; do
     stage "${check}" node "tools/devserver/${check}.mjs" \
       --base "${BASE_URL}" --admin-password "${ADMIN_PASSWORD}" --password "${ADMIN_PASSWORD}"
   done
