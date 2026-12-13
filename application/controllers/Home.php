@@ -118,8 +118,22 @@ class Home extends Public_Controller {
         )));
     }
     public function about(){
-        $this->render_page('about', 'public/about', 'About Windels Social Panel',
-            'Learn about Windels Social Panel, our digital financial services, mission, business location and daily support hours.');
+        // The About page prints "Our details" — business name, email, address
+        // and support hours. It used to print FOUR hardcoded strings, so
+        // changing them under Admin → Settings → Contact page updated the
+        // contact page and left About showing Ibadan forever. It now reads the
+        // same operator-controlled values.
+        $this->load->view('layouts/public_theme', array(
+            'content_view' => 'public/about',
+            'data' => array(
+                'title'            => 'About '.marvy_site_name(),
+                'meta_description' => 'Learn about '.marvy_site_name()
+                    .', our digital financial services, mission, business location and daily support hours.',
+                'contact_details'  => $this->contact_details(),
+                'support_email'    => $this->support_email(),
+                'site_name'        => marvy_site_name(),
+            ),
+        ));
     }
     public function faq(){
         $this->load->library('SiteOperatorKnowledge');
@@ -175,7 +189,10 @@ class Home extends Public_Controller {
             'content_view' => 'public/contact',
             'data' => array_merge(array(
                 'title'           => 'Contact',
-                'meta_description'=> 'Contact Windels Social Panel by email or through our contact form. Based in Ibadan, Oyo State, with daily support from 8am to 10pm.',
+                // Built from the operator's own settings: this line used to
+                // name a fixed city and hours, so an address change left it
+                // describing somewhere the business no longer is.
+                'meta_description'=> $this->contact_meta_description(),
                 'support_email'   => $this->support_email(),
                 // Everything about the map and the printed contact details is
                 // operator-controlled (Admin → Settings → Contact page), so a
@@ -400,6 +417,27 @@ class Home extends Public_Controller {
     private function thanks_message() {
         return 'Thanks — your message is on its way to our support team. '
               .'We reply to the address you gave us, usually within one business day.';
+    }
+
+    /**
+     * The contact page's meta description, built from the same settings the
+     * page prints. It used to name a fixed city and fixed hours, so changing
+     * the address left search results and link previews describing somewhere
+     * the business no longer is.
+     */
+    private function contact_meta_description() {
+        $cd  = $this->contact_details();
+        $out = 'Contact '.marvy_site_name().' by email or through our contact form.';
+        if ($cd['address'] !== '') {
+            $out .= ' Based in '.preg_replace('/\s*\R\s*/', ', ', $cd['address']).',';
+        }
+        if ($cd['hours'] !== '') {
+            $out .= ' support '.$cd['hours'].'.';
+        }
+        if ($cd['phone'] !== '') {
+            $out .= ' Call '.$cd['phone'].'.';
+        }
+        return $out;
     }
 
     /**
