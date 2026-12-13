@@ -104,7 +104,20 @@ class SettingsService {
             'registration_enabled' => array('bool', 'security', 'Allow new sign-ups',
                 'Off closes registration; existing customers can still sign in.', true),
             'email_verification_required' => array('bool', 'security', 'Require email verification',
-                'New accounts must confirm their address before they can order.', false),
+                'No account — customer, vendor, staff or Super Admin — can reach its dashboard until the address is '
+                .'confirmed. Until then the person sees one holding page that offers to resend the link, correct a '
+                .'wrong address or sign out; every wallet, order and admin screen stays closed, and API calls are '
+                .'refused with HTTP 403 EMAIL_VERIFICATION_REQUIRED. Staff keep access to Admin → Settings, System, '
+                .'Staff and Customers so they can fix a broken mail setup. Off, an unconfirmed address restricts '
+                .'nothing.', false),
+            'unverified_account_purge_enabled' => array('bool', 'security', 'Delete accounts that never verify',
+                'Permanently deletes customer sign-ups whose address was still unconfirmed after the grace period '
+                .'below. Accounts with any wallet balance, ledger entry, order, payment, ticket or API key are kept '
+                .'no matter how old they are, because deleting them would destroy accounting history. Every deletion '
+                .'is written to the audit log. Off by default; this cannot be undone.', false),
+            'unverified_account_purge_days' => array('int', 'security', 'Unverified account grace period (days)',
+                'How long an unconfirmed registration is left alone before the daily sweep may delete it. A value '
+                .'below 1 is ignored and the 5-day default applies.', 5),
             'admin_mfa_required' => array('bool', 'security', 'Require MFA for staff',
                 'On redirects any staff account without two-factor authentication to the security screen to enrol before it can open the back office.', false),
             'pin_auto_rotation_enabled' => array('bool', 'security', 'Automatically rotate transaction PINs',

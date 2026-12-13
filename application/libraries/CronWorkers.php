@@ -1404,6 +1404,23 @@ class CronWorkers {
         );
     }
 
+    /* ===================== unverified account purge ======================== */
+
+    /**
+     * Delete sign-ups that never confirmed their address within the grace
+     * period (5 days by default; Admin → Settings → unverified_account_purge_*).
+     *
+     * Off by default. Deletion is irreversible, so switching it on is an
+     * operator decision rather than something a deploy does silently. The
+     * safety rules that decide which unverified accounts are safe to remove
+     * live in UnverifiedAccountService — see the docblock there for why
+     * "unverified" alone is not enough.
+     */
+    public function unverified_purge($limit = 200) {
+        $this->need(array(), array('UnverifiedAccountService'));
+        return $this->ci->unverifiedaccountservice->purge($limit);
+    }
+
     /* ============================ refill status ============================ */
 
     /**

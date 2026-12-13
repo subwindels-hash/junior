@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 52), roles,
+-- foreign keys, migration bookkeeping (version 53), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -2497,6 +2497,26 @@ ADD COLUMN payout_account_encrypted TEXT NULL COMMENT 'full NUBAN, encrypted at 
 ADD COLUMN payout_account_name VARCHAR(160) NULL COMMENT 'holder name exactly as the customer typed it',
 ADD COLUMN payout_details_updated_at DATETIME NULL COMMENT 'when the customer last changed these details';
 
+-- ---------------------------------------------------------------------
+-- migration 053_email_verification_tokens
+-- ---------------------------------------------------------------------
+
+ALTER TABLE users
+ADD COLUMN verification_token_hash CHAR(64) NULL COMMENT 'sha256 of the current verification token; NULL = none outstanding',
+ADD COLUMN verification_token_expires_at DATETIME NULL COMMENT 'when the current token stops working',
+ADD COLUMN account_deletion_scheduled_at DATETIME NULL COMMENT 'created_at + grace; NULL once verified',
+ADD COLUMN legal_hold TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = the sweep must never delete this account',
+ADD COLUMN legal_hold_reason VARCHAR(255) NULL COMMENT 'why the hold was placed',
+ADD COLUMN legal_hold_at DATETIME NULL COMMENT 'when the hold was placed';
+
+CREATE INDEX idx_users_unverified_deletion
+ON users (email_verified_at, account_deletion_scheduled_at);
+
+UPDATE users
+  SET account_deletion_scheduled_at = DATE_ADD(created_at, INTERVAL 5 DAY)
+WHERE email_verified_at IS NULL
+  AND account_deletion_scheduled_at IS NULL;
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2511,7 +2531,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (52);
+INSERT INTO migrations (version) VALUES (53);
 
 -- ======================================================================
 -- CORE DATA
@@ -3230,6 +3250,12 @@ INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
 VALUES ('email_verification_required', '{"value":false}', 'security', 0);
 
 INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
+VALUES ('unverified_account_purge_enabled', '{"value":false}', 'security', 0);
+
+INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
+VALUES ('unverified_account_purge_days', '{"value":5}', 'security', 0);
+
+INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
 VALUES ('admin_mfa_required', '{"value":false}', 'security', 0);
 
 INSERT INTO `settings` (`setting_key`, `setting_value`, `category`, `is_public`)
@@ -3323,7 +3349,7 @@ VALUES (9, 'fundsvera', 'GRJ1X0NJS18KH9YZXBKXVPDTFT', 'Bank Transfer', 'FUNDSVER
 
 -- email_templates
 INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `body_text`, `variables`, `is_active`)
-VALUES (1, 'auth.verify_email', 'Verify your {{site_name}} account', '<p>Hi {{username}},</p><p>Confirm your email to activate your account:</p><p><a href="{{verify_url}}">Verify email</a></p>', 'Hi {{username}},\nConfirm your email to activate your account:\nVerify email ({{verify_url}})', '["site_name","username","verify_url"]', 1);
+VALUES (1, 'auth.verify_email', 'Verify your {{site_name}} account', '<p>Hi {{username}},</p><p>Welcome to {{site_name}}. Please confirm your email address to unlock your dashboard:</p><p><a href="{{verify_url}}">Verify my email address</a></p><p>Verification is required before you can add funds, place orders or use any part of your account.</p><p><strong>Important:</strong> accounts that are not verified within {{deletion_days}} days of registration are deleted automatically. If the link above has expired, sign in and request a new one.</p><p>If you did not create this account you can ignore this message.</p>', 'Hi {{username}},\nWelcome to {{site_name}}. Please confirm your email address to unlock your dashboard:\nVerify my email address ({{verify_url}})\nVerification is required before you can add funds, place orders or use any part of your account.\nImportant: accounts that are not verified within {{deletion_days}} days of registration are deleted automatically. If the link above has expired, sign in and request a new one.\nIf you did not create this account you can ignore this message.', '["site_name","username","verify_url","deletion_days"]', 1);
 
 INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `body_text`, `variables`, `is_active`)
 VALUES (2, 'auth.password_reset', 'Reset your {{site_name}} password', '<p>Hi {{username}},</p><p>Use the link below to set a new password. It expires in 60 minutes.</p><p><a href="{{reset_url}}">Reset password</a></p>', 'Hi {{username}},\nUse the link below to set a new password. It expires in 60 minutes.\nReset password ({{reset_url}})', '["site_name","username","reset_url"]', 1);

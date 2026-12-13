@@ -142,6 +142,15 @@ class Cron extends Cron_Controller {
     }
 
     /**
+     * Delete registrations that never confirmed their e-mail address once the
+     * grace period has passed. Off by default; see UnverifiedAccountService for
+     * the rules that decide which unverified accounts are safe to remove.
+     */
+    public function unverified_purge() {
+        $this->execute('unverified_purge');
+    }
+
+    /**
      * Pay referral commissions that have cleared the hold window (Session 14).
      * Idempotent: each commission row is claimed with a compare-and-set and the
      * wallet credit carries a deterministic idempotency key, so overlapping runs

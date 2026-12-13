@@ -473,9 +473,15 @@ class Users extends Admin_Controller {
         }
 
         $now = gmdate('Y-m-d H:i:s');
+        // Clearing the reaper's deadline is part of verifying, here exactly as
+        // it is when the customer clicks their own link — a verified account
+        // must never remain a deletion candidate.
         $this->db->where('id', $user->id)->update('users', array(
-            'email_verified_at' => $now,
-            'updated_at'        => $now,
+            'email_verified_at'             => $now,
+            'account_deletion_scheduled_at' => null,
+            'verification_token_hash'       => null,
+            'verification_token_expires_at' => null,
+            'updated_at'                    => $now,
         ));
         $this->audit('user.email_verified', $user, array('email_verified_at' => null),
             array('email_verified_at' => $now));

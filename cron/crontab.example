@@ -66,3 +66,4 @@ MYPANEL=/var/www/marvysocials
 
 # --- daily (UTC) ----------------------------------------------------------------
 30   3 * * *  cd $MYPANEL && "$PHP" index.php cron identity_purge      # scrub identity results past retention
+15   4 * * *  cd $MYPANEL && "$PHP" index.php cron unverified_purge    # remove sign-ups that never confirmed their address (off unless enabled in Settings)

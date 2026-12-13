@@ -206,6 +206,7 @@ cd /home/yourcpuser/public_html && php index.php cron order_status >> storage/lo
 | `0 * * * *` | `analytics` | Hourly rollup |
 | `*/10 * * * *` | `affiliate_payouts` | Approved affiliate commissions |
 | `30 3 * * *` | `identity_purge` | Deletes identity results past retention |
+| `15 4 * * *` | `unverified_purge` | Deletes sign-ups that never verified (when enabled) |
 
 Notes:
 

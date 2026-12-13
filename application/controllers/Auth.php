@@ -421,16 +421,70 @@ class Auth extends MY_Controller {
         }
     }
 
+    /**
+     * The page an unverified customer is held on until they confirm.
+     *
+     * Auth_Controller sends them here from every gated dashboard request, so
+     * this has to be reachable while unverified, must not itself require
+     * verification, and must offer the three things they can do: resend the
+     * link, correct a mistyped address, or sign out. Deliberately renders on
+     * the auth shell (no dashboard navigation) — the account is not open yet.
+     */
+    public function verify_email_pending() {
+        if (!$this->auth->check()) {
+            return redirect('login');
+        }
+        $user = $this->auth->user();
+
+        // Already done (another tab, or the operator switched the requirement
+        // off): send them where they were going instead of showing a dead end.
+        if (!empty($user->email_verified_at)) {
+            return redirect($this->default_landing());
+        }
+
+        return $this->render_auth('auth/verify_pending', array(
+            'title'         => 'Verify Your Email Address',
+            'user'          => $user,
+            'required'      => $this->Setting_model->get('email_verification_required', false),
+            'dev_link'      => $this->session->flashdata('dev_link'),
+            // Read from the same place the reaper does, so the page cannot
+            // promise a different deadline than the worker keeps.
+            'deletion_days' => $this->auth->grace_days(),
+        ));
+    }
+
     public function verify_email($token = null) {
         if (!$token) {
             // POST /verify-email/resend or direct hit without a token.
             if ($this->input->method(true) === 'POST' && $this->auth->check()) {
                 $user = $this->auth->user();
-                if ($user && !$user->email_verified_at) {
+
+                // Rate-limited: a resend is a mail-sending primitive, so an
+                // unbounded loop here is a way to flood an inbox (and spend the
+                // operator's SMTP quota) without ever proving ownership of it.
+                $ip = $this->input->ip_address();
+                $bucket = RateLimiter::scope('verify-email', 'resend');
+                $allowed = !$this->ratelimiter->too_many_failures($ip, $bucket, 5, 900);
+                if ($allowed && $user && !$user->email_verified_at) {
+                    $this->ratelimiter->record($user->id, $ip, false, 'VERIFY_RESEND', $this->input->user_agent());
                     $this->send_verification_email($user);
                 }
-                $this->session->set_flashdata('success', 'If your email needs verification, a new link is on its way.');
-                return redirect('dashboard');
+
+                // Same wording whether or not a link was sent, and whether or
+                // not the address is already verified: the response must not
+                // tell an attacker which addresses exist or which state they
+                // are in.
+                $this->session->set_flashdata('success',
+                    'If your email needs verification, a new link is on its way.');
+                if (!$allowed) {
+                    $this->session->set_flashdata('warning',
+                        'You have requested several links already. Please wait a few minutes '
+                        .'before asking for another.');
+                }
+                // Back to the holding page, not the dashboard: an unverified
+                // customer who lands on /dashboard is bounced straight back
+                // here, which reads as "the link did not work".
+                return redirect($user && !$user->email_verified_at ? 'verify-email/pending' : 'dashboard');
             }
             show_404();
         }
@@ -462,8 +516,11 @@ class Auth extends MY_Controller {
             $user->email,
             'auth.verify_email',
             array(
-                'username'   => $user->username,
-                'verify_url' => $url,
+                'username'       => $user->username,
+                'verify_url'     => $url,
+                // The same number the reaper uses, read from the same setting,
+                // so the promise in the e-mail and the sweep cannot disagree.
+                'deletion_days'  => (string)$this->auth->grace_days(),
             ),
             trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: $user->username,
             true // urgent: the visitor is waiting on this link to finish signing up

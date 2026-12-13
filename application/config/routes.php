@@ -81,6 +81,8 @@ $route['impersonation/stop'] = 'impersonation/stop';
 $route['forgot-password'] = 'auth/forgot_password';
 $route['reset-password/(:any)'] = 'auth/reset_password/$1';
 $route['verify-email/resend'] = 'auth/verify_email_resend';
+// Must precede the (:any) token route, or "pending" is read as a token.
+$route['verify-email/pending'] = 'auth/verify_email_pending';
 $route['verify-email/(:any)'] = 'auth/verify_email/$1';
 $route['verify-email'] = 'auth/verify_email';
 $route['auth/mfa/verify'] = 'auth/mfa_verify';

@@ -413,6 +413,57 @@ class Auth_Controller extends MY_Controller {
     protected $current_user;
     protected $impersonation = array('active' => false);
 
+    /**
+     * Dashboard paths an unverified customer may still open.
+     *
+     * Deliberately tiny and fixed: the profile screen is where the address is
+     * corrected (verification mail goes to whatever is stored there), and the
+     * security screen holds the sign-out/e-mail controls. Nothing here can
+     * spend money, move inventory or read another user's data, so allowing it
+     * costs nothing while a hard wall on these two would strand a customer
+     * with a typo'd address.
+     */
+    const VERIFICATION_EXEMPT_PATHS = array(
+        // Their own profile (where a mistyped address is corrected) and their
+        // security screen (sign-out, MFA enrolment). Neither reads or moves
+        // money, so allowing them costs nothing — and trapping a user with no
+        // way to fix their address would be its own outage.
+        'dashboard/profile', 'dashboard/account/profile',
+        'dashboard/security', 'dashboard/account/security',
+        // Verification itself, and leaving.
+        'verify-email', 'logout',
+    );
+
+    /**
+     * Prefixes exempt from the verification gate for STAFF only.
+     *
+     * Narrowly defined and documented, as the specification requires. These
+     * are the surfaces an operator needs to FIX the situation when their own
+     * account is the unverified one — you cannot ask a Super Admin to verify
+     * an address they cannot reach because the mail server is down.
+     *
+     *   admin/settings        the mail configuration and the verification
+     *                         switch itself live here;
+     *   admin/system          cron jobs, including the verification sweep;
+     *   admin/staff           re-issue/verify another staff account;
+     *   admin/customers       support has to be able to see a locked customer;
+     *   admin/login, health   signing in at all, and the uptime probe.
+     */
+    const VERIFICATION_STAFF_ESCAPES = array(
+        'admin/settings', 'admin/system', 'admin/staff', 'admin/customers',
+        'admin/login', 'health',
+    );
+
+    /**
+     * Paths that are exempt for staff by EXACT match only.
+     *
+     * `admin` must never be a prefix: `strpos('admin/orders', 'admin/') === 0`
+     * is true, so treating the landing page as a prefix would silently open
+     * the entire back office to an unverified administrator — the precise
+     * bypass this gate exists to prevent.
+     */
+    const VERIFICATION_STAFF_EXACT = array('admin');
+
     public function __construct(){
         parent::__construct();
 
@@ -452,6 +503,13 @@ class Auth_Controller extends MY_Controller {
         }
         $this->current_user = $this->auth->user();
 
+        // An unverified address is not a full account. When the operator
+        // requires verification, a customer who has not confirmed theirs gets
+        // a single holding page instead of the dashboard — every mutating
+        // path, every wallet and every order screen sits behind this one
+        // check, so a new gate cannot be forgotten on a new controller.
+        $this->enforce_email_verification();
+
         if (!empty($this->impersonation['active'])) {
             $path = trim((string)$this->uri->uri_string(), '/');
             $logged = $this->impersonationservice->record_access(
@@ -475,6 +533,120 @@ class Auth_Controller extends MY_Controller {
         $this->load->vars(array(
             'impersonation' => $this->impersonation,
         ));
+    }
+
+    /**
+     * Require a confirmed e-mail address before the dashboard opens.
+     *
+     * Only customers can be held here. Staff are exempt on purpose: the
+     * operator who seeded or later created the staff account vouches for the
+     * address (UserAdminService stamps email_verified_at), and locking a
+     * back office behind a mail server that is not configured yet would make
+     * the panel unadministrable — the exact failure mode this gate exists to
+     * avoid for customers.
+     *
+     * The setting is read fresh on every request rather than cached: turning
+     * verification off in Admin → Settings must unlock every waiting customer
+     * immediately, and turning it on must not require a deploy.
+     */
+    protected function enforce_email_verification() {
+        $user = $this->current_user ?? null;
+        if (!$user || empty($user->id)) return;
+        if (!empty($user->email_verified_at)) return;   // already verified
+
+        // A legal hold keeps the account alive but never grants access.
+        // (Deliberately no bypass here: a hold protects records, not rights.)
+
+        // Nobody is exempt by role. An unverified staff or Super Admin
+        // account is held exactly like an unverified customer — elevation
+        // must not be a way around a missing proof of address, which is the
+        // whole point of enforcing this in the authorisation layer rather
+        // than in each screen.
+        $is_staff = in_array((string)$user->role, array('SUPER_ADMIN', 'ADMIN', 'STAFF'), true);
+
+        // An impersonation session is a staff member at the keyboard. The
+        // OPERATOR's own verification is what matters there, not the
+        // customer's; ejecting a working support session because the target
+        // never confirmed an address would break the tool that exists to help
+        // exactly those customers.
+        if (!empty($this->impersonation['active'])) return;
+
+        if (!$this->verification_required()) return;
+
+        $path = $this->current_path();
+        if (in_array($path, self::VERIFICATION_EXEMPT_PATHS, true)) return;
+        // Everything under auth/ (sign-in, MFA, resend) must stay reachable.
+        if (strpos($path, 'auth/') === 0) return;
+        if (strpos($path, 'verify-email') === 0) return;
+        if ($is_staff) {
+            if (in_array($path, self::VERIFICATION_STAFF_EXACT, true)) return;
+            foreach (self::VERIFICATION_STAFF_ESCAPES as $escape) {
+                if ($path === $escape || strpos($path, $escape.'/') === 0) return;
+            }
+        }
+
+        // JSON clients get a machine-readable refusal instead of a redirect
+        // to an HTML page they cannot render.
+        // API, XHR and anything under api/ gets a machine-readable refusal:
+        // the specification's HTTP 403 with a stable code. A browser
+        // navigation gets the holding page, because a raw JSON body is not
+        // something a person can act on.
+        if ($this->wants_json_response($path) || strpos($path, 'api/') === 0) {
+            $this->output->set_status_header(403);
+            $this->output->set_content_type('application/json');
+            $this->output->set_output(json_encode(array(
+                'success' => false,
+                'error' => array(
+                    'code'    => 'EMAIL_VERIFICATION_REQUIRED',
+                    'message' => 'Confirm your e-mail address before using your account. '
+                        .'Check your inbox for the verification link.',
+                    'verify_url' => site_url('verify-email/pending'),
+                ),
+            )));
+            // exit AFTER the body is written; CI flushes the output on
+            // shutdown for a normal response, but not for an abrupt exit, so
+            // emit explicitly first.
+            $this->output->_display();
+            exit;
+        }
+
+        redirect('verify-email/pending');
+    }
+
+    /**
+     * Is account verification switched on?
+     *
+     * Fails open when settings cannot be read: an unreadable settings table is
+     * an outage, and in an outage the safer failure is to keep the panel
+     * usable rather than lock every customer out of their own money.
+     */
+    protected function verification_required() {
+        try {
+            $this->load->model('Setting_model');
+            $raw = $this->Setting_model->get('email_verification_required', false);
+        } catch (Throwable $e) {
+            return false;
+        }
+        if (is_bool($raw)) return $raw;
+        return in_array(strtolower(trim((string)$raw)), array('1', 'true', 'yes', 'on'), true);
+    }
+
+    /** The request path, tolerant of the several shapes the URI object takes. */
+    protected function current_path() {
+        $path = isset($this->uri) ? trim((string)$this->uri->uri_string(), '/') : '';
+        if ($path === '' && isset($this->input)) {
+            $path = trim((string)parse_url((string)$this->input->server('REQUEST_URI'), PHP_URL_PATH), '/');
+        }
+        return $path;
+    }
+
+    /** Does this request expect JSON rather than a rendered page? */
+    protected function wants_json_response($path) {
+        if (isset($this->input) && $this->input->is_ajax_request()) return true;
+        if (strpos((string)$path, 'api/') === 0) return true;
+        $accept = isset($this->input) ? (string)$this->input->server('HTTP_ACCEPT') : '';
+        return $accept !== '' && strpos($accept, 'application/json') !== false
+            && strpos($accept, 'text/html') === false;
     }
 
     /** Read the bell count only when an authenticated HTML shell is rendered. */
