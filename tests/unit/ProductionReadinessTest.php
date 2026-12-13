@@ -24,13 +24,66 @@ class ProductionReadinessTest extends TestCase
         require_once self::$root.'/application/libraries/Preflight.php';
     }
 
+    /**
+     * Variables this class pins. putenv() alone does not set one: Env::raw()
+     * consults $_ENV and $_SERVER FIRST and only then getenv(). Requiring
+     * application/config/database.php (DatabaseDsnTest does) runs
+     * Env::bootstrap(), which copies the developer's .env into all three — so
+     * in a full-suite run a later putenv('ENCRYPTION_KEY=…') is silently
+     * ignored and these tests fail while passing in isolation. Every test below
+     * therefore writes all three places and tearDown() restores them.
+     */
+    private static $env_keys = array(
+        'ENCRYPTION_KEY', 'VP_ENCRYPTION_KEY', 'HTTP_ALLOW_PRIVATE_HOSTS',
+        'APP_DEBUG', 'MAIL_LOG', 'DEMO_MODE', 'APP_URL', 'DB_PASSWORD',
+        'APP_KEY', 'CI_ENV', 'APP_ENV', 'DB_NAME', 'DB_USER',
+    );
+
+    /** @var array<string,array{0:?string,1:bool,2:bool}> key => [value, in $_ENV, in $_SERVER] */
+    private $saved_env = array();
+
+    protected function setUp(): void
+    {
+        $this->saved_env = array();
+        foreach (self::$env_keys as $k) $this->saved_env[$k] = $this->capture_env($k);
+        $this->clear_env();
+    }
+
+    /** Pin a variable everywhere the application reads environment values. */
+    private function set_env($key, $value)
+    {
+        putenv($key.'='.$value);
+        $_ENV[$key] = $_SERVER[$key] = $value;
+    }
+
+    /** Unset a variable (or the whole list) everywhere it is read. */
+    private function clear_env($key = null)
+    {
+        foreach ($key === null ? self::$env_keys : array($key) as $k) {
+            putenv($k);
+            unset($_ENV[$k], $_SERVER[$k]);
+        }
+    }
+
+    private function capture_env($key)
+    {
+        $value = getenv($key);
+        return array(
+            $value === false ? null : $value,
+            array_key_exists($key, $_ENV),
+            array_key_exists($key, $_SERVER),
+        );
+    }
+
     protected function tearDown(): void
     {
-        foreach (array('ENCRYPTION_KEY', 'HTTP_ALLOW_PRIVATE_HOSTS', 'APP_DEBUG',
-                       'MAIL_LOG', 'DEMO_MODE', 'APP_URL', 'DB_PASSWORD',
-                       'APP_KEY', 'CI_ENV', 'DB_NAME', 'DB_USER') as $k) {
-            putenv($k);
+        foreach ($this->saved_env as $k => $saved) {
+            list($value, $in_env, $in_server) = $saved;
+            $value === null ? putenv($k) : putenv($k.'='.$value);
+            if ($in_env) $_ENV[$k] = $value; else unset($_ENV[$k]);
+            if ($in_server) $_SERVER[$k] = $value; else unset($_SERVER[$k]);
         }
+        $this->saved_env = array();
     }
 
     /* ======================= env boolean handling ======================== */
@@ -44,7 +97,7 @@ class ProductionReadinessTest extends TestCase
     public function testEnvBoolTreatsFalseyStringsAsFalse()
     {
         foreach (array('false', 'FALSE', 'False', '0', 'no', 'off', 'OFF', '') as $raw) {
-            putenv('HTTP_ALLOW_PRIVATE_HOSTS='.$raw);
+            $this->set_env('HTTP_ALLOW_PRIVATE_HOSTS', $raw);
             $this->assertFalse(
                 env_bool('HTTP_ALLOW_PRIVATE_HOSTS'),
                 sprintf('%s must be false, and is truthy under a plain (bool) cast', var_export($raw, true))
@@ -55,23 +108,23 @@ class ProductionReadinessTest extends TestCase
     public function testEnvBoolAcceptsTheUsualTruthySpellings()
     {
         foreach (array('1', 'true', 'TRUE', 'yes', 'on') as $raw) {
-            putenv('APP_DEBUG='.$raw);
+            $this->set_env('APP_DEBUG', $raw);
             $this->assertTrue(env_bool('APP_DEBUG'), var_export($raw, true).' should be true');
         }
     }
 
     public function testEnvBoolFallsBackToItsDefaultWhenUnset()
     {
-        putenv('DEMO_MODE');
+        $this->clear_env('DEMO_MODE');
         $this->assertFalse(env_bool('DEMO_MODE'));
         $this->assertTrue(env_bool('DEMO_MODE', true));
     }
 
     public function testEnvStrTrimsAndFallsBack()
     {
-        putenv('APP_URL=  https://panel.example.com  ');
+        $this->set_env('APP_URL', '  https://panel.example.com  ');
         $this->assertSame('https://panel.example.com', env_str('APP_URL'));
-        putenv('APP_URL=');
+        $this->clear_env('APP_URL');
         $this->assertSame('fallback', env_str('APP_URL', 'fallback'));
     }
 
@@ -105,7 +158,7 @@ class ProductionReadinessTest extends TestCase
 
     public function testProductionRefusesToBootWithoutAnEncryptionKey()
     {
-        putenv('ENCRYPTION_KEY');
+        $this->clear_env('ENCRYPTION_KEY');
         $this->expectException(RuntimeException::class);
         EncryptionService::resolve_key('production');
     }
@@ -113,7 +166,7 @@ class ProductionReadinessTest extends TestCase
     public function testProductionRefusesThePlaceholderKeysFromEnvExample()
     {
         foreach (EncryptionService::REJECTED_KEYS as $placeholder) {
-            putenv('ENCRYPTION_KEY='.$placeholder);
+            $this->set_env('ENCRYPTION_KEY', $placeholder);
             try {
                 EncryptionService::resolve_key('production');
                 $this->fail('Placeholder key accepted in production: '.$placeholder);
@@ -125,7 +178,7 @@ class ProductionReadinessTest extends TestCase
 
     public function testProductionRefusesAShortKey()
     {
-        putenv('ENCRYPTION_KEY=tooshort');
+        $this->set_env('ENCRYPTION_KEY', 'tooshort');
         $this->expectException(RuntimeException::class);
         EncryptionService::resolve_key('production');
     }
@@ -133,14 +186,14 @@ class ProductionReadinessTest extends TestCase
     public function testAGenuineKeyIsAcceptedInProduction()
     {
         $key = base64_encode(str_repeat('k', 32));
-        putenv('ENCRYPTION_KEY='.$key);
+        $this->set_env('ENCRYPTION_KEY', $key);
         $this->assertSame($key, EncryptionService::resolve_key('production'));
     }
 
     /** Local setup must not require ceremony — but the key is labelled. */
     public function testDevelopmentFallsBackToAClearlyLabelledKey()
     {
-        putenv('ENCRYPTION_KEY');
+        $this->clear_env('ENCRYPTION_KEY');
         $key = EncryptionService::resolve_key('development');
         $this->assertStringContainsString('insecure', $key);
         $this->assertStringContainsString('development', $key);
@@ -160,7 +213,7 @@ class ProductionReadinessTest extends TestCase
 
     public function testEncryptRoundTripsWithTheResolvedKey()
     {
-        putenv('ENCRYPTION_KEY='.base64_encode(str_repeat('z', 32)));
+        $this->set_env('ENCRYPTION_KEY', base64_encode(str_repeat('z', 32)));
         $svc = new EncryptionService();
         $secret = 'provider-api-key-9f3a';
         $cipher = $svc->encrypt($secret);
@@ -172,7 +225,7 @@ class ProductionReadinessTest extends TestCase
 
     public function testPreflightFailsProductionOnAPlaceholderKey()
     {
-        putenv('ENCRYPTION_KEY=change-me-32-byte-key-replace-in-env');
+        $this->set_env('ENCRYPTION_KEY', 'change-me-32-byte-key-replace-in-env');
         $report = $this->preflight()->run('production');
         $check = $this->named($report, 'encryption_key');
         $this->assertSame(Preflight::FAIL, $check['status']);
@@ -181,27 +234,27 @@ class ProductionReadinessTest extends TestCase
 
     public function testPreflightOnlyWarnsOutsideProduction()
     {
-        putenv('ENCRYPTION_KEY');
+        $this->clear_env('ENCRYPTION_KEY');
         $report = $this->preflight()->run('development');
         $this->assertSame(Preflight::WARN, $this->named($report, 'encryption_key')['status']);
     }
 
     public function testPreflightRequiresHttpsInProduction()
     {
-        putenv('APP_URL=http://panel.example.com');
+        $this->set_env('APP_URL', 'http://panel.example.com');
         $report = $this->preflight()->run('production');
         $check = $this->named($report, 'https');
         $this->assertSame(Preflight::FAIL, $check['status'],
             'Secure session cookies are not sent over http, so logins fail silently.');
 
-        putenv('APP_URL=https://panel.example.com');
+        $this->set_env('APP_URL', 'https://panel.example.com');
         $this->assertSame(Preflight::OK,
             $this->named($this->preflight()->run('production'), 'https')['status']);
     }
 
     public function testPreflightRejectsTheDefaultDatabasePasswordInProduction()
     {
-        putenv('DB_PASSWORD=marvy_secret');
+        $this->set_env('DB_PASSWORD', 'marvy_secret');
         $this->assertSame(Preflight::FAIL,
             $this->named($this->preflight()->run('production'), 'db_password')['status']);
 
@@ -212,8 +265,8 @@ class ProductionReadinessTest extends TestCase
 
     public function testPreflightFlagsDebugAndDemoModeInProduction()
     {
-        putenv('APP_DEBUG=true');
-        putenv('DEMO_MODE=true');
+        $this->set_env('APP_DEBUG', 'true');
+        $this->set_env('DEMO_MODE', 'true');
         $report = $this->preflight()->run('production');
         $this->assertSame(Preflight::WARN, $this->named($report, 'debug')['status']);
         $this->assertSame(Preflight::WARN, $this->named($report, 'demo_mode')['status']);
@@ -301,25 +354,25 @@ class ProductionReadinessTest extends TestCase
 
     public function testPreflightRequiresProductionSecrets()
     {
-        putenv('APP_KEY'); putenv('ENCRYPTION_KEY');
-        putenv('DB_NAME'); putenv('DB_USER');
+        $this->clear_env('APP_KEY'); $this->clear_env('ENCRYPTION_KEY');
+        $this->clear_env('DB_NAME'); $this->clear_env('DB_USER');
         $check = $this->named($this->preflight()->run('production'), 'required_secrets');
         $this->assertSame(Preflight::FAIL, $check['status']);
         $this->assertStringContainsString('APP_KEY', $check['detail']);
         $this->assertStringContainsString('DB_NAME', $check['detail']);
 
-        putenv('APP_KEY=A'.str_repeat('b', 31));
-        putenv('DB_NAME=marvy'); putenv('DB_USER=marvy');
+        $this->set_env('APP_KEY', 'A'.str_repeat('b', 31));
+        $this->set_env('DB_NAME', 'marvy'); $this->set_env('DB_USER', 'marvy');
         $this->assertSame(Preflight::OK,
             $this->named($this->preflight()->run('production'), 'required_secrets')['status']);
     }
 
     public function testPreflightFlagsEnvironmentDisagreement()
     {
-        putenv('CI_ENV=production'); putenv('APP_ENV=development');
+        $this->set_env('CI_ENV', 'production'); $this->set_env('APP_ENV', 'development');
         $this->assertSame(Preflight::WARN,
             $this->named($this->preflight()->run('production'), 'environment_consistency')['status']);
-        putenv('CI_ENV=production'); putenv('APP_ENV=production');
+        $this->set_env('CI_ENV', 'production'); $this->set_env('APP_ENV', 'production');
         $this->assertSame(Preflight::OK,
             $this->named($this->preflight()->run('production'), 'environment_consistency')['status']);
     }
@@ -341,9 +394,9 @@ class ProductionReadinessTest extends TestCase
     /** A FAIL has to be actionable, or nobody can fix it at 3am. */
     public function testEveryFailingCheckCarriesAHint()
     {
-        putenv('ENCRYPTION_KEY');
-        putenv('APP_URL=http://x.test');
-        putenv('DB_PASSWORD=root');
+        $this->clear_env('ENCRYPTION_KEY');
+        $this->set_env('APP_URL', 'http://x.test');
+        $this->set_env('DB_PASSWORD', 'root');
         foreach ($this->preflight()->run('production')['results'] as $r) {
             if ($r['status'] === Preflight::FAIL && strpos($r['name'], 'ext:') !== 0) {
                 $this->assertNotEmpty($r['hint'], $r['name'].' fails without telling anyone what to do');

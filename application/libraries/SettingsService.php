@@ -320,7 +320,7 @@ class SettingsService {
             'earnings_payouts_enabled' => array('bool', 'referrals', 'Allow cash payouts',
                 'On lets users withdraw available earnings (including affiliate commissions) to a bank account. '
                 .'Off still lets users convert earnings into wallet credit. Confirm your licensing, KYC and tax '
-                .'obligations for cash payouts.', true),
+                .'obligations for cash payouts before turning this on.', false),
 
             'api_enabled' => array('bool', 'api', 'Enable the reseller API',
                 'Off returns a 503 for every /api/v1 call without revoking any keys.', true),

@@ -20,15 +20,17 @@ import { Client } from './client.mjs';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8080';
 const ADMIN_PASSWORD = process.env.DEMO_PASSWORD || 'Demo!c7e2331b';
 
 // The avatar upload writes a real file into assets/uploads/. Snapshot the
 // directory first so the run can delete exactly what it created — a stray
 // upload would otherwise end up inside the next deployment zip build.
-const UPLOADS_DIR = '/home/user/WINDELS-PANEL/assets/uploads';
+const UPLOADS_DIR = path.join(ROOT, 'assets/uploads');
 const uploadsBefore = new Set(fs.existsSync(UPLOADS_DIR) ? fs.readdirSync(UPLOADS_DIR) : []);
 const cleanupUploads = () => {
   if (!fs.existsSync(UPLOADS_DIR)) return;
@@ -46,7 +48,7 @@ function check(label, ok, detail = '') {
 }
 function withDb(fn) {
   const { DatabaseSync } = require('node:sqlite');
-  const db = new DatabaseSync('/home/user/WINDELS-PANEL/storage/devdb/marvy.sqlite');
+  const db = new DatabaseSync(path.join(ROOT, 'storage/devdb/marvy.sqlite'));
   try { return fn(db); } finally { db.close(); }
 }
 

@@ -17,6 +17,7 @@ system, so these tools let the **unmodified** application run end to end:
 | --- | --- |
 | `tools/devdb/server.js` | A MySQL wire-protocol server backed by SQLite. Real handshake, real COM_QUERY, real result sets and error codes, so CodeIgniter's driver connects to it without knowing the difference. |
 | `tools/devdb/translate.js` | MySQL → SQLite SQL translation for the dialect this repository actually uses. |
+| `tools/devdb/infoschema.js` | `information_schema.*` answers, honouring the `TABLE_NAME` / `TABLE_SCHEMA` filters the caller wrote. |
 | `tools/devdb/protocol.js` | Wire-protocol codec (packets, capability flags, status flags). |
 | `tools/devserver/server.mjs` | Serves the real CodeIgniter application over HTTP. |
 | `tools/devserver/*_check.mjs` | End-to-end tests driven over real HTTP with cookies and CSRF. |
@@ -199,3 +200,13 @@ PHP suite against native PHP and MySQL for exactly this reason.
   fraction. Advertising it as an integer — which this server used to do —
   silently truncated every money aggregate in development while real MySQL
   returned it correctly.
+- `information_schema` is emulated, so it must answer like MySQL: a
+  `COUNT(*) ... WHERE TABLE_NAME = 'x'` probe returns 0 for a dropped table.
+  It used to return the total table count for every table, which made
+  existence probes report "exists" unconditionally and silently defeated
+  self-healing migrations (e.g. `Marketplace_listing_image_model::ensure_table()`).
+  `tools/devdb/infoschema.js` now applies the filter, including `LIKE` and
+  backslash escapes; `tests/js/devdb.translate.test.mjs` pins it.
+  Filters bound as `?` placeholders are not interpolated by the emulator, so a
+  prepared existence probe still sees the unfiltered answer — write such
+  probes with a literal, or read the real table.

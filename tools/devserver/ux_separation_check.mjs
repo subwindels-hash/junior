@@ -53,13 +53,42 @@ const CUSTOMER_ONLY_MARKERS = [
   'dashboard/referrals', 'dashboard/earnings',
 ];
 
+/**
+ * The navigation regions of a rendered page.
+ *
+ * These markers are NAV leaks: a dashboard nav item must never be rendered to
+ * a visitor who has no dashboard. Scanning the whole document instead made the
+ * check fail on the public homepage's own marketing grid, which legitimately
+ * links "Get your referral link" to /dashboard/referrals — the visitor follows
+ * it, the auth filter sends them to /login, which is exactly right. Scoping to
+ * the nav keeps the assertion honest and lets the marketing copy stay.
+ */
+function navRegions(html) {
+  const out = [];
+  for (const re of [
+    /<nav[^>]*class="[^"]*ws-public-nav[\s\S]*?<\/nav>/g,
+    /<aside[^>]*class="[^"]*ws-sidebar[^"]*"[\s\S]*?<\/aside>/g,
+    /<nav[^>]*class="[^"]*ws-mobile-tabbar[\s\S]*?<\/nav>/g,
+    /<nav[^>]*class="[^"]*ws-sidebar-nav[\s\S]*?<\/nav>/g,
+  ]) {
+    for (const m of html.matchAll(re)) out.push(m[0]);
+  }
+  return out.join('\n');
+}
+
 console.log('── Public website: anonymous visitor');
 const anon = new Client(BASE);
 const home = await anon.get('/');
 check('homepage loads without auth', home.status === 200);
 check('the public shell class is present (ws-public-shell)', home.text.includes('ws-public-shell'));
 check('no admin nav markers leak to an anonymous visitor', ADMIN_ONLY_MARKERS.every((m) => !home.text.includes(m)));
-check('no customer dashboard nav markers leak to an anonymous visitor', CUSTOMER_ONLY_MARKERS.every((m) => !home.text.includes(m)));
+const homeNav = navRegions(home.text);
+check('the anonymous homepage renders no dashboard nav at all',
+  !/ws-sidebar-nav|ws-mobile-tabbar|ws-app-frame/.test(home.text),
+  'a dashboard/admin shell element appeared on the public homepage');
+check('no customer dashboard nav markers leak to an anonymous visitor',
+  CUSTOMER_ONLY_MARKERS.every((m) => !homeNav.includes(m)),
+  `nav regions carried a dashboard route: ${CUSTOMER_ONLY_MARKERS.filter((m) => homeNav.includes(m)).join(', ')}`);
 
 for (const path of ['dashboard', 'dashboard/orders', 'dashboard/profile', 'admin', 'admin/users', 'admin/settings']) {
   const res = await anon.get('/' + path);

@@ -253,6 +253,27 @@ class AffiliateService {
             return array('ok'=>true,'amount'=>(string)$commission->amount,'wallet_transaction_id'=>$legacy_wt,'legacy'=>true);
         }
 
+        // Claim the row BEFORE moving money.
+        //
+        // This used to credit first and claim second, on the reasoning that the
+        // credit is idempotent so a double run was harmless. It was not: when
+        // the claim was lost the credit had already been written and the code
+        // returned RACE_LOST, so the caller reported "not paid" while the
+        // referrer's earnings had just gone up — permanently, because the
+        // commission keeps its PAID status from the run that won and nothing
+        // ever revisits it. Claiming first makes the compare-and-set the single
+        // gate: a loser writes nothing at all.
+        //
+        // The credit that follows is still idempotent on the same key, so a
+        // crash between the two leaves a PAID commission with no earning —
+        // visible and reconcilable — rather than money paid twice.
+        //
+        // wallet_transaction_id column is kept for legacy rows/FK shape; store
+        // NULL for earnings-ledger payouts.
+        if (!$this->ci->Referral_commission_model->mark_paid($commission->id, null)) {
+            return array('ok'=>false,'error'=>'Already claimed','code'=>'RACE_LOST');
+        }
+
         $this->ci->load->library('EarningsService');
         $credit = $this->ci->earningsservice->credit(array(
             'user_id'         => (int)$referral->referrer_id,
@@ -264,15 +285,18 @@ class AffiliateService {
             'suppress_notify' => true,
         ));
         if (empty($credit['ok'])) {
+            // Give the claim back so the next run can retry rather than
+            // leaving a PAID commission nobody was paid for.
+            $this->unclaim($commission);
             return array('ok'=>false,'error'=>$credit['error'] ?? 'Credit failed','code'=>'CREDIT_FAILED');
         }
 
-        // wallet_transaction_id column is kept for legacy rows/FK shape; store
-        // NULL for earnings-ledger payouts.
-        if (!$this->ci->Referral_commission_model->mark_paid($commission->id, null)) {
-            // Another worker claimed it between our read and write; the earnings
-            // credit above is idempotent on the same key.
-            return array('ok'=>false,'error'=>'Already claimed','code'=>'RACE_LOST');
+        // The ledger recognised this key, so the earning was written by an
+        // earlier run that got this far. Counting it again would inflate the
+        // affiliate's totals and send a second "commission credited" notice for
+        // money that was credited once.
+        if (!empty($credit['duplicate'])) {
+            return array('ok'=>true,'amount'=>(string)$commission->amount,'duplicate'=>true);
         }
         $this->ci->Referral_account_model->add_totals(
             $referral->referral_account_id, 0, (string)$commission->amount, (string)$commission->amount
@@ -528,6 +552,23 @@ class AffiliateService {
                 Referral_commission_model::STATUS_PAID,
             ))
             ->get('referral_commissions')->row();
+    }
+
+    /**
+     * Release a claim taken by pay() when the ledger credit failed.
+     *
+     * Best-effort by design: the failure has already been reported to the
+     * caller, and a database that is unreachable here cannot be fixed by a
+     * second throw. Leaving the row PAID is the safe direction — it stops a
+     * retry paying twice — so a failure here is logged, never fatal.
+     */
+    private function unclaim($commission) {
+        try {
+            $this->ci->Referral_commission_model->unclaim($commission->id);
+        } catch (Throwable $e) {
+            log_message('error', 'affiliate: could not release claim on commission '
+                .$commission->id.': '.$e->getMessage());
+        }
     }
 
     private function wallet_transaction_id($idem) {

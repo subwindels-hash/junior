@@ -45,7 +45,7 @@ class Cart extends Auth_Controller {
                     'content_ids' => array((string)$l->public_id),
                     'content_type' => 'product',
                     'content_name' => (string)$l->title,
-                    'currency' => strtoupper((string)($l->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'USD'))),
+                    'currency' => strtoupper((string)($l->currency ?? (function_exists('marvy_base_currency') ? marvy_base_currency() : 'NGN'))),
                     'value' => round($unit * $qty, 2),
                 ),
             )));

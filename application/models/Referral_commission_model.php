@@ -97,6 +97,30 @@ class Referral_commission_model extends MY_Model {
     }
 
     /**
+     * Put a claimed row back to PENDING.
+     *
+     * The compare-and-set in mark_paid() is the gate that stops two workers
+     * paying the same commission. When the payout then fails for a reason that
+     * is not the row's fault — the earnings ledger refused the credit, the
+     * request timed out — the claim has to be released or the commission is
+     * stranded as PAID with nobody paid and no run will ever pick it up again.
+     *
+     * Guarded on `status = PAID` so this can only undo the claim above; it can
+     * never reopen a commission an operator deliberately closed.
+     *
+     * @return bool true when the row went back to PENDING
+     */
+    public function unclaim($id) {
+        $this->db->where('id', $id)->where('status', self::STATUS_PAID)
+            ->update($this->table, array(
+                'status'                => self::STATUS_PENDING,
+                'wallet_transaction_id' => null,
+                'paid_at'               => null,
+            ));
+        return $this->db->affected_rows() > 0;
+    }
+
+    /**
      * Re-price an unpaid commission after the order it was earned on changed.
      *
      * Only PENDING rows: once the money has left, the amount on the row is a

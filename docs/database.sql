@@ -2429,4 +2429,49 @@ ALTER TABLE virtual_numbers ADD INDEX idx_vnum_provider_order (provider_order_id
 
 ALTER TABLE service_transactions ADD INDEX idx_stx_domain_ref (service_domain, provider_reference);
 
+-- ---------------------------------------------------------------------
+-- migration 049_digital_product_download_link
+-- ---------------------------------------------------------------------
+
+ALTER TABLE digital_products MODIFY COLUMN storage_key VARCHAR(255) NULL COMMENT 'path under the private storage/ directory, never web-accessible directly';
+
+ALTER TABLE digital_products MODIFY COLUMN original_filename VARCHAR(255) NULL;
+
+ALTER TABLE digital_products MODIFY COLUMN mime_type VARCHAR(128) NULL;
+
+ALTER TABLE digital_products MODIFY COLUMN size_bytes BIGINT UNSIGNED NULL;
+
+ALTER TABLE digital_products ADD COLUMN download_url VARCHAR(2048) NULL COMMENT 'external download link (e.g. Google Drive) used when no stored file is attached' AFTER size_bytes;
+
+-- ---------------------------------------------------------------------
+-- migration 050_marketplace_listing_images
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS marketplace_listing_images (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  listing_id BIGINT UNSIGNED NOT NULL,
+  storage_key VARCHAR(255) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_mpli_listing_sort (listing_id, sort_order),
+  CONSTRAINT fk_mpli_listing FOREIGN KEY (listing_id) REFERENCES marketplace_listings(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- migration 051_marketplace_listing_description_mediumtext
+-- ---------------------------------------------------------------------
+
+ALTER TABLE marketplace_listings MODIFY COLUMN description MEDIUMTEXT NOT NULL;
+
+-- ---------------------------------------------------------------------
+-- migration 052_user_payout_bank_details
+-- ---------------------------------------------------------------------
+
+ALTER TABLE users
+ADD COLUMN payout_bank_name VARCHAR(120) NULL COMMENT 'typed bank name, unverified payout account',
+ADD COLUMN payout_account_last4 CHAR(4) NULL COMMENT 'last four digits, safe to render',
+ADD COLUMN payout_account_encrypted TEXT NULL COMMENT 'full NUBAN, encrypted at rest',
+ADD COLUMN payout_account_name VARCHAR(160) NULL COMMENT 'holder name exactly as the customer typed it',
+ADD COLUMN payout_details_updated_at DATETIME NULL COMMENT 'when the customer last changed these details';
+
 SET FOREIGN_KEY_CHECKS = 1;

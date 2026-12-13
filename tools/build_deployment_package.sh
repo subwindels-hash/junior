@@ -169,6 +169,10 @@ copy database/upgrade-042-deposit-currency.sql
 copy database/upgrade-046-prestmit.sql
 copy database/upgrade-047-prestmit-payouts.sql
 copy database/upgrade-048-number-claims.sql
+copy database/upgrade-049-digital-product-download-link.sql
+copy database/upgrade-050-marketplace-listing-images.sql
+copy database/upgrade-051-marketplace-listing-description-mediumtext.sql
+copy database/upgrade-052-user-payout-bank-details.sql
 copy database/upgrade-branding-windels-social-panel.sql
 copy database/schema_verification.php
 copy database/README.md
@@ -371,6 +375,10 @@ EXISTING INSTALLATION UPDATE
          044/045 -> database/upgrade-046-prestmit.sql -> 046
          046     -> database/upgrade-047-prestmit-payouts.sql -> 047
          047     -> database/upgrade-048-number-claims.sql -> 048
+         048     -> database/upgrade-049-digital-product-download-link.sql -> 049
+         049     -> database/upgrade-050-marketplace-listing-images.sql -> 050
+         050     -> database/upgrade-051-marketplace-listing-description-mediumtext.sql -> 051
+         051     -> database/upgrade-052-user-payout-bank-details.sql -> 052
       Check the result after each step; out-of-sequence scripts do nothing.
       Older versions need every missing migration through 044 first. The 042
       repair does not replace intervening migrations. Optionally apply

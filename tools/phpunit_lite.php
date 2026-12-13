@@ -37,7 +37,7 @@ namespace PHPUnit\Framework {
 
         private static function pass() { self::$assertions++; }
 
-        private static function fail($message, $detail = '')
+        public static function fail($message = '', $detail = '')
         {
             throw new AssertionFailedError(trim($message."\n".$detail));
         }

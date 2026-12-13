@@ -51,6 +51,24 @@ function availableOf(text) {
   return m ? parseFloat(m[1].replace(/[^0-9.]/g, '')) : null;
 }
 
+/**
+ * Post the withdrawal form exactly as the page does.
+ *
+ * The form asks for bank_name / account_number / account_name; `destination`
+ * is the legacy single-string field older clients send, and it is validated
+ * (a 10-digit NUBAN must appear in it). These checks used to send
+ * 'Zenith 999' there and only assert `status === 200` — which is what a
+ * POST→redirect→GET always returns, so a rejected request looked like a
+ * success and the failure surfaced three screens later as a null regex match.
+ */
+function withdrawalResult(res) {
+  const flash = /alert alert-(danger|success)[^>]*>([\s\S]{0,300}?)<\/div>/.exec(res.text);
+  return {
+    ok: !flash || flash[1] === 'success',
+    message: flash ? flash[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '',
+  };
+}
+
 function withDb(fn) {
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(path.resolve(ROOT, DB_PATH));
@@ -108,16 +126,19 @@ check('bank transfer method is offered now payouts are enabled', earn.text.inclu
 
 console.log('\n── Affiliate withdrawal · cannot withdraw more than available');
 let bad = await c.postForm('/dashboard/earnings/withdraw',
-  { amount: '999999.00', method: 'BANK_TRANSFER', destination: 'Test Bank 0000000000', destination_name: 'Test' },
+  { amount: '999999.00', method: 'BANK_TRANSFER',
+    bank_name: 'Test Bank', account_number: '0000000000', account_name: 'Test User' },
   { fromHtml: earn.text });
 check('over-withdrawal is refused', /available/i.test(bad.text) && bad.status === 200);
 
 console.log('\n── Affiliate withdrawal · request → pending → locked');
 earn = await c.get('/dashboard/earnings');
 let submit = await c.postForm('/dashboard/earnings/withdraw',
-  { amount: '1500.00', method: 'BANK_TRANSFER', destination: 'GTBank 0123456789', destination_name: 'E2E Tester' },
+  { amount: '1500.00', method: 'BANK_TRANSFER',
+    bank_name: 'GTBank', account_number: '0123456789', account_name: 'E2E Tester' },
   { fromHtml: earn.text });
-check('withdrawal request accepted', submit.status === 200);
+const submitResult = withdrawalResult(submit);
+check('withdrawal request accepted', submitResult.ok, submitResult.message);
 
 earn = await c.get('/dashboard/earnings');
 const availAfterRequest = availableOf(earn.text);
@@ -126,7 +147,8 @@ check('the request shows as REQUESTED (pending review)', />REQUESTED</.test(earn
 
 console.log('\n── Affiliate withdrawal · duplicate/race protection');
 let dup = await c.postForm('/dashboard/earnings/withdraw',
-  { amount: '500.00', method: 'BANK_TRANSFER', destination: 'Other bank', destination_name: 'x' },
+  { amount: '500.00', method: 'BANK_TRANSFER',
+    bank_name: 'Access Bank', account_number: '0987654321', account_name: 'E2E Tester' },
   { fromHtml: earn.text });
 check('a second request while one is open is blocked', /already have a payout request/i.test(dup.text));
 
@@ -188,15 +210,23 @@ console.log('\n── Affiliate withdrawal · reject releases the earnings');
 earn = await c.get('/dashboard/earnings');
 const availBeforeSecond = availableOf(earn.text);
 let submit2 = await c.postForm('/dashboard/earnings/withdraw',
-  { amount: '1000.00', method: 'BANK_TRANSFER', destination: 'Zenith 999', destination_name: 'E2E' },
+  { amount: '1000.00', method: 'BANK_TRANSFER',
+    bank_name: 'Zenith Bank', account_number: '2223334445', account_name: 'E2E Tester' },
   { fromHtml: earn.text });
-check('second withdrawal request accepted', submit2.status === 200);
+const submit2Result = withdrawalResult(submit2);
+check('second withdrawal request accepted', submit2Result.ok, submit2Result.message);
 
 queue = await a.get('/admin/payouts?status=REQUESTED');
 const m2 = queue.text.match(/admin\/payouts\/([A-Za-z0-9]+)"/);
-const payoutId2 = m2[1];
+check('the second request is listed in the admin queue', !!m2,
+  'no payout row on /admin/payouts?status=REQUESTED');
+const payoutId2 = m2 ? m2[1] : null;
+if (payoutId2) {
 let reject = await a.postForm(`/admin/payouts/${payoutId2}/reject`, { reason: 'unverifiable account details' }, { fromHtml: queue.text });
 check('reject accepted', reject.status === 200);
+} else {
+  console.log('   (skipping the reject stages: no request to reject)');
+}
 
 earn = await c.get('/dashboard/earnings');
 const availAfterReject = availableOf(earn.text);
@@ -207,9 +237,11 @@ console.log('\n── Affiliate withdrawal · cancel releases the earnings');
 earn = await c.get('/dashboard/earnings');
 const availBeforeThird = availableOf(earn.text);
 let submit3 = await c.postForm('/dashboard/earnings/withdraw',
-  { amount: '700.00', method: 'BANK_TRANSFER', destination: 'Access 555', destination_name: 'E2E' },
+  { amount: '700.00', method: 'BANK_TRANSFER',
+    bank_name: 'Access Bank', account_number: '5556667778', account_name: 'E2E Tester' },
   { fromHtml: earn.text });
-check('third withdrawal request accepted', submit3.status === 200);
+const submit3Result = withdrawalResult(submit3);
+check('third withdrawal request accepted', submit3Result.ok, submit3Result.message);
 earn = await c.get('/dashboard/earnings');
 const cancelForm = earn.text.match(/action="([^"]*\/cancel)"/);
 check('a cancel control is offered while pending', !!cancelForm);

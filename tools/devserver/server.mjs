@@ -17,6 +17,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadNodeRuntime, createNodeFsMountHandler, withNetworking } from '@php-wasm/node';
 import { PHPRequestHandler } from '@php-wasm/universal';
+import { loadDotEnv } from './env.mjs';
+
+// A dev server started from a shell must serve the same .env the check
+// scripts read. Without this, `verify_all.sh` logs in as the demo user while
+// PHP still has no HTTP_ALLOW_PRIVATE_HOSTS, so every fake-provider check
+// (SMM, refunds, Fundsvera) fails with "Host resolves to a non-public address"
+// — a server/checker mismatch, not an application bug. Loaded before the args
+// are parsed so `--root` still chooses the tree; explicit OS vars still win.
+loadDotEnv();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

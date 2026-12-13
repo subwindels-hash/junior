@@ -25,8 +25,14 @@
  */
 import { Client } from './client.mjs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
+// The dev database belongs to THIS checkout; a hard-coded absolute path is
+// how this check came to fail with "unable to open database file" anywhere
+// but the machine it was written on.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8080';
 const argvPw = (process.argv.indexOf('--admin-password') >= 0)
   ? process.argv[process.argv.indexOf('--admin-password') + 1] : null;
@@ -60,7 +66,7 @@ function traced(name, client) {
 }
 function withDb(fn) {
   const { DatabaseSync } = require('node:sqlite');
-  const db = new DatabaseSync('/home/user/WINDELS-PANEL/storage/devdb/marvy.sqlite');
+  const db = new DatabaseSync(path.join(ROOT, 'storage/devdb/marvy.sqlite'));
   try { return fn(db); } finally { db.close(); }
 }
 const walletOf = (userId) => withDb((db) => db.prepare(

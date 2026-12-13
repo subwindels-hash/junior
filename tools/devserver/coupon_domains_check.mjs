@@ -18,8 +18,14 @@
  */
 import { Client } from './client.mjs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
+// Resolve the dev database from this checkout, never from a hard-coded
+// absolute path: an absolute path from one developer's machine made these
+// checks die with "unable to open database file" everywhere else.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8080';
 // verify_all.sh passes --admin-password; standalone runs may use DEMO_PASSWORD.
 const argvPw = (process.argv.indexOf('--admin-password') >= 0)
@@ -33,7 +39,7 @@ function check(label, ok, detail = '') {
 }
 function withDb(fn) {
   const { DatabaseSync } = require('node:sqlite');
-  const db = new DatabaseSync('/home/user/WINDELS-PANEL/storage/devdb/marvy.sqlite');
+  const db = new DatabaseSync(path.join(ROOT, 'storage/devdb/marvy.sqlite'));
   try { return fn(db); } finally { db.close(); }
 }
 const walletOf = (id) => withDb((db) => db.prepare(
