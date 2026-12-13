@@ -1272,7 +1272,8 @@ button { font-family:inherit; cursor:pointer; }
 }
 
 /* Absolute stop for the marketplace staff screens. The layouts add
-   `ws-no-motion` to <body> for /admin/marketplace/*, and inside that shell
+   `ws-no-motion` to <body> for /admin/marketplace/* and /dashboard/marketplace/*,
+   and inside that shell
    nothing may translate, rotate, scale, tilt or animate at all: hover and
    focus feedback is limited to colour, border and shadow. These pages are
    data-entry forms (prices, stock, digital delivery links), so a control that
