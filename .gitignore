@@ -1,5 +1,8 @@
 .env
 /vendor/
+# link_system.php may create vendor as a SYMLINK; the trailing-slash rule
+# below does not match links, so ignore the link by name too.
+/vendor
 # No trailing slash: tools/link_system.php creates ./system as a *symlink*,
 # and a trailing slash (/system/) only matches real directories — git would
 # then show the link as untracked noise after every composer install.
@@ -57,3 +60,4 @@ error_log
 # Local Python tooling and interpreter caches.
 .venv/
 __pycache__/
+.ci-deps/

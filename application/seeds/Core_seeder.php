@@ -499,6 +499,11 @@ class Core_seeder extends Seeder {
             // /admin without an inbox or an authenticator app. Operators turn
             // these back on from Admin → Settings after they have signed in.
             array('email_verification_required',FALSE,'security',0),
+            // Reap registrations that never confirmed their address. Off on a
+            // fresh install: deletion is irreversible, so the operator opts in
+            // from Admin → Settings once they require verification.
+            array('unverified_account_purge_enabled',FALSE,'security',0),
+            array('unverified_account_purge_days',5,'security',0),
             array('admin_mfa_required',FALSE,'security',0),
             // Every transaction PIN — new or already set — is replaced with a
             // fresh random one after this many hours (CronWorkers::pin_rotation).
@@ -620,8 +625,14 @@ class Core_seeder extends Seeder {
         }
         $templates = array(
             array('auth.verify_email', 'Verify your {{site_name}} account',
-                '<p>Hi {{username}},</p><p>Confirm your email to activate your account:</p><p><a href="{{verify_url}}">Verify email</a></p>',
-                array('site_name','username','verify_url')),
+                '<p>Hi {{username}},</p>'
+                .'<p>Welcome to {{site_name}}. Please confirm your email address to unlock your dashboard:</p>'
+                .'<p><a href="{{verify_url}}">Verify my email address</a></p>'
+                .'<p>Verification is required before you can add funds, place orders or use any part of your account.</p>'
+                .'<p><strong>Important:</strong> accounts that are not verified within {{deletion_days}} days of '
+                .'registration are deleted automatically. If the link above has expired, sign in and request a new one.</p>'
+                .'<p>If you did not create this account you can ignore this message.</p>',
+                array('site_name','username','verify_url','deletion_days')),
             array('auth.password_reset', 'Reset your {{site_name}} password',
                 '<p>Hi {{username}},</p><p>Use the link below to set a new password. It expires in 60 minutes.</p><p><a href="{{reset_url}}">Reset password</a></p>',
                 array('site_name','username','reset_url')),

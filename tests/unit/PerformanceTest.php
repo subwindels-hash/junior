@@ -415,6 +415,11 @@ class PerformanceTest extends TestCase
                 if (preg_match('~->(?:for_user|admin_search)\([^)]*,\s*\d+~', $body)) continue;
                 // Single-row accessors (Wallet_model::for_user) are not lists.
                 if (preg_match('~\$(?:wallet|method|tx)\s*=\s*\$this->\w+_model->for_user\(~', $body)) continue;
+                // Cart_model::for_user is the same shape: one cart row per
+                // customer (unique user_id), fetched to address that cart.
+                // The bounded list in this feature is admin_search(), which
+                // every caller below passes PER_PAGE to.
+                if (preg_match('~\$cart\s*=\s*\$this->Cart_model->for_user\(~', $body)) continue;
                 $unbounded[] = basename($file).'::'.$name.'()';
             }
         }

@@ -19,11 +19,31 @@ defined('BASEPATH') OR exit('No direct script access allowed');
   <div class="container" style="max-width:1000px">
     <div class="card">
       <h2 class="card-title">Our details</h2>
+      <?php
+        // Every value here is operator-controlled (Admin → Settings). This
+        // block used to be four hardcoded strings, which is why changing the
+        // business address left this page advertising the old one.
+        $cd        = $contact_details ?? array();
+        $site_name = $site_name ?? (function_exists('marvy_site_name') ? marvy_site_name() : 'Windels Social Panel');
+        $email     = trim((string)($support_email ?? ''));
+        $address   = trim((string)($cd['address'] ?? ''));
+        $hours     = trim((string)($cd['hours'] ?? ''));
+        $phone     = trim((string)($cd['phone'] ?? ''));
+      ?>
       <dl class="grid grid-2" style="gap:1rem">
-        <div><dt class="font-semibold">Business name</dt><dd class="muted">Windels Social Panel</dd></div>
-        <div><dt class="font-semibold">Email</dt><dd><a href="mailto:admin@windelssocialpanel.com">admin@windelssocialpanel.com</a></dd></div>
-        <div><dt class="font-semibold">Location</dt><dd class="muted">Ibadan, Oyo State, Nigeria</dd></div>
-        <div><dt class="font-semibold">Support hours</dt><dd class="muted">8am - 10pm Daily</dd></div>
+        <div><dt class="font-semibold">Business name</dt><dd class="muted"><?=htmlspecialchars($site_name)?></dd></div>
+        <?php if ($email !== ''): ?>
+          <div><dt class="font-semibold">Email</dt><dd><a href="mailto:<?=htmlspecialchars($email)?>"><?=htmlspecialchars($email)?></a></dd></div>
+        <?php endif; ?>
+        <?php if ($address !== ''): ?>
+          <div><dt class="font-semibold">Location</dt><dd class="muted"><?=nl2br(htmlspecialchars($address))?></dd></div>
+        <?php endif; ?>
+        <?php if ($phone !== ''): ?>
+          <div><dt class="font-semibold">Phone</dt><dd class="muted"><?=htmlspecialchars($phone)?></dd></div>
+        <?php endif; ?>
+        <?php if ($hours !== ''): ?>
+          <div><dt class="font-semibold">Support hours</dt><dd class="muted"><?=htmlspecialchars($hours)?></dd></div>
+        <?php endif; ?>
       </dl>
     </div>
   </div>

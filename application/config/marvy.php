@@ -122,6 +122,10 @@ $config['cron'] = array(
     // Rotates any transaction PIN older than pin_rotation_hours (24h default).
     // Runs every 15 minutes so a PIN is never overdue by more than that.
     'pin_rotation' => '*/15 * * * *',
+    // Removes sign-ups that never confirmed their address, once they are past
+    // the configured grace period (5 days by default). Off unless the operator
+    // enables it; daily is enough for a decision measured in days.
+    'unverified_purge' => '15 4 * * *',
 );
 
 // Per-provider webhook keys from Prestmit's console (NOT API secrets). Never log.

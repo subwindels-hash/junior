@@ -315,6 +315,7 @@ only settled and paid by the `giftcard_sales` job, so do not skip it:
 | Hourly | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron analytics >/dev/null 2>&1` |
 | Hourly | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron provider_sync >/dev/null 2>&1` |
 | Daily at 03:30 | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron identity_purge >/dev/null 2>&1` |
+| Daily at 04:15 | `cd /home/myaccount/public_html && /usr/local/bin/php index.php cron unverified_purge >/dev/null 2>&1` |
 
 `cron/crontab.example` in the package lists every available job with its
 recommended schedule, and `php index.php cron` prints the same list.

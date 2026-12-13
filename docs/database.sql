@@ -2474,4 +2474,24 @@ ADD COLUMN payout_account_encrypted TEXT NULL COMMENT 'full NUBAN, encrypted at 
 ADD COLUMN payout_account_name VARCHAR(160) NULL COMMENT 'holder name exactly as the customer typed it',
 ADD COLUMN payout_details_updated_at DATETIME NULL COMMENT 'when the customer last changed these details';
 
+-- ---------------------------------------------------------------------
+-- migration 053_email_verification_tokens
+-- ---------------------------------------------------------------------
+
+ALTER TABLE users
+ADD COLUMN verification_token_hash CHAR(64) NULL COMMENT 'sha256 of the current verification token; NULL = none outstanding',
+ADD COLUMN verification_token_expires_at DATETIME NULL COMMENT 'when the current token stops working',
+ADD COLUMN account_deletion_scheduled_at DATETIME NULL COMMENT 'created_at + grace; NULL once verified',
+ADD COLUMN legal_hold TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1 = the sweep must never delete this account',
+ADD COLUMN legal_hold_reason VARCHAR(255) NULL COMMENT 'why the hold was placed',
+ADD COLUMN legal_hold_at DATETIME NULL COMMENT 'when the hold was placed';
+
+CREATE INDEX idx_users_unverified_deletion
+ON users (email_verified_at, account_deletion_scheduled_at);
+
+UPDATE users
+  SET account_deletion_scheduled_at = DATE_ADD(created_at, INTERVAL 5 DAY)
+WHERE email_verified_at IS NULL
+  AND account_deletion_scheduled_at IS NULL;
+
 SET FOREIGN_KEY_CHECKS = 1;

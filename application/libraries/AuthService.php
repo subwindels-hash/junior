@@ -150,6 +150,12 @@ class AuthService {
                 'timezone'          => $data['timezone'] ?? 'UTC',
                 'locale'            => $data['locale'] ?? 'en',
                 'email_verified_at' => $require_verify ? null : $now,
+                // When the reaper may remove this row. NULL the moment the
+                // address is confirmed, so a verified account can never be a
+                // candidate no matter how old it is.
+                'account_deletion_scheduled_at' => $require_verify
+                    ? gmdate('Y-m-d H:i:s', time() + ($this->grace_days() * 86400))
+                    : null,
                 'mfa_enabled'       => 0,
                 'created_at'        => $now,
             ));
@@ -389,6 +395,36 @@ class AuthService {
         $this->audit($user->id, 'auth.login', 'users', $user->public_id, null, null, $ip, $user_agent);
     }
 
+    /**
+     * Revoke every stored session and refresh token for a user.
+     *
+     * Called when an account stops being allowed to act — the unverified
+     * sweep, a staff-issued verification requirement, a forced logout — so a
+     * browser that was already signed in cannot keep using a session that
+     * outlived its right to exist. The current PHP session is destroyed too
+     * when it belongs to this user.
+     */
+    public function revoke_sessions($user_id) {
+        $user_id = (int)$user_id;
+        if ($user_id < 1) return 0;
+        $revoked = 0;
+        try {
+            $this->ci->db->where('user_id', $user_id)->delete('user_sessions');
+            $revoked = (int)$this->ci->db->affected_rows();
+        } catch (Throwable $e) {
+            log_message('error', 'revoke_sessions(user_sessions): '.$e->getMessage());
+        }
+        try {
+            $this->ci->db->where('user_id', $user_id)->delete('refresh_tokens');
+        } catch (Throwable $e) {
+            log_message('error', 'revoke_sessions(refresh_tokens): '.$e->getMessage());
+        }
+        if ((int)$this->ci->session->userdata(self::SESSION_USER_KEY) === $user_id) {
+            $this->ci->session->sess_destroy();
+        }
+        return $revoked;
+    }
+
     public function logout() {
         $uid = $this->ci->session->userdata(self::SESSION_USER_KEY);
         if ($uid) {
@@ -398,20 +434,27 @@ class AuthService {
     }
 
     /** Current authenticated user, or null. */
+    /**
+     * The signed-in user, read from the database on every request.
+     *
+     * Deliberately NOT memoised in a static. This used to cache the row for the
+     * life of the PHP process, which in a long-lived worker (PHP-FPM, or the
+     * dev server's pooled runtime) meant a user whose e-mail was verified — or
+     * whose account was suspended, or deleted by the unverified-account sweep —
+     * kept the previous answer until the process recycled. Verification state
+     * is a security decision and CI3 already provides a per-request static for
+     * the database connection, so the cost is one indexed primary-key read.
+     */
     public function user() {
-        static $cached = null;
         $uid = $this->ci->session->userdata(self::SESSION_USER_KEY);
         if (!$uid) {
             return null;
-        }
-        if ($cached !== null && (int)$cached->id === (int)$uid) {
-            return $cached;
         }
         if (!marvy_load_database()) {
             return null;
         }
         try {
-            return $cached = $this->ci->User_model->find_by_id($uid);
+            return $this->ci->User_model->find_by_id($uid);
         } catch (Throwable $e) {
             return null;
         }
@@ -489,30 +532,120 @@ class AuthService {
     /* Email verification                                            */
     /* -------------------------------------------------------------- */
 
+    /**
+     * Mint a single-use verification token and store its hash.
+     *
+     * The token handed back is a 256-bit random value; only its SHA-256 is
+     * persisted. That makes the credential revocable and single-use:
+     *
+     *   - issuing a new one OVERWRITES the hash, so a resend invalidates every
+     *     link previously sent to that address (a forwarded old e-mail stops
+     *     working the moment the customer asks for another);
+     *   - verifying CLEARS the hash, so a link cannot be replayed — not by the
+     *     recipient, and not by anyone who later reads the database;
+     *   - the raw token exists only in the e-mail, never at rest.
+     *
+     * Expiry is independent of the account-deletion deadline (VERIFY_TTL is a
+     * day, the grace period is five): an expired link is re-requestable, an
+     * aged-out account is not.
+     *
+     * @return string the raw token to put in the link
+     */
     public function issue_verification_token($user) {
-        return $this->ci->signedtoken->issue($user->public_id, 'verify-email', self::VERIFY_TTL);
+        $raw = bin2hex(random_bytes(32));
+        $now = gmdate('Y-m-d H:i:s');
+        $expires = gmdate('Y-m-d H:i:s', time() + self::VERIFY_TTL);
+
+        $this->ci->db->where('id', (int)$user->id)->update('users', array(
+            'verification_token_hash'       => hash('sha256', $raw),
+            'verification_token_expires_at' => $expires,
+            // Deliberately NOT extended. The five-day window is measured from
+            // registration, so a resend mid-window must not push the deletion
+            // back — that would let anyone keep an account alive forever by
+            // requesting links. Backfilling here only repairs rows that never
+            // got a deadline (pre-053 imports); the value is derived from
+            // created_at, so for a normal account this rewrites the same date.
+            'account_deletion_scheduled_at' => $this->deletion_deadline($user),
+        ));
+
+        return $raw;
     }
 
     /**
-     * Consume a verify-email token. Returns the user on success.
+     * Consume a verification token.
+     *
+     * Answers the same shape whether the token was wrong, expired, already
+     * used, or simply belongs to somebody else — the caller shows one message,
+     * so a prober cannot tell "this link existed" from "it never did".
+     *
+     * @return array{ok:bool,error?:string,user?:object,already_verified?:bool}
      */
     public function verify_email($token) {
-        $payload = $this->ci->signedtoken->verify($token, 'verify-email');
-        if (!$payload) {
+        $token = trim((string)$token);
+        if ($token === '' || !preg_match('/^[a-f0-9]{64}$/i', $token)) {
             return array('ok' => false, 'error' => 'INVALID_OR_EXPIRED_TOKEN');
         }
-        $user = $this->ci->User_model->find_by_public_id($payload['sub']);
+        $hash = hash('sha256', $token);
+
+        $user = $this->ci->db->where('verification_token_hash', $hash)
+            ->limit(1)->get('users')->row();
         if (!$user) {
-            return array('ok' => false, 'error' => 'USER_NOT_FOUND');
+            return array('ok' => false, 'error' => 'INVALID_OR_EXPIRED_TOKEN');
         }
-        if ($user->email_verified_at) {
-            return array('ok' => true, 'user' => $user, 'already_verified' => true);
+
+        $now = gmdate('Y-m-d H:i:s');
+        if (!empty($user->verification_token_expires_at)
+            && $user->verification_token_expires_at < $now) {
+            // Expired: leave the row alone (the customer can ask for another)
+            // but refuse the token, and say so without confirming the account.
+            $this->audit($user->id, 'auth.email.verification_expired', 'users', $user->public_id);
+            return array('ok' => false, 'error' => 'INVALID_OR_EXPIRED_TOKEN');
         }
-        $this->ci->db->where('id', $user->id)->update('users', array(
-            'email_verified_at' => gmdate('Y-m-d H:i:s'),
-        ));
+
+        // Single use. The compare-and-set on the hash means two simultaneous
+        // clicks cannot both succeed, and a token is dead the instant it works.
+        $this->ci->db->where('id', (int)$user->id)
+            ->where('verification_token_hash', $hash)
+            ->where('email_verified_at', null)
+            ->update('users', array(
+                'email_verified_at'             => $now,
+                'verification_token_hash'       => null,
+                'verification_token_expires_at' => null,
+                // Verified accounts are never candidates for the reaper.
+                'account_deletion_scheduled_at' => null,
+                'updated_at'                    => $now,
+            ));
+
+        $fresh = $this->ci->User_model->find_by_id($user->id);
+        if (!$fresh || empty($fresh->email_verified_at)) {
+            // Either it was already verified by a racing request (fine, the
+            // caller may proceed) or the row vanished.
+            if ($fresh && !empty($fresh->email_verified_at)) {
+                return array('ok' => true, 'user' => $fresh, 'already_verified' => true);
+            }
+            return array('ok' => false, 'error' => 'INVALID_OR_EXPIRED_TOKEN');
+        }
+
         $this->audit($user->id, 'auth.email.verified', 'users', $user->public_id);
-        return array('ok' => true, 'user' => $this->ci->User_model->find_by_id($user->id));
+        return array('ok' => true, 'user' => $fresh);
+    }
+
+    /**
+     * When the reaper may remove this account, as a UTC timestamp.
+     *
+     * Read from the same setting the sweep uses, so the date an operator sees
+     * on the customer record and the date the worker acts on cannot disagree.
+     */
+    /** The operator's grace period in days, falling back to 5. */
+    public function grace_days() {
+        $days = (int)$this->setting('unverified_account_purge_days', 5);
+        return $days > 0 ? $days : 5;
+    }
+
+    public function deletion_deadline($user) {
+        $days = $this->grace_days();
+        $base = !empty($user->created_at) ? strtotime($user->created_at.' UTC') : time();
+        return gmdate('Y-m-d H:i:s', ($base ?: time()) + ($days * 86400));
     }
 
     /* -------------------------------------------------------------- */

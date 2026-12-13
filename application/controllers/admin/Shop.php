@@ -24,7 +24,7 @@ class Shop extends Admin_Controller {
         $this->load->model(array(
             'Digital_delivery_model', 'Shop_order_shipment_model',
             'Shipping_method_model', 'Coupon_model', 'Product_review_model',
-            'Audit_log_model',
+            'Audit_log_model', 'User_model', 'Cart_model', 'Cart_item_model',
         ));
     }
 
@@ -259,6 +259,121 @@ class Shop extends Admin_Controller {
             'filters' => $filters,
             'page' => $page,
         ));
+    }
+
+    /* ------------------------------- carts ------------------------------- */
+
+    /**
+     * GET /admin/shop/carts — the abandoned / stuck cart queue.
+     *
+     * Only carts holding at least one line appear. `?filter=blocked` narrows
+     * to carts that contain a line nobody can buy any more (deleted,
+     * delisted, or unpriced), which is the set support actually has to act
+     * on: a customer can fix their own "wrong size" cart, but they cannot
+     * remove a line whose product no longer exists.
+     */
+    public function carts() {
+        $page   = max(1, (int)$this->input->get('page'));
+        $filter = $this->input->get('filter', true) === 'blocked' ? 'blocked' : 'all';
+        $this->load->model(array('Cart_model', 'Cart_item_model'));
+        $this->load->library('CartService');
+
+        $carts = $this->Cart_model->admin_search($filter, self::PER_PAGE, ($page - 1) * self::PER_PAGE);
+        $rows  = array();
+        foreach ($carts as $cart) {
+            $view = $this->cartservice->staff_view($cart->user_id);
+            $blocked = 0;
+            foreach ($view['lines'] as $line) {
+                if ($line['unavailable'] || !empty($line['price_error']) || !empty($line['out_of_stock'])) $blocked++;
+            }
+            $rows[] = array(
+                'cart'      => $cart,
+                'subtotal'  => $view['subtotal'],
+                'currency'  => $view['currency'],
+                'blocked'   => $blocked,
+                'lines'     => $view['lines'],
+            );
+        }
+
+        $this->render('Carts', 'admin/shop/carts', 'admin/shop', array(
+            'rows'    => $rows,
+            'total'   => $this->Cart_model->admin_count($filter),
+            'filter'  => $filter,
+            'page'    => $page,
+            // Both tab counts, so the operator can see how many need attention
+            // without switching tabs to find out.
+            'summary' => array(
+                'all'     => $this->Cart_model->admin_count('all'),
+                'blocked' => $this->Cart_model->admin_count('blocked'),
+            ),
+        ));
+    }
+
+    /**
+     * POST /admin/shop/carts/:user/remove — drop one line from a cart.
+     *
+     * `:user` is the customer's public id, matching the customer-file action,
+     * so an operator arriving from either screen hits the same code path in
+     * CartService and the same audit entry.
+     */
+    public function remove_cart_line($user_public_id) {
+        $this->guard('marketplace.manage');
+        $user = $this->User_model->find_by_public_id($user_public_id);
+        if (!$user) show_404();
+
+        $this->load->model(array('Cart_model', 'Cart_item_model'));
+        $this->load->library('CartService');
+        $cart = $this->Cart_model->for_user($user->id);
+        if (!$cart) $this->finish(array('ok' => false, 'error' => 'That customer has no cart.'),
+            '', 'admin/shop/carts');
+
+        $res = $this->cartservice->staff_remove_line(
+            $cart->id, (int)$this->input->post('item_id'), $user->id);
+        if (empty($res['ok'])) $this->finish($res, '', 'admin/shop/carts');
+
+        $removed = $res['removed'];
+        $this->Audit_log_model->record(
+            $this->current_user->id, 'cart.line_removed', 'users', (string)$user->id,
+            array(
+                'item_id'    => $removed['item_id'],
+                'listing_id' => $removed['listing_id'],
+                'title'      => $removed['title'],
+                'quantity'   => $removed['quantity'],
+            ),
+            array('cart_id' => (int)$cart->id, 'source' => 'admin/shop/carts',
+                  'lines_remaining' => $this->Cart_item_model->count_for_cart($cart->id)),
+            $this->input->ip_address(), $this->input->user_agent(), $this->request_id
+        );
+
+        $this->finish(array('ok' => true), 'Removed '.($removed['title'] ?: 'that item').' from '
+            .$user->username.'\'s cart.', 'admin/shop/carts');
+    }
+
+    /** POST /admin/shop/carts/:user/clear — empty a cart from the queue. */
+    public function clear_cart($user_public_id) {
+        $this->guard('marketplace.manage');
+        $user = $this->User_model->find_by_public_id($user_public_id);
+        if (!$user) show_404();
+
+        $this->load->model(array('Cart_model', 'Cart_item_model'));
+        $this->load->library('CartService');
+        $cart = $this->Cart_model->for_user($user->id);
+        if (!$cart) $this->finish(array('ok' => false, 'error' => 'That customer has no cart.'),
+            '', 'admin/shop/carts');
+
+        $res = $this->cartservice->staff_clear($cart->id, $user->id);
+        if (empty($res['ok'])) $this->finish($res, '', 'admin/shop/carts');
+
+        $this->Audit_log_model->record(
+            $this->current_user->id, 'cart.cleared', 'users', (string)$user->id,
+            array('lines' => $res['removed']['lines'], 'coupon' => $res['removed']['coupon']),
+            array('cart_id' => (int)$cart->id, 'source' => 'admin/shop/carts', 'lines_remaining' => 0),
+            $this->input->ip_address(), $this->input->user_agent(), $this->request_id
+        );
+
+        $n = (int)$res['removed']['count'];
+        $this->finish(array('ok' => true), 'Cleared '.$n.' item'.($n === 1 ? '' : 's')
+            .' from '.$user->username.'\'s cart.', 'admin/shop/carts');
     }
 
     /** POST /admin/shop/reviews/:id/moderate */

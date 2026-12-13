@@ -44,9 +44,20 @@ class HomepageTest extends TestCase
         $this->assertStringContainsString('SiteOperatorKnowledge::product_areas()', $home);
 
         $about = file_get_contents(self::$root.'/application/views/public/about.php');
-        foreach (array('About Windels Social Panel', 'Nigerian digital financial services platform',
-                       'Ibadan, Oyo State, Nigeria', '8am - 10pm Daily', 'admin@windelssocialpanel.com') as $detail) {
+        foreach (array('About Windels Social Panel', 'Nigerian digital financial services platform') as $detail) {
             $this->assertStringContainsString($detail, $about);
+        }
+
+        // The contact details are operator settings, not template copy: the page
+        // must read them from the controller or Admin -> Settings edits would
+        // never reach it.
+        foreach (array('$contact_details', '$support_email', '$site_name') as $setting) {
+            $this->assertStringContainsString($setting, $about,
+                "About page must render {$setting} rather than hardcoding the value");
+        }
+        foreach (array('Ibadan, Oyo State, Nigeria', '8am - 10pm Daily', 'admin@windelssocialpanel.com') as $hardcoded) {
+            $this->assertStringNotContainsString($hardcoded, $about,
+                "About page must not hardcode operator contact details: {$hardcoded}");
         }
 
         // The gift-card selling service gets its own FAQ, shown on the FAQ page

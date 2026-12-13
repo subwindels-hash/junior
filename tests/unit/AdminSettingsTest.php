@@ -500,6 +500,73 @@ class AdminSettingsTest extends TestCase
     }
 
     /**
+     * `longtext` fields are the multi-line ones — the business address, the
+     * homepage headline, the announcement. They used to fall through the
+     * coercion switch to the `text` branch and be silently cut at 255
+     * characters, so a long headline lost its tail and an address lost every
+     * line past the fourth. Nothing failed; the saved value was just wrong.
+     */
+    public function testALongTextSettingIsNotTruncatedAtTheTextFieldLimit()
+    {
+        $app = $this->app();
+
+        // Long enough to prove the 255 cap is gone, shaped like a real address
+        // so a line-per-line field is exercised too.
+        $address = "Unit 14, Riverview Business Park, Plot 7B Admiralty Way, "
+                 ."Lekki Phase 1, Lagos Island, Lagos State 106104, Nigeria, "
+                 ."deliveries to the rear entrance by the second gate, ring the bell, "
+                 ."ask for the operations desk on the first floor between 9 and 6, "
+                 ."visitors must sign the book at reception before going up";
+        $this->assertGreaterThan(255, strlen($address));
+
+        $res = $app->settingsservice->save(array('contact_address' => $address));
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+
+        Setting_model::flush_cache();
+        $this->assertSame($address, $app->Setting_model->get('contact_address'),
+            'a longtext setting must be stored whole — truncating it silently '
+            .'drops the end of the address the operator actually typed');
+    }
+
+    public function testALongHomepageHeadlineKeepsItsFullText()
+    {
+        $app = $this->app();
+
+        $headline = 'Windels Social Panel — Airtime, Data, Bills, Gift Cards & Crypto, '
+                  .'All In One Place For Every Nigerian Business';
+        $this->assertGreaterThan(100, strlen($headline));
+
+        $res = $app->settingsservice->save(array('homepage_hero_title' => $headline));
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+
+        Setting_model::flush_cache();
+        $this->assertSame($headline, $app->Setting_model->get('homepage_hero_title'));
+    }
+
+    /**
+     * An ampersand is the value most likely to be double-escaped, because the
+     * settings form renders it into a textarea and reads it back on every
+     * save. Storing `&` and reading back `&amp;` compounds once per edit until
+     * the headline is unreadable — which is exactly what happened to the
+     * shipped demo data.
+     */
+    public function testAnAmpersandSurvivesRepeatedSavesWithoutEscapingCompounding()
+    {
+        $app = $this->app();
+        $original = 'Cards, Crypto & More';
+
+        // Save the same value five times, as an operator editing and re-saving
+        // the screen would.
+        for ($i = 0; $i < 5; $i++) {
+            $res = $app->settingsservice->save(array('homepage_hero_title' => $original));
+            $this->assertTrue($res['ok'], $res['error'] ?? '');
+            Setting_model::flush_cache();
+            $this->assertSame($original, $app->Setting_model->get('homepage_hero_title'),
+                "save #{$i}: an ampersand must not become &amp; on re-save");
+        }
+    }
+
+    /**
      * The same pre-connect read as the model test above, one layer up:
      * marvy_facebook_pixel_id() is called from send_security_headers() before
      * the database connects. It must not memoise that empty answer, or a

@@ -110,6 +110,17 @@ class Settings extends Admin_Controller {
             redirect('admin/settings');
         }
 
+        // Changing the grace period must move the deadlines the reaper reads,
+        // or the new number would save and change nothing.
+        if (isset($res['changed']['unverified_account_purge_days'])) {
+            try {
+                $this->load->library('UnverifiedAccountService');
+                $res['deadlines_refreshed'] = $this->unverifiedaccountservice->refresh_deadlines();
+            } catch (Throwable $e) {
+                log_message('error', 'refresh of unverified deletion deadlines failed: '.$e->getMessage());
+            }
+        }
+
         if (empty($res['changed']) && $base_result === null) {
             $this->session->set_flashdata('warning', 'Nothing changed.');
             redirect('admin/settings');
@@ -133,7 +144,10 @@ class Settings extends Admin_Controller {
         // answerable months later.
         $this->audit('settings.updated', $res['changed']);
         $this->session->set_flashdata('success',
-            count($res['changed']).' setting'.(count($res['changed']) === 1 ? '' : 's').' updated.');
+            count($res['changed']).' setting'.(count($res['changed']) === 1 ? '' : 's').' updated.'
+            .(empty($res['deadlines_refreshed']) ? ''
+                : ' Deletion deadlines for '.number_format($res['deadlines_refreshed'])
+                  .' unverified account'.($res['deadlines_refreshed'] === 1 ? '' : 's').' were recalculated.'));
         redirect('admin/settings');
     }
 

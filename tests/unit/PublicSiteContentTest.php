@@ -18,6 +18,60 @@ class PublicSiteContentTest extends TestCase
         return file_get_contents(self::$root.'/application/views/'.$rel);
     }
 
+    /**
+     * Contact details come from Admin → Settings, never from the template.
+     *
+     * /about printed four hardcoded strings — business name, email, a fixed
+     * "Ibadan, Oyo State, Nigeria" address and a fixed "8am - 10pm Daily"
+     * hours line. Changing the address in Settings updated /contact and left
+     * /about advertising the old one, which is the reported bug. Both pages
+     * must read the operator's values through contact_details().
+     */
+    public function testContactDetailsAreNeverHardcodedInTheAboutPage()
+    {
+        $html = $this->view('public/about.php');
+
+        // The specific values that were baked in and went stale.
+        $this->assertStringNotContainsString('Ibadan', $html,
+            'the About page must not name a fixed city');
+        $this->assertStringNotContainsString('8am - 10pm', $html,
+            'the About page must not print fixed support hours');
+        $this->assertStringNotContainsString('admin@windelssocialpanel.com', $html,
+            'the About page must not hardcode the support address');
+
+        // ...and it must actually read the operator's settings instead.
+        $this->assertStringContainsString('$contact_details', $html,
+            'the About page must render the settings-driven contact details');
+        $this->assertStringContainsString("\$cd['address']", $html);
+        $this->assertStringContainsString("\$cd['hours']", $html);
+        $this->assertStringContainsString('$support_email', $html);
+    }
+
+    /** The About page is given those values by its controller. */
+    public function testTheAboutControllerPassesContactDetails()
+    {
+        $src = file_get_contents(self::$root.'/application/controllers/Home.php');
+        $this->assertMatchesRegularExpression(
+            '/function about\(\).*?contact_details/s',
+            $src,
+            'about() must pass contact_details() to the view, or the view has nothing to read'
+        );
+        // The style of bug this replaces: about() calling render_page() with a
+        // static meta line and no variables at all.
+        $this->assertDoesNotMatchRegularExpression(
+            '/function about\(\).*?render_page\(\'about\'/s',
+            $src
+        );
+    }
+
+    /** A stale city must not survive in the contact page's search snippet. */
+    public function testTheContactMetaDescriptionIsNotPinnedToACity()
+    {
+        $src = file_get_contents(self::$root.'/application/controllers/Home.php');
+        $this->assertStringNotContainsString('Based in Ibadan', $src,
+            'the contact meta description must follow the configured address');
+    }
+
     public function testLegalPagesAreNoLongerStubs()
     {
         foreach (array('public/terms.php', 'public/privacy.php', 'public/refund_policy.php', 'public/acceptable_use.php', 'public/about.php', 'public/pricing.php') as $rel) {

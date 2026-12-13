@@ -203,6 +203,10 @@ class Users extends Admin_Controller {
             // moved money (Wallet_model::is_virgin), from the currencies the
             // admin currencies screen has enabled.
             'can_choose_currency' => $this->Wallet_model->is_virgin($user->wallet),
+            // The customer's basket, for the support case "I can't remove this
+            // item". Read through CartService so the panel shows the same
+            // availability/pricing verdict the customer sees.
+            'cart_view'          => $this->cart_panel($user),
             'currency_choices'    => $this->db->where('is_active', 1)
                 ->order_by('is_base', 'DESC')->order_by('code', 'ASC')->get('currencies')->result(),
         ));
@@ -473,9 +477,15 @@ class Users extends Admin_Controller {
         }
 
         $now = gmdate('Y-m-d H:i:s');
+        // Clearing the reaper's deadline is part of verifying, here exactly as
+        // it is when the customer clicks their own link — a verified account
+        // must never remain a deletion candidate.
         $this->db->where('id', $user->id)->update('users', array(
-            'email_verified_at' => $now,
-            'updated_at'        => $now,
+            'email_verified_at'             => $now,
+            'account_deletion_scheduled_at' => null,
+            'verification_token_hash'       => null,
+            'verification_token_expires_at' => null,
+            'updated_at'                    => $now,
         ));
         $this->audit('user.email_verified', $user, array('email_verified_at' => null),
             array('email_verified_at' => $now));
@@ -497,6 +507,78 @@ class Users extends Admin_Controller {
         if (empty($res['ok'])) return $this->fail($user, $res['error']);
         $this->audit('user.force_logout', $user, null, $res['after']);
         $this->done($user, 'Refresh tokens revoked. The customer must sign in again on other devices.');
+    }
+
+    /**
+     * POST /admin/customers/:id/cart/remove — take one line out of a cart.
+     *
+     * Support case: a customer cannot get a product out of their cart. The
+     * usual cause is a listing that was deleted or delisted while it sat in
+     * the basket — the customer-facing remove() resolves the listing by
+     * public id first, so once the listing is gone the line is unreachable
+     * from the shop and the cart can never be emptied or checked out.
+     *
+     * Gated on `marketplace.manage`, not `users.edit`: editing a customer's
+     * basket is catalogue work, and the permission that lets an operator
+     * suspend an account should not also let them change what is in it.
+     * POST-only, audited, and the removal is recorded against the customer.
+     */
+    public function cart_remove($public_id) {
+        $user = $this->guard($public_id, 'marketplace.manage');
+        $this->load->library('CartService');
+        $this->load->model(array('Cart_model', 'Cart_item_model'));
+
+        $cart = $this->Cart_model->for_user($user->id);
+        if (!$cart) return $this->fail($user, 'That customer has no cart.');
+
+        $res = $this->cartservice->staff_remove_line(
+            $cart->id, (int)$this->input->post('item_id'), $user->id);
+
+        if (empty($res['ok'])) return $this->fail($user, $res['error']);
+
+        $removed = $res['removed'];
+        $this->audit('cart.line_removed', $user,
+            array(
+                'item_id'    => $removed['item_id'],
+                'listing_id' => $removed['listing_id'],
+                'title'      => $removed['title'],
+                'quantity'   => $removed['quantity'],
+            ),
+            array('cart_id' => (int)$cart->id, 'lines_remaining' => $this->Cart_item_model->count_for_cart($cart->id))
+        );
+
+        $this->done($user, 'Removed '.($removed['title'] ?: 'that item').' from the cart.');
+    }
+
+    /**
+     * POST /admin/customers/:id/cart/clear — empty a customer's cart.
+     *
+     * Same permission and trail as cart_remove. The coupon the cart was
+     * holding goes with it — a discount is only meaningful against the lines
+     * it was applied to, and leaving it behind would apply it to whatever the
+     * customer adds next.
+     */
+    public function cart_clear($public_id) {
+        $user = $this->guard($public_id, 'marketplace.manage');
+        $this->load->library('CartService');
+        $this->load->model(array('Cart_model', 'Cart_item_model'));
+
+        $cart = $this->Cart_model->for_user($user->id);
+        if (!$cart) return $this->fail($user, 'That customer has no cart.');
+
+        $res = $this->cartservice->staff_clear($cart->id, $user->id);
+        if (empty($res['ok'])) return $this->fail($user, $res['error']);
+
+        $removed = $res['removed'];
+        $this->audit('cart.cleared', $user,
+            array('lines' => $removed['lines'], 'coupon' => $removed['coupon']),
+            array('cart_id' => (int)$cart->id, 'lines_remaining' => 0)
+        );
+
+        $n = (int)$removed['count'];
+        $this->done($user, $n === 0
+            ? 'That cart was already empty.'
+            : 'Cleared '.$n.' item'.($n === 1 ? '' : 's').' from the cart.');
     }
 
     /**
@@ -663,6 +745,25 @@ class Users extends Admin_Controller {
     }
 
     /** POST-only + permission + existence, shared by every mutation. */
+    /**
+     * The cart panel's data, or an empty shape when there is nothing to show.
+     *
+     * Only operators who can act on it (marketplace.manage) get the panel at
+     * all; everyone else's file loads without paying for the queries, the same
+     * way the earnings panel is gated.
+     */
+    private function cart_panel($user) {
+        $perms = $this->auth->permissions();
+        if (!in_array('*', $perms, true) && !in_array('marketplace.manage', $perms, true)) {
+            return null;
+        }
+        $this->load->library('CartService');
+        $this->load->model('Cart_model');
+        $view = $this->cartservice->staff_view($user->id);
+        $view['can_manage'] = true;
+        return $view;
+    }
+
     private function guard($public_id, $perm) {
         if ($this->input->method(true) !== 'POST') show_404();
         $this->require_perm($perm);
