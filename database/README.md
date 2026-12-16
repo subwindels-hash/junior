@@ -7,6 +7,11 @@
 | **`upgrade-046-prestmit.sql`** | Existing installs at 044/045 → 046 (Prestmit gift-card sales). |
 | **`upgrade-047-prestmit-payouts.sql`** | Existing installs at 046 → 047 (Prestmit bank payouts and treasury transfers). No-op at any other version; safe to rerun. |
 | **`upgrade-048-number-claims.sql`** | Existing installs at 047 → 048 (unique number activation claims). No-op at any other version; safe to rerun. |
+| **`upgrade-049-digital-product-download-link.sql`** | Existing installs at 048 → 049 (digital-product external download links). No-op at any other version; safe to rerun. |
+| **`upgrade-050-marketplace-listing-images.sql`** | Existing installs at 049 → 050 (marketplace listing gallery images). No-op at any other version; safe to rerun. |
+| **`upgrade-051-marketplace-listing-description-mediumtext.sql`** | Existing installs at 050 → 051 (longer marketplace listing descriptions). No-op at any other version; safe to rerun. |
+| **`upgrade-052-user-payout-bank-details.sql`** | Existing installs at 051 → 052 (customer-saved payout bank details). No-op at any other version; safe to rerun. |
+| **`upgrade-053-email-verification-tokens.sql`** | Existing installs at 052 → 053 (email-verification token columns, the sweep index, and the unverified-account deadline backfill). Until it runs, every emailed verification link fails with HTTP 500. No-op at any other version; safe to rerun. |
 | **`schema_verification.php`** | Read-only comparison of a live database with `marvysocials.sql`: every table, column/type, index, and foreign key. The same checks run in the browser at `/deploy-verify.php`. |
 | `README.md` | This file. |
 
@@ -21,16 +26,18 @@ Create the first administrator through `/setup` over HTTPS with a private,
 high-entropy `VP_SETUP_TOKEN`; remove the token after setup. See
 `docs/cpanel-deployment.md` for the steps and proxy-security requirements.
 
-## Existing installations: upgrade to migration 048
+## Existing installations: upgrade to migration 053
 
 Back up first and pause requests and workers on all nodes. Do not import the
 new-install SQL over live data. Prefer `php index.php migrate latest`. For a
 phpMyAdmin-only upgrade at version 044 or later, import 046 (from 044/045),
-047 (from 046), and `upgrade-048-number-claims.sql` (from 047) in order as
-needed. Check the resulting migration version after each import; out-of-order
-scripts deliberately do nothing. Older databases must apply every missing
-migration through 044 first. Update all application nodes before resuming
-purchases or workers. Rehearse the upgrade against a backed-up staging copy.
+047 (from 046), 048 (from 047), 049 (from 048), 050 (from 049), 051 (from
+050), 052 (from 051) and `upgrade-053-email-verification-tokens.sql` (from
+052) in order as needed. Check the resulting migration version after each
+import; out-of-order scripts deliberately do nothing. Older databases must
+apply every missing migration through 044 first. Update all application
+nodes before resuming purchases or workers. Rehearse the upgrade against a
+backed-up staging copy.
 
 ## Existing installations: migration 042 repair
 

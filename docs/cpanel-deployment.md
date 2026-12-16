@@ -23,9 +23,16 @@ updates use the included release-specific upgrade files described below.
    - 044 or 045 → `database/upgrade-046-prestmit.sql` → 046
    - 046 → `database/upgrade-047-prestmit-payouts.sql` → 047
    - 047 → `database/upgrade-048-number-claims.sql` → 048
+   - 048 → `database/upgrade-049-digital-product-download-link.sql` → 049
+   - 049 → `database/upgrade-050-marketplace-listing-images.sql` → 050
+   - 050 → `database/upgrade-051-marketplace-listing-description-mediumtext.sql` → 051
    - 051 → `database/upgrade-052-user-payout-bank-details.sql` → 052
      (adds five nullable `users` columns for the customer-saved payout account;
      until it runs the Payout account page explains that the upgrade is pending)
+   - 052 → `database/upgrade-053-email-verification-tokens.sql` → 053
+     (adds the six verification/legal-hold `users` columns, the sweep index and
+     the unverified-account deadline backfill; until it runs every emailed
+     verification link fails with HTTP 500)
 
    Read each file's result and confirm the resulting migration version before
    proceeding; an out-of-sequence script deliberately does nothing. Older
@@ -374,7 +381,12 @@ application-deployment.zip
     ├── marvysocials.sql           new-install schema + core data, no accounts
     ├── upgrade-046-prestmit.sql
     ├── upgrade-047-prestmit-payouts.sql
-    └── upgrade-048-number-claims.sql
+    ├── upgrade-048-number-claims.sql
+    ├── upgrade-049-digital-product-download-link.sql
+    ├── upgrade-050-marketplace-listing-images.sql
+    ├── upgrade-051-marketplace-listing-description-mediumtext.sql
+    ├── upgrade-052-user-payout-bank-details.sql
+    └── upgrade-053-email-verification-tokens.sql
 ```
 
 `index.php` auto-detects the framework in `system/` first and
