@@ -104,13 +104,10 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
               <label style="display:flex;gap:.75rem;align-items:flex-start;padding:.8rem 1rem;border:1px solid var(--slate-200,#e2e8f0);border-radius:.75rem;cursor:pointer">
                 <input type="radio" name="payment_channel" value="wallet" <?= $has_funds ? 'checked' : 'disabled' ?> style="margin-top:.2rem">
                 <div style="min-width:0">
-                  <div class="font-medium">Wallet balance</div>
-                  <div class="text-sm muted">
-                    Available: <strong><?=marvy_money($wallet->balance ?? '0', $w_cur)?></strong>
-                    <?php if (strtoupper((string)$w_cur) !== strtoupper((string)$currency) && (float)marvy_display_rate($w_cur) > 0): ?>
-                      <span class="muted text-xs">(≈ <?=marvy_money(bcdiv((string)($wallet->balance ?? '0'), (string)marvy_display_rate($w_cur), 8), $currency)?>)</span>
-                    <?php endif; ?>
-                  </div>
+                  <?php // The standard wallet block — identical to the Dashboard. ?>
+                  <?php $this->load->view('partials/wallet_balance', array(
+                      'wallet' => $wallet, 'size' => 'sm', 'label' => 'Wallet balance', 'badge' => true, 'hint' => true,
+                  )); ?>
                   <?php if (!$has_funds): ?>
                     <div class="text-xs" style="color:#b45309;margin-top:.25rem">Not enough balance for this order.</div>
                   <?php endif; ?>

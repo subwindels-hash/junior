@@ -14,16 +14,12 @@ $name = htmlspecialchars($current_user->username ?? 'there');
 
 <section class="ws-stat-grid">
   <div class="card ws-stat-card">
-    <div class="row justify-between" style="align-items:center">
-      <div class="card-meta">Wallet balance</div>
-      <span class="badge badge-default">Base: <?=htmlspecialchars(marvy_base_currency())?><?php
-        if (marvy_pay_currency() !== marvy_base_currency()) echo ' · Pay: '.htmlspecialchars(marvy_pay_currency());
-      ?></span>
-    </div>
-    <?php // Balance in the wallet's own currency, plus the base currency it
-          // buys in and the currency it tops up in — see the partial.
-    $this->load->view('partials/wallet_balance', array('wallet' => $wallet)); ?>
-    <p class="hint">Available for orders and in-app purchases.</p>
+    <?php // The standard wallet block — label, Base/Pay badge, balance,
+          // equivalents and availability hint all come from the one partial
+          // every other wallet surface renders. See partials/wallet_balance.php.
+    $this->load->view('partials/wallet_balance', array(
+        'wallet' => $wallet, 'label' => 'Wallet balance', 'badge' => true, 'hint' => true,
+    )); ?>
   </div>
   <a href="<?=site_url('dashboard/orders')?>" class="card ws-stat-card card-hover ws-action-card">
     <div class="card-meta">Total orders</div>

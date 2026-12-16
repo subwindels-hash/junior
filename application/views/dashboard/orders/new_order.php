@@ -152,13 +152,10 @@ elseif ($svc) $selected = $svc->public_id;
 
   <aside class="space-y-6">
     <div class="card">
-      <h3 class="card-title">Wallet</h3>
-      <div class="text-3xl font-bold" style="font-family:var(--font-display)"><?=marvy_money($wallet->balance ?? '0', $wallet->currency ?? marvy_base_currency())?></div>
-      <?php if (isset($wallet->currency) && strtoupper((string)$wallet->currency) !== marvy_base_currency() && (float)marvy_display_rate($wallet->currency) > 0): ?>
-        <div class="text-xs muted mt-1">
-          ≈ <?=marvy_money(bcdiv((string)($wallet->balance ?? '0'), (string)marvy_display_rate($wallet->currency), 8), marvy_base_currency())?>
-        </div>
-      <?php endif; ?>
+      <?php // The standard wallet block — identical to the Dashboard. ?>
+      <?php $this->load->view('partials/wallet_balance', array(
+          'wallet' => $wallet, 'size' => 'sm', 'label' => 'Wallet balance', 'badge' => true, 'hint' => true,
+      )); ?>
       <?php
         $this->load->library('LedgerService');
         $has_wallet_funds = $this->ledgerservice->covers($wallet, '0.01');

@@ -13,8 +13,10 @@ foreach ($products as $p) $by_type[$p->id_type][] = $p;
 
   <?php $this->load->view('dashboard/identity/_flash'); ?>
 
-  <p class="muted text-sm mb-4">Wallet balance:
-    <strong><?=marvy_money($wallet->balance, $wallet->currency ?? marvy_base_currency())?></strong></p>
+  <?php // The standard wallet block — identical to the Dashboard. ?>
+  <?php $this->load->view('partials/wallet_balance', array(
+      'wallet' => $wallet, 'size' => 'sm', 'label' => 'Wallet balance', 'badge' => true, 'hint' => true,
+  )); ?>
 
   <?php if (empty($products)): ?>
     <p class="muted">Identity checks are not on sale yet. Check back shortly.</p>
