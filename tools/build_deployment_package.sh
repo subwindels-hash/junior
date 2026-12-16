@@ -173,6 +173,7 @@ copy database/upgrade-049-digital-product-download-link.sql
 copy database/upgrade-050-marketplace-listing-images.sql
 copy database/upgrade-051-marketplace-listing-description-mediumtext.sql
 copy database/upgrade-052-user-payout-bank-details.sql
+copy database/upgrade-053-email-verification-tokens.sql
 copy database/upgrade-branding-windels-social-panel.sql
 copy database/schema_verification.php
 copy database/README.md
