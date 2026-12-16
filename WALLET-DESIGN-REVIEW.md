@@ -105,9 +105,15 @@ a wallet balance is ever formatted for a customer. Surfaces 4–15 all collapse 
 `partials/wallet_balance.php`; the two inline conversions (13, 15) are deleted in favour
 of it; surface 14 gains a currency.
 
-> **Status on this branch:** surfaces 4–8 (the five VTU pages) have been patched to load
-> the shared partial — a *preview* of the fix so the design could be rendered and shown
-> (see §6). Surfaces 9–15 are untouched, waiting for the final implementation instructions.
+> **Status — implemented platform-wide.** Every customer-facing surface in this
+> table now renders the standard block through `partials/wallet_balance.php`
+> (label + Base/Pay badge + balance + ≈ equivalent + rate + availability hint),
+> and the Dashboard and Wallet-transactions compositions were folded into the
+> same call, so exactly one component produces every wallet block on the site.
+> `tools/devserver/wallet_display_check.mjs` proves it end to end: the block is
+> identical on all 13 pages before and after a purchase, a purchase moves the
+> balance by exactly the ledger deduction, and a replayed purchase cannot
+> double-charge.
 
 ---
 
@@ -193,6 +199,12 @@ node wallet-design/configure-currency.mjs     # base USD · pay NGN · ₦500,00
 LD_LIBRARY_PATH=/tmp/al2023/lib FONTCONFIG_PATH=/tmp/fonts node wallet-design/render-wallet-design.mjs
 ```
 
-A live preview of the same panel runs for this session at
-`https://8080-iq2vf77u13gqxr9ao05go.e2b.app` — sign in as `demo` / the `.env`
-`DEMO_PASSWORD`.
+A live preview can be served from this tree with
+`node tools/devserver/server.mjs --port 8080` — sign in as `demo` / the `.env`
+`DEMO_PASSWORD`. The platform-wide acceptance suite is:
+
+```bash
+node tools/devserver/wallet_display_check.mjs   # 194 checks: identical blocks,
+                                                # correct conversion, purchase,
+                                                # no double charge
+```

@@ -34,11 +34,10 @@
 
     <aside class="space-y-4">
       <div class="card p-5">
-        <div class="text-sm text-slate-500">Available balance</div>
-        <div class="mt-1 text-2xl font-semibold text-slate-900">
-          <?=htmlspecialchars($wallet->currency ?? marvy_base_currency())?>
-          <?=number_format((float)($wallet->balance ?? 0), 2)?>
-        </div>
+        <?php // The standard wallet block — identical to the Dashboard. ?>
+        <?php $this->load->view('partials/wallet_balance', array(
+            'wallet' => $wallet, 'size' => 'sm', 'label' => 'Wallet balance', 'badge' => true, 'hint' => true,
+        )); ?>
         <a href="<?=site_url('dashboard/add-funds')?>" class="mt-3 inline-flex text-sm font-medium text-brand-700 hover:underline">Add funds</a>
       </div>
       <div class="card p-5 text-sm text-slate-600">

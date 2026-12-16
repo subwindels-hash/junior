@@ -40,6 +40,12 @@ if ($wallet_rate <= 0) $wallet_rate = 1.0;
 ?>
 <div class="grid gap-6 lg:grid-cols-3">
   <div class="lg:col-span-2 space-y-6">
+    <div class="card">
+      <?php // The standard wallet block — identical to the Dashboard. ?>
+      <?php $this->load->view('partials/wallet_balance', array(
+          'wallet' => $wallet, 'size' => 'sm', 'label' => 'Wallet balance', 'badge' => true, 'hint' => true,
+      )); ?>
+    </div>
 <?php if ($converts): ?>
     <div class="card" style="border-left:3px solid var(--primary-500)">
       <div class="row justify-between" style="align-items:flex-start;gap:1rem">

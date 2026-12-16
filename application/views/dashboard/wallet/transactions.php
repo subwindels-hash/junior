@@ -2,13 +2,10 @@
 <div class="grid gap-6 lg:grid-cols-4">
   <div class="lg:col-span-1">
     <div class="card">
-      <div class="row justify-between" style="align-items:center">
-        <div class="card-meta">Current balance</div>
-        <span class="badge badge-default">Base: <?=htmlspecialchars(marvy_base_currency())?><?php
-          if (marvy_pay_currency() !== marvy_base_currency()) echo ' · Pay: '.htmlspecialchars(marvy_pay_currency());
-        ?></span>
-      </div>
-      <?php $this->load->view('partials/wallet_balance', array('wallet' => $wallet, 'size' => 'sm')); ?>
+      <?php // The standard wallet block — identical to the Dashboard. ?>
+      <?php $this->load->view('partials/wallet_balance', array(
+          'wallet' => $wallet, 'size' => 'sm', 'label' => 'Current balance', 'badge' => true, 'hint' => true,
+      )); ?>
       <a class="btn btn-primary btn-block btn-sm mt-3" href="<?=site_url('dashboard/add-funds')?>">Add funds</a>
     </div>
   </div>
