@@ -4,8 +4,9 @@
   <?php $this->load->view('dashboard/vtu/_tabs', array('tab'=>$tab,'tabs'=>$tabs)); ?>
   <?php $this->load->view('dashboard/vtu/_flash'); ?>
 
-  <p class="muted text-sm mb-4">Wallet balance:
-    <strong><?=marvy_money($wallet->balance)?></strong></p>
+  <?php // One source of truth: the same partial the dashboard renders. ?>
+  <p class="muted text-sm mb-1">Wallet balance</p>
+  <?php $this->load->view('partials/wallet_balance', array('wallet' => $wallet, 'size' => 'sm')); ?>
 
   <?php if (empty($networks)): ?>
     <p class="muted">No networks are configured yet.</p>
