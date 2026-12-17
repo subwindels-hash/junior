@@ -221,6 +221,48 @@ a small amount before enabling either flag:
    `https://prestmit.com/api/partners/v1`. Confirm which your partner account uses
    before enabling anything; this module does not change them.
 
+## Enabling on an existing installation
+
+The customer bank rail ships **off**. Turning it on is a configuration change,
+not a code deploy — PHP reads `.env` on every request.
+
+**Prerequisites (all must be true):**
+
+1. **Schema at migration 047 or later.** Open `/deploy-verify.php` and confirm
+   every schema check passes, or run `SELECT version FROM migrations` — it must
+   be ≥ 47. This provides `payout_bank_accounts`, `prestmit_payouts` and
+   `giftcard_sales.payout_method`; without them `customer_enabled()` stays
+   false no matter what the flags say.
+2. **The sell feature is configured:** `PRESTMIT_SELL_ENABLED=true` and
+   `PRESTMIT_SELL_PROVIDER_ID` points at an `ACTIVE` `PRESTMIT`/NGN provider
+   row (Admin → Providers).
+3. **Sandbox acceptance is done** for the payout API (see *Before going live*
+   above) — units, fees and `uniqueIdentifier` history echo.
+
+**Switch it on** — in `.env` on every application node:
+
+```
+PRESTMIT_BANK_PAYOUTS_ENABLED=true
+```
+
+No upload or cron restart is needed; the next page load picks it up.
+
+**Verify:**
+
+- **Dashboard → Payout account** — the copy switches to “when you choose bank
+  transfer for a sale, the proceeds are queued to this account”, and the
+  verified bank form appears (the bank list loads from the provider).
+- **Dashboard → Gift cards → Sell** — the intro says “…or a transfer to your
+  own bank account” and the quote form offers **Bank transfer (cash)**, which
+  becomes the default once a verified account is saved.
+- Quote a sale with **Bank transfer** and settle it — the sale ends as
+  `BANK_PAYOUT` (never wallet-credited) with a `DUE` row under
+  **Admin → Gift cards → Customer sales → Bank payouts**.
+
+**Rollback:** set the flag back to `false`. Sales already queued stay in the
+admin payout queue (send · pay as wallet credit · mark paid manually); new
+sales settle as wallet credit again. Nothing already credited is touched.
+
 ## Upgrading
 
 - Command line: `php index.php migrate latest`.
