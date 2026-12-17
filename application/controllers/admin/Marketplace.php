@@ -314,6 +314,7 @@ class Marketplace extends Admin_Controller {
             'stock' => $this->input->post('stock', true),
             'delivery_days' => $this->input->post('delivery_days', true),
             'product_type' => $this->input->post('product_type', true),
+            'initial_status' => $this->input->post('initial_status', true),
             'sku' => $this->input->post('sku', true),
             'weight_grams' => $this->input->post('weight_grams', true),
             'length_cm' => $this->input->post('length_cm', true),
@@ -324,7 +325,9 @@ class Marketplace extends Admin_Controller {
             'remove_image_ids' => $remove_image_ids,
         ), $public_id);
         if (!$public_id && !empty($res['ok']) && strtoupper((string)$res['listing']->product_type) === 'PHYSICAL') {
-            $this->session->set_flashdata('success', 'Physical product saved with its shipping details.');
+            $this->session->set_flashdata('success', strtoupper((string)$res['listing']->status) === 'PAUSED'
+                ? 'Physical product saved as paused. Publish it when ready.'
+                : 'Physical product saved with its shipping details.');
             return redirect('admin/marketplace/listings/'.$res['listing']->public_id.'/edit');
         }
         $this->flash_result($res, 'Listing saved to the storefront.');

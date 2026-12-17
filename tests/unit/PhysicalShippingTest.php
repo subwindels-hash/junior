@@ -138,6 +138,38 @@ class PhysicalShippingTest extends TestCase
         $this->assertNotNull($app->Shop_order_shipment_model->for_order($purchase['order']->id));
     }
 
+    public function testNewPhysicalListingCanBePausedAndOnlyModerationChangesAvailability()
+    {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('catalog_staff', 'catalog-staff@example.test', 'Str0ng!pass1', 'ADMIN');
+        $input = array('title'=>'Paused physical item', 'category'=>'DIGITAL_GOODS',
+            'description'=>'A physical product saved before publishing.', 'price'=>'1000', 'currency'=>'NGN',
+            'stock'=>'5', 'delivery_days'=>3, 'product_type'=>'PHYSICAL', 'sku'=>'PAUSED-ITEM',
+            'initial_status'=>'PAUSED');
+        $created = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertTrue($created['ok'], $created['error'] ?? '');
+        $listing = $created['listing'];
+        $this->assertSame('PAUSED', $listing->status);
+        $this->assertSame(null, $listing->approved_at);
+        $this->assertSame(null, $listing->approved_by);
+        $before = $app->balance($buyer);
+        $this->assertFalse($app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer))['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+        $input['initial_status'] = 'ACTIVE';
+        $edited = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
+        $this->assertTrue($edited['ok'], $edited['error'] ?? '');
+        $this->assertSame('PAUSED', $edited['listing']->status);
+        $published = $app->marketplaceservice->moderate_listing($listing->public_id, 'ACTIVE', $staff->id);
+        $this->assertTrue($published['ok']);
+        $this->assertSame('ACTIVE', $published['listing']->status);
+        $this->assertTrue($app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer))['ok']);
+        $input['sku'] = 'INVALID-STATUS';
+        $input['initial_status'] = 'REJECTED';
+        $this->assertSame('BAD_STATUS', $app->marketplaceservice->save_listing($staff, $input)['code']);
+        $input['initial_status'] = array('ACTIVE');
+        $this->assertSame('BAD_STATUS', $app->marketplaceservice->save_listing($staff, $input)['code']);
+    }
+
     public function testPhysicalListingRequiresValidUniqueSkuAndRollsBackOnInsertFailure()
     {
         list($app, $buyer) = $this->app();

@@ -126,6 +126,13 @@ class MarketplaceService {
             return $this->err('Product type cannot be changed after the listing is created. Create a new listing instead.', 'TYPE_LOCKED');
         }
 
+        $initial_status = 'ACTIVE';
+        if (!$listing && array_key_exists('initial_status', $input) && $input['initial_status'] !== null) {
+            if (!is_string($input['initial_status'])) return $this->err('Choose a valid listing availability.', 'BAD_STATUS');
+            $initial_status = strtoupper(trim($input['initial_status']));
+            if (!in_array($initial_status, array('ACTIVE', 'PAUSED'), true)) return $this->err('Choose a valid listing availability.', 'BAD_STATUS');
+        }
+
         $physical_fields = null;
         if (!$listing && $product_type === 'PHYSICAL') {
             $parsed = PhysicalProductInput::parse($input);
@@ -148,12 +155,12 @@ class MarketplaceService {
             'product_type' => $product_type,
             'is_featured' => $is_featured,
         );
-        // Staff listings are trusted: they go straight to the shelf instead of
-        // an approval queue, with the acting operator stamped as approver.
+        // Staff may publish immediately or keep a new listing paused; there is
+        // no vendor approval queue. Record the approver only when published.
         if (!$listing) {
-            $fields['status'] = 'ACTIVE';
-            $fields['approved_at'] = gmdate('Y-m-d H:i:s');
-            $fields['approved_by'] = $user_id;
+            $fields['status'] = $initial_status;
+            $fields['approved_at'] = $initial_status === 'ACTIVE' ? gmdate('Y-m-d H:i:s') : null;
+            $fields['approved_by'] = $initial_status === 'ACTIVE' ? $user_id : null;
         }
         $fields['updated_at'] = gmdate('Y-m-d H:i:s');
         if ($listing) {

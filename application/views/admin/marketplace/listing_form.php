@@ -96,6 +96,9 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     </div>
   </div>
   <?php endif; ?>
+  <?php if (!$l): ?><label class="label" for="initial_status">Product availability</label>
+  <select class="select mb-3" id="initial_status" name="initial_status"><option value="ACTIVE">Active — available in the shop</option><option value="PAUSED">Paused — not available to customers</option></select>
+  <p class="text-xs muted">You can change availability later from the listing management page.</p><?php endif; ?>
   <label class="label" for="images">Shelf images (optional)</label>
   <?php if (!empty($listing_images)): ?>
     <div class="row mb-2" style="gap:.75rem;flex-wrap:wrap;align-items:flex-start">
@@ -120,7 +123,7 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     <span>Show on the storefront's featured shelf</span>
   </label>
   <div class="row" style="gap:.5rem">
-    <button class="btn btn-primary" type="submit"><?=$l ? 'Save changes' : 'Publish listing'?></button>
+    <button class="btn btn-primary" type="submit"><?=$l ? 'Save changes' : 'Save listing'?></button>
     <a class="btn btn-ghost" href="<?=site_url('admin/marketplace?tab=listings')?>">Cancel</a>
   </div>
 </form>
