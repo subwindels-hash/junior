@@ -405,7 +405,7 @@ class Wallet extends Auth_Controller {
 
         try {
             $this->load->library(array('CartService', 'ShopCheckoutService'));
-            $res = $this->shopcheckoutservice->checkout($this->current_user, $intent['post'] ?? array(), $intent['quote_fingerprint']);
+            $res = $this->shopcheckoutservice->checkout($this->current_user, $intent['post'] ?? array(), $intent['quote_fingerprint'], $intent['address_fingerprint'] ?? null);
         } catch (Throwable $e) {
             log_message('error', 'auto shop checkout after deposit failed: '.$e->getMessage());
             $this->session->set_flashdata('error',

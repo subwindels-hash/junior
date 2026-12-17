@@ -217,11 +217,28 @@ class Checkout extends MY_Controller {
         }
         $pay_amount = bcmul($needed_base, number_format($fx_rate, 8, '.', ''), 8);
 
+        // Preserve the customer-approved server quote before contacting any
+        // provider. An error here must fail closed without opening a payment.
+        try {
+            $this->load->library('ShopCheckoutIntentService');
+            $reserved = $this->shopcheckoutintentservice->reserve(
+                $user, $view, $this->input->post(null, true), $method->code
+            );
+        } catch (Throwable $e) {
+            log_message('error', 'Shop checkout intent unavailable before payment.');
+            $reserved = array('ok' => false, 'error' => 'Checkout could not be saved. No payment was started.');
+        }
+        if (empty($reserved['ok'])) {
+            $this->session->set_flashdata('error', $reserved['error']);
+            return redirect('checkout');
+        }
+
         $intent = array(
             'user_id' => (int)$user->id,
             'cart_id' => (int)$view['cart']->id,
             'total_base' => $total_base,
             'quote_fingerprint' => ShopCheckoutService::quote_fingerprint($view),
+            'address_fingerprint' => $reserved['address_fingerprint'] ?? null,
             'post' => $this->input->post(null, true),
             'created_at' => time(),
         );
@@ -235,7 +252,7 @@ class Checkout extends MY_Controller {
                 // Add-funds tile is switched off; the flag is scoped to those
                 // adapters inside PaymentService::deposit().
                 'allow_inactive_gateway' => true,
-                'idempotency_key' => 'shopchk:' . substr(hash('sha256', (string)($intent['post']['idempotency_key'] ?? bin2hex(random_bytes(8)))), 0, 40),
+                'idempotency_key' => $reserved['deposit_key'],
             ));
         } catch (Throwable $e) {
             log_message('error', 'shop checkout deposit threw: '.$e->getMessage());

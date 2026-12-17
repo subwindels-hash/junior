@@ -17,7 +17,7 @@ $can_moderate_listings = in_array('*', $permissions ?? array(), true)
     <form method="get" action="<?=site_url('admin/marketplace')?>" class="row" style="gap:.4rem">
       <input type="hidden" name="tab" value="<?=htmlspecialchars($tab)?>">
       <input class="input" name="q" value="<?=htmlspecialchars((string)$filters['search'])?>" placeholder="Search PO, customer, email, product, reference">
-      <input class="input" name="status" value="<?=htmlspecialchars((string)$filters['status'])?>" placeholder="Order status">
+      <input class="input" name="status" value="<?=htmlspecialchars((string)$filters['status'])?>" placeholder="<?=$tab === 'checkout-intents' ? 'Deposit status' : 'Order status'?>">
       <?php if ($tab === 'orders'): ?><select class="select" name="payment">
         <option value="">Any payment</option>
         <?php foreach (array('PENDING','PAID','FAILED','REFUNDED','PARTIALLY_REFUNDED','UNKNOWN') as $pay_option): ?>
@@ -34,7 +34,7 @@ $can_moderate_listings = in_array('*', $permissions ?? array(), true)
     </form>
   </div>
 </div>
-<div class="row mb-4" style="gap:.4rem"><?php foreach (array('orders'=>'Escrow orders','listings'=>'Listings','analytics'=>'Analytics') as $key=>$label): ?><a class="btn btn-sm <?=$tab === $key ? 'btn-primary' : 'btn-ghost'?>" href="<?=site_url('admin/marketplace?tab='.$key)?>"><?=$label?></a><?php endforeach; ?></div>
+<div class="row mb-4" style="gap:.4rem"><?php foreach (array('orders'=>'Escrow orders','checkout-intents'=>'Checkout evidence','listings'=>'Listings','analytics'=>'Analytics') as $key=>$label): ?><a class="btn btn-sm <?=$tab === $key ? 'btn-primary' : 'btn-ghost'?>" href="<?=site_url('admin/marketplace?tab='.$key)?>"><?=$label?></a><?php endforeach; ?></div>
 <?php if ($tab === 'analytics'): ?>
 <?php $a = $analytics; ?>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin-bottom:1rem">
@@ -48,7 +48,10 @@ $can_moderate_listings = in_array('*', $permissions ?? array(), true)
 </div>
 <?php else: ?>
 <div class="card overflow-x-auto">
+<?php if ($tab === 'checkout-intents'): ?><p class="muted text-sm">These are recorded checkout attempts, not orders. A successful deposit may have credited the wallet without an order. Reconcile existing payments and orders before taking action; do not charge again.</p><?php endif; ?>
 <?php if (empty($rows)): ?><p class="muted">No records match this filter.</p>
+<?php elseif ($tab === 'checkout-intents'): ?><table class="table"><thead><tr><th>Checkout evidence</th><th>Customer</th><th>Quoted total</th><th>Deposit</th><th>Payment status</th><th>Created (UTC)</th></tr></thead><tbody><?php foreach ($rows as $row): ?><tr>
+<td><a class="mono text-xs" href="<?=site_url('admin/marketplace/checkout-intents/'.$row->public_id)?>"><?=htmlspecialchars((string)$row->public_id)?></a></td><td><?=htmlspecialchars((string)$row->buyer_username)?> (#<?=(int)$row->user_id?>)</td><td><?=marvy_money($row->total_base, $row->base_currency)?></td><td><?=htmlspecialchars((string)($row->payment_public_id ?? 'Not linked'))?></td><td><?=htmlspecialchars((string)($row->payment_status ?? 'No deposit recorded'))?></td><td><?=htmlspecialchars((string)$row->created_at)?></td></tr><?php endforeach; ?></tbody></table>
 <?php elseif ($tab === 'orders'): ?><table class="table"><thead><tr><th>Purchase order</th><th>Listing</th><th>Buyer</th><th class="text-right">Gross</th><th>Payment</th><th>Status</th><th>Created</th></tr></thead><tbody><?php foreach ($rows as $row): $pay = \Marketplace_order_model::payment_status($row); ?><tr><td><a class="mono text-xs" href="<?=site_url('admin/marketplace/orders/'.$row->public_id)?>"><?=htmlspecialchars((string)($row->po_number ?: $row->public_id))?></a><div class="text-xs muted mono"><?=htmlspecialchars($row->public_id)?></div></td><td><?=htmlspecialchars((string)$row->listing_title)?><div class="text-xs muted"><?=htmlspecialchars((string)($row->product_type ?? ''))?></div></td><td><?=htmlspecialchars((string)$row->buyer_username)?> (#<?=(int)$row->buyer_id?>)<div class="text-xs muted"><?=htmlspecialchars((string)($row->buyer_email ?? ''))?></div></td><td class="text-right"><?=marvy_money($row->gross_amount, $row->currency ?? marvy_base_currency())?></td><td><span class="badge <?=$pay === 'PAID' ? 'badge-success' : (in_array($pay, array('UNPAID','FAILED'), true) ? 'badge-danger' : 'badge-default')?>"><?=htmlspecialchars($pay)?></span></td><td><span class="badge <?=$row->status === 'ON_HOLD' ? 'badge-warning' : 'badge-default'?>"><?=htmlspecialchars($row->status)?></span></td><td class="text-xs muted"><?=htmlspecialchars($row->created_at)?></td></tr><?php endforeach; ?></tbody></table>
 <?php else: ?>
 <?php if ($can_manage): ?>

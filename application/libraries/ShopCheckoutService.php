@@ -136,6 +136,17 @@ class ShopCheckoutService {
         )));
     }
 
+    /** Compare the destination that was approved before payment. */
+    public static function shipping_address_fingerprint($address) {
+        $address = (array)$address;
+        $fields = array();
+        foreach (array('full_name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country_code') as $key) {
+            $fields[$key] = trim((string)($address[$key] ?? ''));
+        }
+        $fields['country_code'] = strtoupper($fields['country_code']);
+        return hash('sha256', json_encode($fields));
+    }
+
     /**
      * Charge the cart. Requires a shipping address/method only when the cart
      * actually contains a physical line; a purely digital/gift-card cart never
@@ -143,7 +154,7 @@ class ShopCheckoutService {
      *
      * @return array{ok:bool, orders?:object[], error?:string, code?:string}
      */
-    public function checkout($user, array $input, $expected_quote = null) {
+    public function checkout($user, array $input, $expected_quote = null, $expected_address = null) {
         $user_id = is_object($user) ? (int)$user->id : (int)$user;
         $quoted = $this->quote($user_id, $input);
         if (empty($quoted['ok'])) return $quoted;
@@ -160,6 +171,10 @@ class ShopCheckoutService {
         if (!empty($view['has_physical'])) {
             $addr = $this->resolve_shipping_address($user_id, $input);
             if (empty($addr['ok'])) return $addr;
+            if ($expected_quote !== null && (!is_string($expected_address)
+                || !hash_equals($expected_address, self::shipping_address_fingerprint($addr['address'])))) {
+                return $this->err('ADDRESS_CHANGED', 'The delivery address changed after payment was started. Your funds remain in your wallet; review checkout before placing an order.');
+            }
             $shipping_address_id = $addr['address']->id;
         }
 

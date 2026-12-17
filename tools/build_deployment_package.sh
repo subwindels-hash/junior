@@ -178,6 +178,7 @@ copy database/upgrade-054-marketplace-order-po-number.sql
 copy database/upgrade-055-payout-bank-verification.sql
 copy database/upgrade-056-bank-review-permission.sql
 copy database/upgrade-057-payout-review-binding.sql
+copy database/upgrade-058-shop-checkout-intents.sql
 copy database/upgrade-branding-windels-social-panel.sql
 copy database/schema_verification.php
 copy database/README.md
@@ -389,6 +390,7 @@ EXISTING INSTALLATION UPDATE
          054     -> database/upgrade-055-payout-bank-verification.sql -> 055
          055     -> database/upgrade-056-bank-review-permission.sql -> 056
          056     -> database/upgrade-057-payout-review-binding.sql -> 057
+         057     -> database/upgrade-058-shop-checkout-intents.sql -> 058
       Check the result after each step; out-of-sequence scripts do nothing.
       Older versions need every missing migration through 044 first. The 042
       repair does not replace intervening migrations. Optionally apply

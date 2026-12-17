@@ -25,7 +25,7 @@ class Marketplace extends Admin_Controller {
 
     public function index() {
         $tab = strtolower((string)$this->input->get('tab', true));
-        if (!in_array($tab, array('orders', 'listings', 'analytics'), true)) $tab = 'orders';
+        if (!in_array($tab, array('orders', 'listings', 'analytics', 'checkout-intents'), true)) $tab = 'orders';
         $page = max(1, (int)$this->input->get('page'));
         $filters = array(
             'status' => strtoupper((string)$this->input->get('status', true)),
@@ -43,6 +43,10 @@ class Marketplace extends Admin_Controller {
         if ($tab === 'listings') {
             $rows = $this->Marketplace_listing_model->admin_search($filters, self::PER_PAGE, $offset);
             $total = $this->Marketplace_listing_model->admin_count($filters);
+        } elseif ($tab === 'checkout-intents') {
+            $this->load->model('Shop_checkout_intent_model');
+            $rows = $this->Shop_checkout_intent_model->admin_search($filters, self::PER_PAGE, $offset);
+            $total = $this->Shop_checkout_intent_model->admin_count($filters);
         } elseif ($tab === 'analytics') {
             $analytics = $this->analytics();
         } else {
@@ -55,6 +59,22 @@ class Marketplace extends Admin_Controller {
             'can_manage' => $this->auth->can('marketplace.manage'),
             'page' => $page, 'per_page' => self::PER_PAGE, 'filters' => $filters,
         ));
+    }
+
+    /** Checkout evidence is not an order and cannot initiate a purchase. */
+    public function checkout_intent($public_id) {
+        $this->load->model('Shop_checkout_intent_model');
+        $this->load->library('EncryptionService');
+        $row = $this->Shop_checkout_intent_model->admin_find($public_id);
+        if (!$row) show_404();
+        $plain = $this->encryptionservice->open($row->snapshot_encrypted);
+        $snapshot = is_string($plain) && hash_equals((string)$row->snapshot_hash, hash('sha256', $plain))
+            ? json_decode($plain, true) : null;
+        if (!is_array($snapshot)) {
+            log_message('error', 'Shop checkout intent evidence could not be decrypted or verified: '.$row->public_id);
+            $snapshot = null;
+        }
+        $this->view('checkout_intent', 'Checkout evidence', array('intent' => $row, 'snapshot' => $snapshot));
     }
 
     /* ------------------------- listings (sell) -------------------------- */
