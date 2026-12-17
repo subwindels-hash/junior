@@ -556,7 +556,21 @@ class AdminStats {
     public function platform_overview() {
         $users  = $this->user_totals();
         $orders = $this->order_counts();
-        $wallet = $this->ci->db->select('COALESCE(SUM(balance),0) AS total', false)->get('wallets')->row();
+        // One row per wallet currency. Wallets can hold a different currency
+        // from the base, and a naira float printed with the base symbol is
+        // the classic mislabel — so the view renders each total through the
+        // standard wallet block in its own currency, never as a bare base
+        // figure. Still exactly one query over wallets.
+        $wallet_rows = $this->ci->db->select('currency, COALESCE(SUM(balance),0) AS total', false)
+            ->group_by('currency')->order_by('currency')->get('wallets')->result();
+        $wallet_floats = array();
+        foreach ($wallet_rows as $wrow) {
+            $wallet_floats[] = array('currency' => strtoupper((string)$wrow->currency),
+                'total' => $this->money($wrow->total));
+        }
+        if (!$wallet_floats) {
+            $wallet_floats[] = array('currency' => marvy_base_currency(), 'total' => $this->money(0));
+        }
         $payouts = 0;
         if ($this->ci->db->table_exists('payouts')) {
             $payouts = (int)$this->ci->db->where_in('status', array('PENDING','APPROVED'))->count_all_results('payouts');
@@ -573,7 +587,7 @@ class AdminStats {
             'orders_pending'  => (int)($by_status['PENDING'] ?? 0),
             'orders_completed'=> (int)($by_status['COMPLETED'] ?? 0),
             'orders_failed'   => $failed_orders,
-            'wallet_float'    => $this->money($wallet->total ?? 0),
+            'wallet_floats'   => $wallet_floats,
             'payouts_pending' => $payouts,
         );
     }

@@ -162,6 +162,42 @@ check('the reference balance is a positive, signed figure',
 
 await assertStandard(c, reference, 'before purchase');
 
+console.log('\n── Wallet standard · the admin dashboard float renders like the rest');
+const adm = new Client(BASE);
+await adm.get('/admin/login');
+const aLogin = await adm.postForm('/admin/login', {
+  identifier: 'admin',
+  password: process.env.ADMIN_PASSWORD || 'Admin!Wallet2026',
+});
+check('admin signed in', /\/admin(?:\/|$)/.test(new URL(aLogin.url).pathname), `at ${aLogin.url}`);
+const aDash = await adm.get('/admin/dashboard');
+const float = walletBlock(aDash.text, 'Wallet float');
+check('the admin dashboard renders the wallet float as a standard block', float !== null,
+  aDash.status === 200 ? '' : `status=${aDash.status}`);
+if (float) {
+  // The float is a sum of customer wallets, which may be a different
+  // currency from the base: it must wear the wallet's symbol (the classic
+  // bug is the naira sum printed with the base's dollar sign) and carry
+  // the same equivalent and rate as every other surface.
+  check('the admin float is never the other currency’s symbol on the same digits',
+    !float.mislabelled, float.segment);
+  check('the admin float wears the same symbol as the wallet currency',
+    float.balance !== null && reference.balance !== null && float.balance[0] === reference.balance[0],
+    `float=${float.balance} reference=${reference.balance}`);
+  check('the float covers every wallet, so it is at least the reference balance',
+    float.balanceValue !== null && reference.balanceValue !== null && float.balanceValue >= reference.balanceValue,
+    `float=${float.balanceValue} reference=${reference.balanceValue}`);
+  check('the float shows an equivalent exactly when the reference does',
+    (float.equiv !== null) === (reference.equiv !== null),
+    `float=${float.equiv} reference=${reference.equiv}`);
+  if (reference.rateValue !== null) {
+    check('the float equivalent agrees with its printed rate',
+      float.rateValue !== null && float.equivValue !== null &&
+      Math.abs(float.balanceValue / float.rateValue - float.equivValue) < 0.01,
+      `balance=${float.balanceValue} rate=${float.rateValue} equiv=${float.equivValue}`);
+  }
+}
+
 console.log('\n── Wallet standard · a purchase moves the balance by the charge');
 const airtime = await c.get('/dashboard/vtu/airtime');
 const network = (/<option value="([^"]+)"/.exec(airtime.text) || [])[1];
