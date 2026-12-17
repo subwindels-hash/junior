@@ -48,9 +48,21 @@ class Checkout extends MY_Controller {
         }
 
         if (!$user) {
+            if ($this->cartservice->guest_items()) {
+                $this->session->set_userdata('redirect_after_login', '/checkout');
+                $this->session->set_flashdata('success', 'Sign in or create an account to check out your cart.');
+                return redirect('login');
+            }
             return $this->guest_checkout();
         }
 
+        if ($this->cartservice->guest_items()) {
+            $merged = $this->cartservice->merge_guest($user->id);
+            if (empty($merged['ok'])) {
+                $this->session->set_flashdata('error', $merged['error']);
+                return redirect('guest-cart');
+            }
+        }
         // Logged in: materialize any guest buy-now intent into the cart.
         $intent = $this->session->userdata('guest_checkout_intent');
         if (is_array($intent) && !empty($intent['listing'])) {
@@ -147,6 +159,13 @@ class Checkout extends MY_Controller {
             return;
         }
         if ($this->input->method(true) !== 'POST') show_404();
+        if ($this->cartservice->guest_items()) {
+            $merged = $this->cartservice->merge_guest($user->id);
+            if (empty($merged['ok'])) {
+                $this->session->set_flashdata('error', $merged['error']);
+                return redirect('guest-cart');
+            }
+        }
 
         $chosen = trim((string)$this->input->post('payment_channel', true));
         if ($chosen === '' || $chosen === 'wallet') {

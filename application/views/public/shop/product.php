@@ -93,17 +93,8 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
 
         <?php if ($l->stock !== null && (int)$l->stock < 1): ?>
           <div class="alert alert-warning">This item is sold out.</div>
-        <?php elseif (!$current_user): ?>
-        <form method="get" action="<?=site_url('checkout')?>" class="stack">
-          <input type="hidden" name="listing" value="<?=htmlspecialchars($l->public_id)?>">
-          <label class="label" for="quantity">Quantity</label>
-          <input class="input mb-3" id="quantity" type="number" name="quantity" value="1" min="1"
-                 max="<?=min(100, $l->stock === null ? 100 : (int)$l->stock)?>" required>
-          <button class="btn btn-primary btn-block" type="submit">Proceed to checkout</button>
-        </form>
-        <p class="text-xs muted mt-3 mb-0">Sign in or create an account on the next step to complete payment.</p>
         <?php else: ?>
-        <form method="post" action="<?=site_url('cart/add')?>" class="stack">
+        <form method="post" action="<?=site_url(!empty($current_user) ? 'cart/add' : 'guest-cart/add')?>" class="stack">
           <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>" value="<?=$this->security->get_csrf_hash()?>">
           <input type="hidden" name="listing" value="<?=htmlspecialchars($l->public_id)?>">
           <input type="hidden" name="redirect_to" value="cart">
@@ -112,7 +103,7 @@ $effective_price = $on_sale ? $l->promo_price : $l->price;
                  max="<?=min(100, $l->stock === null ? 100 : (int)$l->stock)?>" required>
           <button class="btn btn-primary btn-block" type="submit">Add to Cart</button>
         </form>
-        <form method="post" action="<?=site_url('cart/add')?>" class="mt-2">
+        <form method="post" action="<?=site_url(!empty($current_user) ? 'cart/add' : 'guest-cart/add')?>" class="mt-2">
           <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>" value="<?=$this->security->get_csrf_hash()?>">
           <input type="hidden" name="listing" value="<?=htmlspecialchars($l->public_id)?>">
           <input type="hidden" name="quantity" value="1">

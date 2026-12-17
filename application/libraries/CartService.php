@@ -37,7 +37,11 @@ class CartService {
     public function view($user_id) {
         $cart = $this->cart_for($user_id);
         $items = $this->ci->Cart_item_model->for_cart($cart->id);
+        return $this->summarise($cart, $items);
+    }
 
+    /** Shared live-price calculation for account and session baskets. */
+    private function summarise($cart, array $items) {
         $subtotal = '0.00000000';
         $lines = array();
         $has_physical = false;
@@ -115,6 +119,90 @@ class CartService {
             'shipping_line_count' => $shipping_line_count,
             'count' => count($lines),
         );
+    }
+
+    /** Guest cart stores only public listing IDs and quantities in the session. */
+    public function guest_items() {
+        $items = $this->ci->session->userdata('guest_shop_cart');
+        return is_array($items) ? $items : array();
+    }
+
+    public function guest_view() {
+        $this->ci->load->model('Physical_product_model');
+        $items = array();
+        foreach ($this->guest_items() as $id => $qty) {
+            if (!is_string($id) || !preg_match('/^[A-Za-z0-9]{26}$/D', $id)
+                || !is_scalar($qty) || !preg_match('/^[0-9]{1,3}$/D', (string)$qty) || (int)$qty < 1 || (int)$qty > self::MAX_QUANTITY_PER_LINE) continue;
+            $listing = $this->ci->Marketplace_listing_model->find_public($id, false);
+            if (!$listing) {
+                $items[] = (object)array('listing_public_id' => $id, 'title' => 'Unavailable product', 'image' => null,
+                    'quantity' => (int)$qty, 'listing_status' => 'REMOVED', 'current_price' => '0', 'promo_price' => null,
+                    'currency' => marvy_base_currency(), 'stock' => null, 'product_type' => 'DIGITAL');
+                continue;
+            }
+            $physical = strtoupper((string)$listing->product_type) === 'PHYSICAL'
+                ? $this->ci->Physical_product_model->for_listing($listing->id) : null;
+            $items[] = (object)array('listing_public_id' => $id, 'listing_id' => $listing->id,
+                'title' => $listing->title, 'image' => $listing->image, 'quantity' => (int)$qty,
+                'listing_status' => $listing->status, 'current_price' => $listing->price,
+                'promo_price' => $listing->promo_price, 'currency' => $listing->currency, 'stock' => $listing->stock,
+                'product_type' => $listing->product_type, 'physical_product_id' => $physical->id ?? null,
+                'physical_sku' => $physical->sku ?? null, 'requires_shipping' => $physical->requires_shipping ?? null);
+        }
+        return $this->summarise((object)array('id' => null, 'user_id' => null, 'coupon_code' => null), $items);
+    }
+
+    /** Add or set an item without ever trusting a submitted price. */
+    public function guest_change($listing_public_id, $quantity, $increment = false) {
+        if (!is_string($listing_public_id) || !preg_match('/^[A-Za-z0-9]{26}$/D', $listing_public_id)) return $this->err('NO_LISTING', 'That listing was not found.');
+        if (!is_scalar($quantity) || !preg_match('/^[0-9]{1,3}$/D', (string)$quantity)
+            || (int)$quantity > self::MAX_QUANTITY_PER_LINE || ($increment && (int)$quantity < 1)) {
+            return $this->err('BAD_QUANTITY', 'Choose a valid quantity between 0 and 100.');
+        }
+        $items = $this->guest_items();
+        if (!$increment && !array_key_exists($listing_public_id, $items)) return $this->err('NO_LISTING', 'That item is not in your cart.');
+        $qty = (int)$quantity + ($increment ? (int)($items[$listing_public_id] ?? 0) : 0);
+        if ($qty === 0) { unset($items[$listing_public_id]); $this->ci->session->set_userdata('guest_shop_cart', $items); return array('ok' => true); }
+        if ($qty > self::MAX_QUANTITY_PER_LINE) return $this->err('BAD_QUANTITY', 'A cart line cannot contain more than 100 items.');
+        if (!isset($items[$listing_public_id]) && count($items) >= 50) return $this->err('CART_FULL', 'Your cart can contain at most 50 products.');
+        $listing = $this->ci->Marketplace_listing_model->find_public($listing_public_id, true);
+        if (!$listing) return $this->err('NO_LISTING', 'That listing is not available.');
+        if ($listing->stock !== null && (int)$listing->stock < $qty) return $this->err('OUT_OF_STOCK', 'Only '.(int)$listing->stock.' left in stock.');
+        if ($this->effective_price_of($listing) === null) return $this->err('CURRENCY_RATE_MISSING', 'This item cannot be priced yet.');
+        $items[$listing_public_id] = $qty;
+        $this->ci->session->set_userdata('guest_shop_cart', $items);
+        return array('ok' => true, 'listing' => $listing);
+    }
+
+    /** Idempotent merge: keep the greater quantity for overlapping lines. */
+    public function merge_guest($user_id) {
+        $items = $this->guest_items();
+        if (!$items) return array('ok' => true);
+        if ((int)$user_id <= 0 || count($items) > 50) return $this->err('BAD_CART', 'Your guest cart could not be merged.');
+        try {
+            if (!$this->ci->db->trans_begin()) throw new RuntimeException('Could not start merge');
+            if (!$this->ci->db->query('SELECT * FROM users WHERE id = ? FOR UPDATE', array((int)$user_id))->row()) throw new RuntimeException('Account unavailable');
+            $cart = $this->cart_for($user_id);
+            if (!$cart) throw new RuntimeException('Cart unavailable');
+            foreach ($items as $id => $qty) {
+                if (!is_string($id) || !preg_match('/^[A-Za-z0-9]{26}$/D', $id) || !is_scalar($qty)
+                    || !preg_match('/^[0-9]{1,3}$/D', (string)$qty) || (int)$qty < 1 || (int)$qty > 100) throw new RuntimeException('Invalid guest item');
+                $listing = $this->ci->Marketplace_listing_model->find_public($id, true);
+                if (!$listing) throw new RuntimeException('An item is unavailable');
+                $existing = $this->ci->Cart_item_model->find_in_cart($cart->id, $listing->id);
+                $wanted = max((int)$qty, $existing ? (int)$existing->quantity : 0);
+                $res = $this->set_quantity($user_id, $id, $wanted);
+                if (empty($res['ok'])) throw new RuntimeException('An item could not be merged');
+                $saved = $this->ci->Cart_item_model->find_in_cart($cart->id, $listing->id);
+                if (!$saved || (int)$saved->quantity !== $wanted) throw new RuntimeException('Cart write failed');
+            }
+            if (!$this->ci->db->trans_status() || !$this->ci->db->trans_commit()) throw new RuntimeException('Could not commit merge');
+            $this->ci->session->unset_userdata('guest_shop_cart');
+            return array('ok' => true);
+        } catch (Throwable $e) {
+            try { $this->ci->db->trans_rollback(); } catch (Throwable $ignored) {}
+            return $this->err('MERGE_FAILED', 'Your guest cart could not be merged. Review item availability and try again.');
+        }
     }
 
     /** How many distinct lines are in the cart — for a header badge. */
