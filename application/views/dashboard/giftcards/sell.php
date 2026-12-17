@@ -5,14 +5,16 @@ $bank_payouts = !empty($bank_payouts); $payout_account = $payout_account ?? null
 $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank transfer in progress',
     'PROCESSING' => 'Bank transfer in progress', 'PAID' => 'Paid to your bank', 'MANUAL_PAID' => 'Paid to your bank',
     'RETURNED' => 'Bank transfer returned — our team is reviewing it', 'WALLET_CREDITED' => 'Paid as wallet credit',
+    'HELD' => 'Held — waiting for a verified payout account or staff resolution',
     'FAILED' => 'Bank transfer failed — contact support');
 ?>
 <div class="card stack">
   <div class="row justify-between"><h2 class="card-title">Sell a gift card</h2>
     <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/giftcards')?>">Buy gift cards</a></div>
   <?php $this->load->view('dashboard/giftcards/_flash'); ?>
-  <p class="text-sm muted">Trade a gift card for NGN wallet credit<?= $bank_payouts ? ' or a transfer to your own bank account' : '' ?>.
-    Staff review every submission before sending it to the provider. Only catalogue-listed forms are accepted. Crypto payouts are not supported.</p>
+  <p class="text-sm muted">Trade a gift card for a <strong>transfer to your own bank account</strong>.
+    Staff review every submission before sending it to the provider, and every settled trade is paid by bank transfer —
+    proceeds never enter your wallet. Only catalogue-listed forms are accepted. Crypto payouts are not supported.</p>
   <?php if (empty($catalogue['ok'])): ?>
     <p role="status"><?=$esc($catalogue['error'] ?? 'Selling is unavailable.')?></p>
   <?php elseif (!$catalogue['cards']): ?>
@@ -32,14 +34,12 @@ $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank trans
         <input class="input" name="amount" type="number" min="0.01" max="10000" step="0.01" required inputmode="decimal">
       </label>
       <?php if ($bank_payouts): ?>
-      <fieldset class="field"><legend class="label">How do you want to be paid?</legend>
-        <?php // Cash is what most sellers want: default to the bank once they have a verified account. ?>
-        <label><input type="radio" name="payout_method" value="BANK" <?= $payout_account ? 'checked' : 'disabled' ?>>
-          <strong>Bank transfer (cash)</strong><?= $payout_account ? ' to '.$esc($payout_account->bank_name.' •••• '.$payout_account->account_last4) : ' — <a href="#payout-account">add a payout account below first</a>' ?></label>
-        <label><input type="radio" name="payout_method" value="WALLET" <?= $payout_account ? '' : 'checked' ?>>
-          NGN wallet credit — spend it on any service on the site</label>
-        <span class="hint">Bank transfers are paid in whole naira (kobo is dropped) and need a payout of at least ₦1,000.</span>
-      </fieldset>
+      <p class="hint">Paid to<?= $payout_account ? ' your saved account '.$esc($payout_account->bank_name.' •••• '.$payout_account->account_last4) : ' your <a href="#payout-account">payout bank account</a>' ?>.
+        Payouts are whole naira (kobo stays with the business) and at least ₦1,000; smaller trades, or trades without a saved
+        verified account, are held for our team to resolve — you are notified either way. Add or change your payout account below before you sell.</p>
+      <?php else: ?>
+      <p class="hint">Bank payouts are temporarily switched off on this installation. You can still sell: settled trades
+        wait in a held state until bank payouts are re-enabled — they are never credited to your wallet.</p>
       <?php endif; ?>
       <button class="btn btn-primary" type="submit">Get a quote</button>
     </form>
@@ -55,13 +55,13 @@ $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank trans
   <h3 class="card-title">Review your quote</h3>
   <p><?=$esc($quote->card_name)?> · face value <?=$esc($quote->face_value)?></p>
   <p>Estimated maximum payout: <strong><?=marvy_money($quote->estimated_payout, $quote->currency)?></strong>
-    <?= ($quote->payout_method ?? 'WALLET') === 'BANK' ? 'by bank transfer'.($payout_account ? ' to '.$esc($payout_account->bank_name.' •••• '.$payout_account->account_last4) : '') : 'as wallet credit' ?>.
+    by bank transfer to the payout account saved for this quote
+    <?php if (!empty($quote_account)): ?>(<strong><?=$esc($quote_account->bank_name)?></strong> •••• <?=$esc($quote_account->account_last4)?>)<?php endif; ?>.
     Service margin: <?=$esc($quote->margin_percent)?>%. Quote expires <?=$esc($quote->quote_expires_at)?> UTC.</p>
   <p class="text-sm muted">The final payout is based on the provider's accepted proceeds after the stated margin,
     capped at this quote. A reduced accepted card value may reduce your payout. Rejected cards receive nothing.
-    <?php if (($quote->payout_method ?? 'WALLET') !== 'BANK' && $bank_payouts): ?>Want cash instead? Get a new quote and choose Bank transfer.<?php endif; ?>
-    <?php if (($quote->payout_method ?? 'WALLET') === 'BANK'): ?>Bank transfers are whole naira; if the final amount is below ₦1,000
-    or your payout account is no longer verified, it is paid as wallet credit instead.<?php endif; ?></p>
+    Bank transfers are whole naira; a final amount below ₦1,000, or a payout account that is no longer usable,
+    puts the payout on hold for our team to resolve — you are notified either way. It is never paid into your wallet.</p>
   <p class="text-sm"><?=$esc($quote->terms_text ?? '')?></p>
   <form method="post" action="<?=site_url('dashboard/giftcards/sell/'.$quote->public_id.'/submit')?>" class="stack" autocomplete="off" enctype="multipart/form-data">
     <?=$csrf?>
@@ -116,8 +116,9 @@ $payout_labels = array('DUE' => 'Bank transfer queued', 'SENDING' => 'Bank trans
 <?php endif; ?>
 <div class="card mt-4">
   <h3 class="card-title">My gift-card sales</h3>
-  <p class="text-sm muted">Nothing is paid for QUOTED, REVIEW, SUBMITTING or PENDING sales. CREDITED means your wallet was paid;
-    BANK_PAYOUT means the amount is being (or has been) transferred to your bank.</p>
+  <p class="text-sm muted">Nothing is paid for QUOTED, REVIEW, SUBMITTING or PENDING sales. BANK_PAYOUT means the amount is
+    queued to transfer to your bank; HELD means the trade settled but needs a verified payout account or staff resolution;
+    PAID means the transfer has been sent. Sales never pay into your wallet.</p>
   <div class="overflow-x-auto"><table class="table">
     <thead><tr><th>Reference / card</th><th>Status</th><th>Maximum quote</th><th>Paid</th></tr></thead>
     <tbody><?php foreach ($sales as $sale): $payout = $payouts[(int)$sale->id] ?? null; ?><tr>

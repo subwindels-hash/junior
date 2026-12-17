@@ -6,7 +6,7 @@ one table (`prestmit_payouts`):
 | Kind | What it does | Who | Enable with |
 | --- | --- | --- | --- |
 | **TREASURY** | Moves the business's own Prestmit partner NAIRA balance (its gift-card margin) to a bank account **registered on the business's Prestmit profile**. | Staff with `providers.view` + `providers.manage` + `payouts.review` | `PRESTMIT_TREASURY_PAYOUTS_ENABLED=true` |
-| **CUSTOMER** | Pays a gift-card sale's proceeds to the **seller's own verified bank account**, instead of crediting the site wallet. | Seller chooses it on the sell form; staff with `giftcards.refund` + `payouts.review` send it | `PRESTMIT_BANK_PAYOUTS_ENABLED=true` (needs the sell feature on too) |
+| **CUSTOMER** | Pays a gift-card sale's proceeds to the **bank account captured for that sale at quote time**, instead of crediting the site wallet. Trades that are not payable (below ₦1,000, no usable captured account) settle as `HELD` for staff resolution. | Settled automatically; staff with `giftcards.refund` + `payouts.review` send it (or release a hold) | `PRESTMIT_BANK_PAYOUTS_ENABLED=true` to *send* (needs the sell feature on too); quoting and settling never depend on the flag |
 
 Both flags are **off by default**. Turn them on only after sandbox acceptance
 (see *Before going live*).
@@ -48,21 +48,45 @@ ever debited to fund a bank transfer, and wallet credit cannot be cashed out.
      `PrestmitPayoutService::save_account()`, so verification, the fingerprint
      check, the daily ceiling and the audit entry are the same code path as the
      sell form.
-2. When quoting, the seller picks **NGN wallet credit** or **Bank transfer**.
-   - Bank transfer needs a verified account and an estimated payout of at least ₦1,000.
-   - The choice is frozen on the sale (`giftcard_sales.payout_method`).
+2. When quoting, there is **one settlement path: bank transfer**. There is no
+   wallet option any more (the choice was removed with the bank-settlement
+   slice; legacy `payout_method=WALLET` form posts are ignored and stored as
+   `BANK`).
+   - The seller's active verified account is **captured on the sale**
+     (`giftcard_sales.payout_bank_account_id`) at quote time. The settlement
+     pays exactly that account — it never silently substitutes a later one.
+   - No account and no ₦1,000 estimate gate the quote itself: quoting never
+     needs the bank flag.
 3. When Prestmit completes the trade, settlement works exactly as before
-   (margin, cap at the quote). A BANK sale then becomes `BANK_PAYOUT` and a
-   `prestmit_payouts` row is queued as `DUE`. The wallet is not credited.
+   (margin, cap at the quote). One `prestmit_payouts` row is **always**
+   created for the sale:
+   - `DUE` when the captured account is still usable and the net is at least
+     ₦1,000 → the sale becomes `BANK_PAYOUT`.
+   - `HELD` otherwise, with the reason recorded in `last_error`
+     (`account_missing`, `account_unusable`, `below_minimum`) → the sale
+     becomes `HELD`. Held money is never wallet credit and never a payable
+     `DUE` until staff resolve it.
    - The amount is the settled net **truncated to whole naira**. The kobo stays
      with the business.
-   - Fallback: if the final net is under ₦1,000, or the seller no longer has a
-     verified account, the sale is credited to the wallet as before.
+   - Pre-047 installs (no `prestmit_payouts` table) refuse settlement with a
+     clear "run migration 047" error and keep the sale `PENDING` — there is no
+     wallet fallback.
 4. Staff open **Admin → Gift cards → Customer sales → Bank payouts**.
-   - Check that the Prestmit-verified name matches the customer.
-   - Type the PIN (and 2FA code), tick the confirmation box and press **Send via Prestmit**.
+   - For `HELD` rows: **Release hold** — the row names the reason, and staff
+     release it to one verified account of that same customer (chosen on the
+     form; the captured account is reused when it is still usable). The sale
+     returns to `BANK_PAYOUT` and the seller is told it is queued. A release
+     below ₦1,000 is refused: use **Mark paid manually** with the bank
+     transfer reference instead, which ends both the payout (`MANUAL_PAID`)
+     and the sale (`PAID`).
+   - For `DUE` rows: check that the Prestmit-verified name matches the
+     customer, type the PIN (and 2FA code), tick the confirmation box and
+     press **Send via Prestmit**.
 5. The `giftcard_sales` cron (every 2 minutes) also checks in-flight payouts
    against Prestmit's withdrawal history. It uses GET requests only and never re-sends.
+6. When a payout reaches `PAID` (provider-confirmed) or `MANUAL_PAID`, the
+   sale itself moves to the new **`PAID`** state — the trade ends there, never
+   as a wallet credit.
 
 ## What the seller is told
 
@@ -71,10 +95,11 @@ by email (customers can switch either off in Profile → Notifications):
 
 | Event | When |
 | --- | --- |
-| `giftcard.sale_credited` | A WALLET sale settles, or staff pay a bank payout as wallet credit instead |
-| `giftcard.sale_bank_queued` | A BANK sale settles and its transfer is queued (masked account shown) |
+| `giftcard.sale_credited` | Legacy only: sales settled before the bank-settlement slice (kept so old notifications/emails still resolve) |
+| `giftcard.sale_bank_queued` | A settled sale queues as `DUE`, or staff release a hold (masked account shown) |
+| `giftcard.sale_held` | A settled sale is not payable yet (reason included) — held for staff resolution |
 | `giftcard.sale_rejected` | Staff decline the card, or Prestmit rejects or refuses it |
-| `giftcard.payout_paid` | Prestmit history shows the transfer COMPLETED, or staff mark it paid manually |
+| `giftcard.payout_paid` | Prestmit history shows the transfer COMPLETED, or staff mark it paid manually (the sale becomes `PAID`) |
 | `giftcard.payout_returned` | Prestmit rejected the transfer (the money is back in the partner wallet) |
 
 Messages are sent only after the state change is committed, never repeat on
@@ -84,9 +109,11 @@ emails without an upgrade. Staff can customise or disable any of them by
 creating an `email_templates` row with the same key (a fresh install from
 `database/marvysocials.sql` already has the rows).
 
-The sell form lets the seller choose wallet credit or, when bank payouts are
-switched on, a transfer to their bank, and defaults to **Bank transfer** once
-the seller has a verified payout account.
+The sell form is bank-only: it points the seller at their payout account and
+states that settled trades transfer there (below ₦1,000 or without a saved
+account they are held for staff resolution). With the bank flag off the form
+says so plainly — sales still quote and settle, but they wait as held
+payouts; nothing is ever credited to a wallet.
 
 ## Referral earnings use the same verified account
 
@@ -132,7 +159,8 @@ details**, and the code says so:
   a link to change it.
 - No automatic transfer becomes possible: the verified rail keeps its own table,
   its own checks and its own availability flags. Gift-card trades on a rail-less
-  install still pay as wallet credit, and the page says so.
+  install settle to a **held** bank payout (never wallet credit), and the page
+  says so.
 
 Run the upgrade after deploying:
 
@@ -151,7 +179,8 @@ upgrade is pending instead of throwing.
 
 - The page shows three figures:
   - **Partner balance**: Prestmit's reported NAIRA balance.
-  - **Owed to customers**: bank payouts in DUE, SENDING, PROCESSING or RETURNED.
+  - **Owed to customers**: bank payouts in DUE, SENDING, PROCESSING, RETURNED
+    or HELD (held money is still owed and cannot be swept out).
   - **Available to transfer**: the balance minus what is owed.
 - A transfer may not exceed *Available*. Money still owed to customers can't be
   swept out. Transfers are serialised per provider with a database lock and limited
@@ -165,22 +194,24 @@ The existing **View treasury (read only)** page is unchanged.
 ## States
 
 ```
-DUE ──send──▶ SENDING ──accepted──▶ PROCESSING ──COMPLETED──▶ PAID
+DUE ──send──▶ SENDING ──accepted──▶ PROCESSING ──COMPLETED──▶ PAID (sale → PAID)
  ▲               │ refused (4xx)           └──REJECTED──▶ RETURNED (customer) / FAILED (treasury)
  └───────────────┘ customer only (treasury → FAILED)
-DUE / RETURNED ──▶ WALLET_CREDITED (customer only)      any open ──▶ MANUAL_PAID
+HELD ──release hold (one named verified account)──▶ DUE
+HELD / DUE / RETURNED ──▶ MANUAL_PAID (sale → PAID)      any open ──▶ MANUAL_PAID
 ```
 
 | Status | Meaning | What staff can do |
 | --- | --- | --- |
-| DUE | Owed, not sent. | Send · Pay as wallet credit · Mark paid manually |
+| HELD | Settled but not payable: below ₦1,000, no usable captured account (reason in `last_error`). | **Release hold** to one verified account of the same customer (never substituted) · Mark paid manually |
+| DUE | Owed, not sent. | Send · Mark paid manually |
 | SENDING | Request made; Prestmit's answer was **unclear** (timeout, 5xx, 409/429, no id). **May have been paid.** | Check status. After 15 minutes, and only if the Prestmit console shows **no** such payout, **Release**. This returns it to DUE with a new reference (treasury: FAILED). |
 | PROCESSING | Prestmit accepted it (PENDING / PENDING_CONFIRM). | Check status |
-| PAID | Prestmit COMPLETED it **with exactly our amount** and bank account. | — |
-| RETURNED | Prestmit rejected it, so the money is back in the partner wallet. | Queue again · Pay as wallet credit · Mark paid manually |
+| PAID | Prestmit COMPLETED it **with exactly our amount** and bank account. The sale itself is now `PAID`. | — |
+| RETURNED | Prestmit rejected it, so the money is back in the partner wallet. | Queue again · Mark paid manually |
 | FAILED | A treasury transfer that was refused or rejected. | Create a new transfer |
-| MANUAL_PAID | Staff paid it outside Prestmit and recorded the reference. | — |
-| WALLET_CREDITED | The customer was paid as site wallet credit instead (idempotent ledger credit). | — |
+| MANUAL_PAID | Staff paid it outside Prestmit and recorded the reference. The sale itself is now `PAID`. | — |
+| WALLET_CREDITED | **Historical only**: rows paid as wallet credit before the bank-settlement slice. No code path writes it any more. | — |
 
 ## Safety rules (tested in `tests/unit/PrestmitPayoutTest.php`)
 
@@ -196,9 +227,18 @@ DUE / RETURNED ──▶ WALLET_CREDITED (customer only)      any open ──▶
 - **Refusals.** A definitive 4xx (wrong PIN or 2FA, validation, insufficient balance)
   returns a customer payout to DUE. Provider error text is never shown, because
   it may echo the PIN.
-- **Wallet-credit fallback.** It is only possible from DUE or RETURNED, where no
-  money can be in flight. It uses the sale's original idempotency key, so a sale
-  can never be paid both ways.
+- **Captured account only.** A payout pays the bank account captured for its
+  sale. If that account is gone or retired the payout is `HELD`; releasing the
+  hold names a verified account of the **same customer** explicitly (audited
+  `prestmit.payout.hold_released`) — never a silent substitution, and there is
+  no wallet-credit path at all (`credit_wallet()` was removed).
+- **One obligation per sale.** `giftcard_sales` and `prestmit_payouts` carry
+  unique keys (`public_id`, `giftcard_sale_id`), the settlement compare-and-sets
+  the sale out of `SUBMITTING/PENDING` inside one transaction, and a re-settle
+  is a duplicate no-op — a sale can never be queued or paid twice.
+- **The sale ends as `PAID` only when the money left** (provider-confirmed
+  `PAID` or staff `MANUAL_PAID`), in the same transaction as the payout
+  transition — never as a wallet credit.
 
 ## Before going live (sandbox acceptance)
 
@@ -249,19 +289,21 @@ No upload or cron restart is needed; the next page load picks it up.
 
 **Verify:**
 
-- **Dashboard → Payout account** — the copy switches to “when you choose bank
-  transfer for a sale, the proceeds are queued to this account”, and the
-  verified bank form appears (the bank list loads from the provider).
-- **Dashboard → Gift cards → Sell** — the intro says “…or a transfer to your
-  own bank account” and the quote form offers **Bank transfer (cash)**, which
-  becomes the default once a verified account is saved.
-- Quote a sale with **Bank transfer** and settle it — the sale ends as
-  `BANK_PAYOUT` (never wallet-credited) with a `DUE` row under
-  **Admin → Gift cards → Customer sales → Bank payouts**.
+- **Dashboard → Payout account** — the copy says every settled sale is queued
+  as a bank transfer to this account, and the verified bank form appears (the
+  bank list loads from the provider).
+- **Dashboard → Gift cards → Sell** — the intro promises a transfer to your
+  own bank account, with no wallet option anywhere on the form.
+- Quote a sale and settle it — with a usable captured account and at least
+  ₦1,000 it ends as `BANK_PAYOUT` with a `DUE` row under **Admin → Gift
+  cards → Customer sales → Bank payouts**; without one it ends as `HELD`
+  with the reason on the row. Never wallet-credited.
 
 **Rollback:** set the flag back to `false`. Sales already queued stay in the
-admin payout queue (send · pay as wallet credit · mark paid manually); new
-sales settle as wallet credit again. Nothing already credited is touched.
+admin payout queue (send · mark paid manually); new quotes still capture the
+account, and new sales settle as `DUE`/`HELD` — sending just stays disabled
+until the flag is on again. Nothing already paid is touched, and no code path
+ever falls back to wallet credit.
 
 ## Upgrading
 

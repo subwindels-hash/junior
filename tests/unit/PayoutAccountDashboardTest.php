@@ -110,12 +110,16 @@ class PayoutAccountDashboardTest extends TestCase
         $this->assertStringContainsString('$show_verified_form = $bank_rail && (!$payout_account || $changing);', $view);
     }
 
-    public function testTheCopyNeverPromisesABankTransferThatCannotHappen()
+    public function testTheCopyNeverPromisesAWalletCreditThatCannotHappen()
     {
         $view = $this->get('application/views/dashboard/account/payout.php');
-        // Rail off: gift-card trades are wallet credit, stated plainly.
-        $this->assertStringContainsString('NGN wallet credit', $view);
-        $this->assertStringContainsString('bank transfers are switched off on this installation', $view);
+        // Rail off: settled trades wait as a held bank payout, and the copy
+        // never promises a wallet credit any more (gift-card settlement is
+        // bank-only as of the bank-settlement slice).
+        $this->assertStringContainsString('settled trades are paid by bank transfer', $view);
+        $this->assertStringContainsString('Bank payouts are switched off on this installation', $view);
+        $this->assertStringContainsString('never wallet credit', $view);
+        $this->assertStringNotContainsString('are paid as wallet credit', $view);
         $this->assertStringContainsString("site_url('dashboard/earnings')", $view);
     }
 

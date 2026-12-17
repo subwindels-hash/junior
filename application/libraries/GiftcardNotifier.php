@@ -6,8 +6,8 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  *
  * Selling a card is a wait while staff and the trading partner review it, so
  * every ending gets an inbox entry and (unless the customer opted out) an
- * email: paid to the wallet, approved for a bank transfer, not accepted, and
- * — for bank payouts — sent or returned.
+ * email: queued for a bank transfer, held pending resolution, not accepted,
+ * and — for bank payouts — sent or returned.
  *
  * Always called AFTER the state change has been committed, and it never
  * throws: a notification problem must not undo or block a settlement.
@@ -22,8 +22,8 @@ class GiftcardNotifier {
         $this->ci =& get_instance();
     }
 
-    /** A sale reached CREDITED, BANK_PAYOUT or REJECTED. */
-    public function sale($sale, $outcome, $amount = null, $bank_label = null) {
+    /** A sale reached CREDITED (legacy), BANK_PAYOUT, HELD or REJECTED. */
+    public function sale($sale, $outcome, $amount = null, $bank_label = null, $reason = null) {
         try {
             if (!$sale || empty($sale->user_id)) return false;
             $id = (string)($sale->public_id ?? '');
@@ -39,6 +39,14 @@ class GiftcardNotifier {
                     $body = 'Your '.$card.' sale '.$id.' is complete. '.$money.' will be sent to your bank account'
                         .($bank_label ? ' '.$bank_label : '').' after a final check. We will tell you when it has been sent.';
                     break;
+                case 'HELD':
+                    $type = 'giftcard.sale_held';
+                    $body = 'Your '.$card.' sale '.$id.' is complete ('.$money.') but its bank payout is on hold'
+                        .($bank_label && strpos($bank_label, 'Pending') === false ? ' ('.$bank_label.')' : '').'. '
+                        .((string)$reason !== '' ? (string)$reason.' ' : '')
+                        .'Our team will finish it and notify you — your money is never paid into your wallet. '
+                        .'Quote '.$id.' in a support ticket if you need help.';
+                    break;
                 case 'REJECTED':
                     $type = 'giftcard.sale_rejected';
                     $body = 'Your '.$card.' sale '.$id.' was not accepted, so no payment was made. '
@@ -51,6 +59,7 @@ class GiftcardNotifier {
                 'card' => htmlspecialchars($card, ENT_QUOTES, 'UTF-8'),
                 'amount' => $money,
                 'bank' => htmlspecialchars((string)$bank_label, ENT_QUOTES, 'UTF-8'),
+                'reason' => htmlspecialchars((string)$reason, ENT_QUOTES, 'UTF-8'),
             ));
         } catch (Throwable $e) {
             log_message('error', 'gift-card sale notification failed: '.$e->getMessage());
@@ -58,7 +67,7 @@ class GiftcardNotifier {
         }
     }
 
-    /** A customer bank payout was PAID / MANUAL_PAID / RETURNED / WALLET_CREDITED. */
+    /** A customer bank payout was PAID / MANUAL_PAID / RETURNED. */
     public function payout($row, $outcome, $sale_public_id = null) {
         try {
             if (!$row || ($row->kind ?? '') !== 'CUSTOMER' || empty($row->user_id)) return false;
@@ -75,16 +84,12 @@ class GiftcardNotifier {
                     $body = 'The bank transfer of '.$money.' for your gift card sale '.$id.' was returned. Your money is safe — '
                         .'our team is reviewing it. Please check that your payout bank account is correct.';
                     break;
-                case 'WALLET_CREDITED':
-                    $type = 'giftcard.sale_credited';
-                    $body = 'Your gift card sale '.$id.' has been paid as wallet credit instead of a bank transfer: '.$money.' was added to your wallet.';
-                    break;
                 default:
                     return false;
             }
             return $this->send((int)$row->user_id, $type, $body, $id, array(
                 'card' => 'gift card', 'amount' => $money,
-                'bank' => htmlspecialchars($bank, ENT_QUOTES, 'UTF-8'),
+                'bank' => htmlspecialchars($bank, ENT_QUOTES, 'UTF-8'), 'reason' => '',
             ));
         } catch (Throwable $e) {
             log_message('error', 'gift-card payout notification failed: '.$e->getMessage());

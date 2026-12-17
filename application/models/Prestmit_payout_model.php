@@ -6,8 +6,8 @@ class Prestmit_payout_model extends MY_Model {
     protected $table = 'prestmit_payouts';
     /** States in which money may already have left, or is about to. */
     const IN_FLIGHT = array('SENDING', 'PROCESSING');
-    /** States that still owe a customer money (reserved against treasury transfers). */
-    const OWED = array('DUE', 'SENDING', 'PROCESSING', 'RETURNED');
+    /** States that still owe a customer money (reserved against treasury transfers; HELD included). */
+    const OWED = array('DUE', 'SENDING', 'PROCESSING', 'RETURNED', 'HELD');
 
     public function find($id) { return $this->db->where('id', (int)$id)->get($this->table)->row(); }
     public function by_public_id($public_id, $kind = null) {

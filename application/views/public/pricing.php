@@ -93,7 +93,7 @@ $plans = SiteOperatorKnowledge::pricing_plans();
       </div>
       <div class="card">
         <h3 class="card-title">Selling gift cards</h3>
-        <p>When you sell a gift card you see a live quote before you submit anything. The quote is what you receive after our service fee — nothing else is deducted later, and the final payout is never more than the quote (it can be lower if our partner accepts a smaller card value). You choose NGN wallet credit or, where bank payouts are switched on, a transfer to your own verified Nigerian bank account from ₦1,000.</p>
+        <p>When you sell a gift card you see a live quote before you submit anything. The quote is what you receive after our service fee — nothing else is deducted later, and the final payout is never more than the quote (it can be lower if our partner accepts a smaller card value). Every payout goes by transfer to your own verified Nigerian bank account; trades below ₦1,000, or without a verified account on file, are held for our team to resolve and never credited to your wallet.</p>
       </div>
       <div class="card">
         <h3 class="card-title">Referral earnings</h3>

@@ -192,29 +192,51 @@ class GiftcardSellTest extends TestCase {
         $this->assertSame('SUBMITTING', $this->row($q)->status);
         $this->assertFalse($this->app->giftcardsellservice->dispatch($q->id, $this->user->id)['ok']);
     }
-    public function testCompletedSaleCreditsNetAmountExactlyOnceAndBalancesLedger() {
+    public function testCompletedSaleQueuesOneHeldObligationExactlyOnceAndNeverTouchesTheWallet() {
         $q = $this->dispatch(); $this->status();
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('CREDITED', $this->row($q)->status);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+        // No account was captured at quote: the sale settles to HELD — never
+        // wallet-paid, never substituted with a later account.
+        $this->assertSame('HELD', $this->row($q)->status);
         $this->assertSame('90000.00000000', $this->row($q)->provider_amount);
+        $this->assertSame('85500.00000000', $this->row($q)->credited_amount);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['duplicate']);
         $this->assertCount(3, $this->http->calls);
         list($d, $c) = $this->app->ledger_is_balanced(); $this->assertSame($d, $c);
-        $credits = $this->app->db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result();
-        $this->assertCount(1, $credits);
+        $this->assertCount(0, $this->app->db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
+        $payout = $this->app->Prestmit_payout_model->for_sale($q->id);
+        $this->assertNotNull($payout, 'every settled trade leaves exactly one bank obligation');
+        $this->assertSame('HELD', $payout->status);
+        $this->assertSame('85500.00000000', $payout->amount);
+        $this->assertSame('CUSTOMER', $payout->kind);
+        $this->assertNull($payout->bank_account_id, 'no account was captured — nothing may be substituted');
+        $this->assertCount(1, $this->app->db->get('prestmit_payouts')->result());
+        // The seller is told the payout is held, exactly once.
+        $notes = $this->app->db->where('user_id', $this->user->id)
+            ->where('type', 'giftcard.sale_held')->get('notifications')->result();
+        $this->assertCount(1, $notes);
+        $this->assertStringContainsString($q->public_id, $notes[0]->body);
     }
     public function testLowerActualProceedsReducePayoutAndChangedMarginCannotRepriceSale() {
         $q = $this->dispatch();
         $this->app->config->set_item('prestmit_sell_margin_percent', '50');
         $this->status('COMPLETED', '80000');
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('76000.00000000', $this->app->balance($this->user));
+        // The reduced proceeds (margin frozen on the quote) land on the held
+        // obligation, never in a wallet.
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('76000.00000000', $this->row($q)->credited_amount);
+        $this->assertSame('76000.00000000', $this->app->Prestmit_payout_model->for_sale($q->id)->amount);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
     }
     public function testHighProviderAmountCannotExceedCustomerQuote() {
         $q = $this->dispatch(); $this->status('COMPLETED', '1000000');
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('85500.00000000', $this->row($q)->credited_amount);
+        $this->assertSame('85500.00000000', $this->app->Prestmit_payout_model->for_sale($q->id)->amount);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
     }
     public function testInvalidCompletionAmountOrIdentityNeverCredits() {
         $q = $this->dispatch();
@@ -241,7 +263,11 @@ class GiftcardSellTest extends TestCase {
         $this->app->db->where('id', $this->provider->id)->update('providers', array('status' => 'INACTIVE'));
         $this->status();
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('CREDITED', $this->row($q)->status);
+        // Settlement still runs with selling disabled — as a held bank
+        // obligation (no account was captured), never as a wallet credit.
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertNotNull($this->app->Prestmit_payout_model->for_sale($q->id));
     }
     public function testEnvironmentSwitchCannotReconcileAgainstWrongAccount() {
         $q = $this->dispatch();
@@ -255,16 +281,20 @@ class GiftcardSellTest extends TestCase {
         $this->assertFalse($this->app->giftcardsellservice->dispatch($q->id, $this->user->id)['ok']);
         $this->assertSame('REJECTED', $this->row($q)->status);
     }
-    public function testLedgerFailureRollsBackSettlementAndCanBeRetried() {
+    public function testObligationWriteFailureRollsBackSettlementAndCanBeRetried() {
         $q = $this->dispatch(); $this->status();
-        $original = $this->app->ledgerservice;
-        $this->app->ledgerservice = new GiftcardSellFailingLedger();
+        $original = $this->app->Prestmit_payout_model;
+        $this->app->Prestmit_payout_model = new GiftcardSellFailingPayout();
         $this->assertFalse($this->app->giftcardsellservice->reconcile($q->id)['ok']);
+        // No obligation row, no sale change, no wallet movement: all or nothing.
         $this->assertSame('PENDING', $this->row($q)->status);
         $this->assertSame('0.00000000', $this->app->balance($this->user));
-        $this->app->ledgerservice = $original; $this->status();
+        $this->assertCount(0, $this->app->db->get('prestmit_payouts')->result());
+        $this->app->Prestmit_payout_model = $original; $this->status();
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertCount(1, $this->app->db->get('prestmit_payouts')->result());
     }
     public function testFailedPollCannotStarveTheNextSaleInSmallCronBatches() {
         $first = $this->dispatch();
@@ -302,10 +332,12 @@ class GiftcardSellTest extends TestCase {
         $this->assertFalse($res['ok']);
         $this->assertSame('PENDING', $this->row($q)->status);
         $this->assertSame('0.00000000', $this->app->balance($this->user));
-        $this->assertCount(0, $db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
+        $this->assertCount(0, $db->get('prestmit_payouts')->result());
         $this->app->db = $db; $this->status();
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertCount(1, $db->get('prestmit_payouts')->result());
     }
     public function testFailedSettlementCommitCannotReportSuccessAndCanBeRetried() {
         $q = $this->dispatch(); $this->status();
@@ -315,11 +347,12 @@ class GiftcardSellTest extends TestCase {
         $this->assertFalse($res['ok']);
         $this->assertSame('PENDING', $this->row($q)->status);
         $this->assertSame('0.00000000', $this->app->balance($this->user));
-        $this->assertCount(0, $db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
+        $this->assertCount(0, $db->get('prestmit_payouts')->result());
         $this->app->db = $db; $this->status();
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
-        $this->assertCount(1, $db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertCount(1, $db->get('prestmit_payouts')->result());
     }
     public function testCronOnlyReconcilesSubmittedSales() {
         $q = $this->dispatch(); $this->status();
@@ -327,7 +360,8 @@ class GiftcardSellTest extends TestCase {
         $result = $this->app->cronworkers->giftcard_sales();
         $this->assertSame(1, $result['processed']);
         $this->assertSame(0, $result['failed']);
-        $this->assertSame('CREDITED', $this->row($q)->status);
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
     }
     public function testFalseAuditResultRollsBackSettlementAndCanBeRetried() {
         $q = $this->dispatch(); $this->status();
@@ -336,11 +370,12 @@ class GiftcardSellTest extends TestCase {
         $this->assertFalse($this->app->giftcardsellservice->reconcile($q->id)['ok']);
         $this->assertSame('PENDING', $this->row($q)->status);
         $this->assertSame('0.00000000', $this->app->balance($this->user));
-        $this->assertCount(0, $this->app->db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
+        $this->assertCount(0, $this->app->db->get('prestmit_payouts')->result());
         $this->app->Audit_log_model = $audit; $this->status();
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
-        $this->assertCount(1, $this->app->db->where('action', 'giftcard.sale.credited')->get('audit_logs')->result());
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertCount(1, $this->app->db->where('action', 'giftcard.sale.held')->get('audit_logs')->result());
     }
     public function testFailedAuditCannotAcceptADigitalSubmission() {
         $q = $this->quote(); $audit = $this->app->Audit_log_model;
@@ -500,17 +535,19 @@ class GiftcardSellTest extends TestCase {
         $this->app->giftcardimagestore = new GiftcardSellImageIntake($store, array($item));
         return array($res['sale'], $store, $item);
     }
-    public function testAuditFailureAfterLedgerWriteRollsBackCreditAndSaleTogether() {
+    public function testAuditFailureAfterObligationWriteRollsBackObligationAndSaleTogether() {
         $q = $this->dispatch(); $this->status();
         $original = $this->app->Audit_log_model;
         $this->app->Audit_log_model = new GiftcardSellExplodingAudit();
         $this->assertFalse($this->app->giftcardsellservice->reconcile($q->id)['ok']);
         $this->assertSame('PENDING', $this->row($q)->status);
         $this->assertSame('0.00000000', $this->app->balance($this->user));
-        $this->assertCount(0, $this->app->db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
+        $this->assertCount(0, $this->app->db->get('prestmit_payouts')->result());
         $this->app->Audit_log_model = $original; $this->status();
         $this->assertTrue($this->app->giftcardsellservice->reconcile($q->id)['ok']);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertCount(1, $this->app->db->get('prestmit_payouts')->result());
     }
     public function testProductionRejectsSandboxButAllowsApprovedLiveUrl() {
         $this->assertFalse(PrestmitAdapter::environment_allows_url(PrestmitAdapter::SANDBOX_URL, 'production'));
@@ -549,10 +586,15 @@ class GiftcardSellTest extends TestCase {
         $this->assertSame('0.00000000', $this->app->balance($this->user));
         $this->status();
         $this->assertSame(200, $this->app->prestmitwebhookservice->receive($this->provider->id, $raw, $signature)['status']);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+        // The webhook's authority settles into ONE held obligation capped at
+        // the customer's quote — the wallet is never touched.
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('85500.00000000', $this->row($q)->credited_amount);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
         $this->assertSame(200, $this->app->prestmitwebhookservice->receive($this->provider->id, $raw, $signature)['status']);
         $this->assertCount(4, $this->http->calls);
-        $this->assertCount(1, $this->app->db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
+        $this->assertCount(1, $this->app->db->get('prestmit_payouts')->result());
+        $this->assertCount(0, $this->app->db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
     }
     public function testWebhookAuthenticationUsesRawBodyAndProviderSpecificSecret() {
         $q = $this->dispatch();
@@ -656,8 +698,8 @@ class GiftcardSellTest extends TestCase {
         $this->assertSame(1, $this->app->giftcardsellservice->purge_terminal());
         $this->assertNull($this->row($q)->code_encrypted);
         $this->assertNotNull($this->row($q)->code_fingerprint);
-        $this->assertSame('CREDITED', $this->row($q)->status);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+        $this->assertSame('HELD', $this->row($q)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
         $this->assertSame(0, $this->app->giftcardsellservice->purge_terminal());
     }
     public function testPartialPhysicalPurgeKeepsManifestForAnIdempotentCleanupRetry() {
@@ -706,7 +748,8 @@ class GiftcardSellTest extends TestCase {
         });
         $this->assertSame(0, $this->app->giftcardsellservice->purge_terminal());
         $this->assertNotNull($model->private_row($q->id)->code_encrypted);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+        $this->assertSame('HELD', $model->private_row($q->id)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
     }
     public function testRetentionNeverPurgesOldUnresolvedSubmissions() {
         $q = $this->dispatch();
@@ -750,7 +793,11 @@ class GiftcardSellTestHttp {
         return array_shift($this->queue);
     }
 }
-class GiftcardSellFailingLedger { public function credit(...$args) { return array('ok' => false); } }
+/** The bank-obligation write fails: settlement must roll back as a whole. */
+class GiftcardSellFailingPayout {
+    public function for_sale($sale_id) { return null; }
+    public function create(array $fields) { return null; }
+}
 
 class GiftcardSellExplodingAudit { public function record(...$args) { throw new RuntimeException('Audit unavailable'); } }
 

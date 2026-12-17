@@ -42,10 +42,11 @@ class Giftcard_sales extends Admin_Controller {
         $this->result($this->giftcardsellservice->reject($sale->id, $this->current_user->id), 'Unsubmitted sale declined.');
     }
     public function reconcile($public_id) {
-        // This action may credit a wallet: STAFF's manage permission alone is not enough.
+        // This action may queue real money owed to a customer: STAFF's manage
+        // permission alone is not enough.
         $sale = $this->guard($public_id, 'giftcards.refund');
         $this->result($this->giftcardsellservice->reconcile($sale->id, $this->current_user->id),
-            'Provider status checked. Wallet credits require verified completion; unknown trades remain pending.');
+            'Provider status checked. Verified completions queue a bank payout (or hold it when no usable account is captured); unknown trades remain pending.');
     }
     private function guard($public_id, $permission) {
         if ($this->input->method(true) !== 'POST') show_404();

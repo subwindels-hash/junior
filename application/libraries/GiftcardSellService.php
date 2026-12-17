@@ -39,18 +39,11 @@ class GiftcardSellService {
         if ($today >= 20) return $this->err('Daily gift-card quote limit reached. Please contact support.');
         $provider = $this->provider();
         if (!$provider) return $this->err('The configured NGN sell provider is unavailable.');
-        // WALLET: spending credit (default). BANK: proceeds are paid to the
-        // seller's verified bank account by PrestmitPayoutService and never
-        // enter the wallet, so the deposit wallet stays non-withdrawable.
-        $method = is_scalar($input['payout_method'] ?? null) && $input['payout_method'] !== '' ? strtoupper((string)$input['payout_method']) : 'WALLET';
-        if (!in_array($method, array('WALLET', 'BANK'), true)) return $this->err('Choose wallet credit or bank transfer.');
-        $account = null;
-        if ($method === 'BANK') {
-            $this->ci->load->library('PrestmitPayoutService');
-            if (!$this->ci->prestmitpayoutservice->customer_enabled()) return $this->err('Bank payouts are not available. Choose wallet credit.');
-            $account = $this->ci->prestmitpayoutservice->active_account($user->id);
-            if (!$account || (int)$account->provider_id !== (int)$provider->id) return $this->err('Add and verify your payout bank account first.');
-        }
+        // One settlement path: bank transfer to the account captured now.
+        // The wallet option is gone — proceeds never enter a wallet, and a
+        // quote never depends on a verified account (settlements without a
+        // usable captured account become HELD for staff resolution).
+        $this->ci->load->library('PrestmitPayoutService');
         $wallet = $this->ci->Wallet_model->for_user($user->id);
         if (!$wallet || $wallet->currency !== 'NGN') return $this->err('Selling currently requires an NGN wallet.');
         $res = $this->adapter($provider)->sell_catalogue($this->ci->config->item('prestmit_physical_enabled') === true);
@@ -66,9 +59,6 @@ class GiftcardSellService {
         $gross = bcmul($amount, (string)$chosen['rate'], 8);
         $estimated = $this->net($gross, $margin);
         if (!self::positive_decimal($estimated)) return $this->err('The quoted payout is invalid.');
-        if ($method === 'BANK' && PrestmitPayoutService::whole_naira($estimated) === null) {
-            return $this->err('Bank transfers need an estimated payout of at least ₦1,000. Choose wallet credit for smaller cards.');
-        }
         $fields = array(
             'public_id' => marvy_public_id(), 'user_id' => (int)$user->id, 'wallet_id' => $wallet->id,
             'provider_id' => $provider->id, 'provider_url' => rtrim($provider->api_url, '/'),
@@ -80,11 +70,17 @@ class GiftcardSellService {
             'status' => 'QUOTED', 'quote_expires_at' => gmdate('Y-m-d H:i:s', time() + 300),
             'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
         );
-        // The payout columns only exist after migration 047; a pre-047
-        // database keeps working as wallet-credit only (BANK is refused above).
+        // The payout columns only exist after migration 047. On a pre-047
+        // database the sale still saves (without settlement columns) and
+        // settlement refuses with a clear "run migration 047" error — it
+        // never falls back to a wallet credit.
         if ($this->ci->Giftcard_sale_model->payout_schema_ready()) {
-            $fields['payout_method'] = $method;
-            $fields['payout_bank_account_id'] = $account ? (int)$account->id : null;
+            $fields['payout_method'] = 'BANK';
+            // Capture the destination NOW: the settlement pays exactly this
+            // account or stays HELD. It never substitutes a later one.
+            $account = $this->ci->prestmitpayoutservice->active_account($user->id);
+            $fields['payout_bank_account_id'] = $account && (int)$account->provider_id === (int)$provider->id
+                ? (int)$account->id : null;
         }
         $row = $this->ci->Giftcard_sale_model->create($fields);
         if (!$row) return $this->err('Could not save this quote.');
@@ -214,7 +210,7 @@ class GiftcardSellService {
     public function reconcile($id, $actor_id = null) {
         $sale = $this->ci->Giftcard_sale_model->private_row($id);
         if (!$sale) return $this->err('Sale not found.');
-        if (in_array($sale->status, array('CREDITED', 'REJECTED', 'BANK_PAYOUT'), true)) return array('ok' => true, 'duplicate' => true);
+        if (in_array($sale->status, array('PAID', 'CREDITED', 'REJECTED', 'BANK_PAYOUT', 'HELD'), true)) return array('ok' => true, 'duplicate' => true);
         if (!in_array($sale->status, array('SUBMITTING', 'PENDING'), true)) return $this->err('This sale has not been submitted.');
         if (!$this->ci->Giftcard_sale_model->record_poll_attempt($id)) {
             return $this->err('Could not record the reconciliation attempt. Please retry later.');
@@ -245,38 +241,33 @@ class GiftcardSellService {
                     if (!self::positive_decimal((string)$res['amount']) || marvy_base_currency() !== $locked->currency) {
                         throw new RuntimeException('Completed trade has no valid settled NGN amount.');
                     }
-                    $wallet = $this->ci->db->query('SELECT * FROM wallets WHERE id=? FOR UPDATE', array($locked->wallet_id))->row();
-                    if (!$wallet || (int)$wallet->user_id !== (int)$locked->user_id || $wallet->currency !== $locked->currency) {
-                        throw new RuntimeException('The receiving wallet changed; manual reconciliation required.');
+                    if (!$this->ci->Giftcard_sale_model->payout_schema_ready()) {
+                        // No obligation table yet: refuse loudly and keep the
+                        // sale PENDING so the operator runs migration 047 and
+                        // reconciles again. Never settle into a wallet.
+                        throw new RuntimeException('payout tables missing — run migration 047 before settling this sale.');
                     }
                     $net = $this->net((string)$res['amount'], $locked->margin_percent);
                     // Customer agreed to a maximum quote; never issue an unexpectedly large credit.
                     if (bccomp($net, $locked->estimated_payout, 8) > 0) $net = $locked->estimated_payout;
                     if (!self::positive_decimal($net)) throw new RuntimeException('The settled payout is not positive.');
-                    $queued = array('queued' => false);
-                    if (($locked->payout_method ?? 'WALLET') === 'BANK') {
-                        // Throws on a failed queue write: the whole settlement rolls back.
-                        $this->ci->load->library('PrestmitPayoutService');
-                        $queued = $this->ci->prestmitpayoutservice->queue_for_sale($locked, $net);
-                    }
+                    // One obligation per sale, to the account captured at
+                    // quote. DUE when it is payable, HELD otherwise — there
+                    // is no wallet branch and no account substitution.
+                    $this->ci->load->library('PrestmitPayoutService');
+                    $queued = $this->ci->prestmitpayoutservice->queue_for_sale($locked, $net);
                     $fields['provider_amount'] = bcadd((string)$res['amount'], '0', 8);
-                    if (!empty($queued['queued'])) {
-                        // Bank payouts are whole naira; no wallet money moves here.
-                        $fields['credited_amount'] = bcadd((string)$queued['amount'], '0', 8);
-                        $fields['status'] = 'BANK_PAYOUT';
-                        $bank_label = $queued['payout']->bank_label ?? null;
+                    // Bank payouts are whole naira; no wallet money moves here.
+                    $fields['credited_amount'] = bcadd((string)$queued['amount'], '0', 8);
+                    $fields['status'] = $queued['status'] === 'DUE' ? 'BANK_PAYOUT' : 'HELD';
+                    $bank_label = $queued['payout']->bank_label ?? null;
+                    if ($fields['status'] === 'BANK_PAYOUT') {
                         $this->audit($actor_id, 'giftcard.sale.bank_payout_queued', $id,
                             array('amount' => $fields['credited_amount'], 'currency' => $locked->currency));
                     } else {
-                        // WALLET sales, and BANK sales that fell below ₦1,000 or lost
-                        // their verified account, are paid as spending credit.
-                        $credit = $this->ci->ledgerservice->credit($wallet->id, $net, 'GIFTCARD_SALE',
-                            'GiftcardSale', (string)$locked->id, 'giftcard-sale:'.$locked->public_id,
-                            array('sale' => $locked->public_id));
-                        if (empty($credit['ok'])) throw new RuntimeException('Wallet credit could not be completed.');
-                        $fields['credited_amount'] = $net;
-                        $fields['status'] = 'CREDITED';
-                        $this->audit($actor_id, 'giftcard.sale.credited', $id, array('amount' => $net, 'currency' => $locked->currency));
+                        $this->audit($actor_id, 'giftcard.sale.held', $id,
+                            array('amount' => $fields['credited_amount'], 'currency' => $locked->currency,
+                                'reason' => (string)($queued['reason'] ?? 'unresolved')));
                     }
                 }
             }
@@ -286,11 +277,13 @@ class GiftcardSellService {
         } catch (Throwable $e) {
             $this->ci->db->trans_rollback();
             // Only locally authored messages here; never append a provider body/code.
-            return $this->err('Sale could not be settled. Check provider identity, currency, amount and wallet configuration.');
+            return $this->err('Sale could not be settled. Check provider identity, currency and amount; a missing migration 047 must be run first.');
         }
         // Committed: tell the seller how it ended (never throws).
-        if (in_array($fields['status'] ?? '', array('CREDITED', 'BANK_PAYOUT', 'REJECTED'), true)) {
-            $this->notifier()->sale($locked, $fields['status'], $fields['credited_amount'] ?? null, $bank_label);
+        if (in_array($fields['status'] ?? '', array('CREDITED', 'BANK_PAYOUT', 'HELD', 'REJECTED'), true)) {
+            $this->notifier()->sale($locked, $fields['status'], $fields['credited_amount'] ?? null, $bank_label,
+                ($fields['status'] ?? '') === 'HELD'
+                    ? PrestmitPayoutService::hold_reason_text((string)($queued['reason'] ?? 'account_missing')) : null);
         }
         return array('ok' => true);
     }
@@ -308,7 +301,7 @@ class GiftcardSellService {
     public function purge_terminal($limit = 25) {
         $cutoff = gmdate('Y-m-d H:i:s', time() - 30 * 86400);
         $limit = max(1, min(100, (int)$limit));
-        $rows = $this->ci->db->select('id')->where_in('status', array('CREDITED', 'REJECTED', 'BANK_PAYOUT'))
+        $rows = $this->ci->db->select('id')->where_in('status', array('PAID', 'CREDITED', 'REJECTED', 'BANK_PAYOUT', 'HELD'))
             ->where('updated_at <', $cutoff)
             ->where('code_encrypted IS NOT NULL', null, false)->order_by('id', 'ASC')->limit($limit)->get('giftcard_sales')->result();
         $purged = 0;
@@ -317,7 +310,7 @@ class GiftcardSellService {
             $changed = false;
             try {
                 $sale = $this->ci->Giftcard_sale_model->lock_for_update($row->id);
-                if ($sale && in_array($sale->status, array('CREDITED', 'REJECTED', 'BANK_PAYOUT'), true)
+                if ($sale && in_array($sale->status, array('PAID', 'CREDITED', 'REJECTED', 'BANK_PAYOUT', 'HELD'), true)
                     && $sale->updated_at < $cutoff && $sale->code_encrypted !== null) {
                     $this->audit(null, 'giftcard.sale.secrets_purged', $sale->id);
                     if (($sale->card_form ?? 'Ecode') === 'Physical') {
