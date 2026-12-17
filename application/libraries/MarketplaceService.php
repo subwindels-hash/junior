@@ -319,7 +319,12 @@ class MarketplaceService {
                 if (strtoupper((string)$listing->product_type) === 'DIGITAL') {
                     try {
                         $this->ci->load->library('ShopDeliveryService');
-                        $this->ci->shopdeliveryservice->provision($order, $listing);
+                        $delivery = $this->ci->shopdeliveryservice->provision($order, $listing);
+                        if (empty($delivery['ok']) || !empty($delivery['skipped'])) {
+                            // Payment has already succeeded. Keep the order paid;
+                            // never turn a missing delivery into an automatic refund.
+                            log_message('error', 'Marketplace digital access requires staff recovery for order '.$order->public_id);
+                        }
                     } catch (Throwable $e) {
                         log_message('error', 'marketplace digital fulfilment failed for order '.$order->public_id.': '.$e->getMessage());
                     }

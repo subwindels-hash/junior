@@ -469,6 +469,17 @@ class Marketplace extends Admin_Controller {
         redirect('admin/marketplace/orders/'.$public_id);
     }
 
+    /** Retry an existing paid digital order without any payment or new order. */
+    public function retry_digital($public_id) {
+        $this->post_only();
+        $this->require_perm('marketplace.manage');
+        $this->load->library('ShopDeliveryService');
+        $res = $this->shopdeliveryservice->retry_paid_delivery($public_id, $this->current_user->id,
+            $this->input->post('reason', true), $this->request_id);
+        $this->flash_result($res, empty($res['created']) ? 'Access already exists; no duplicate was created.' : 'Digital access granted; no new payment was taken.');
+        redirect('admin/marketplace/orders/'.$public_id);
+    }
+
     public function reveal($public_id) {
         $this->post_only();
         $this->require_perm('marketplace.reveal');

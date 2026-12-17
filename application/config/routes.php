@@ -315,6 +315,7 @@ $route['admin/shop/carts'] = 'admin/shop/carts';
 $route['admin/shop/carts/(:any)/remove'] = 'admin/shop/remove_cart_line/$1';
 $route['admin/shop/carts/(:any)/clear'] = 'admin/shop/clear_cart/$1';
 $route['admin/marketplace/orders/(:any)/deliver'] = 'admin/marketplace/deliver/$1';
+$route['admin/marketplace/orders/(:any)/retry-digital'] = 'admin/marketplace/retry_digital/$1';
 $route['admin/marketplace/orders/(:any)/reveal'] = 'admin/marketplace/reveal/$1';
 $route['admin/marketplace/orders/(:any)/resolve'] = 'admin/marketplace/resolve/$1';
 $route['admin/marketplace/orders/(:any)/hold'] = 'admin/marketplace/hold/$1';

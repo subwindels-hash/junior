@@ -215,6 +215,76 @@ class MarketplaceFulfilmentTest extends TestCase
 
     /* ================= a refund takes the goods back too ================= */
 
+    public function testPaidDigitalRecoveryGrantsOnceWithoutAnotherCharge() {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('operator', 'operator@x.test');
+        $listing = $this->listing($app, true);
+        $app->db->where('listing_id', $listing->id)->update('digital_products', array('download_url' => 'https://example.test/file'));
+        $bought = $this->buy($app, $buyer, $listing);
+        $this->assertTrue($bought['ok']);
+        $order = $bought['order'];
+        $app->db->where('marketplace_order_id', $order->id)->delete('digital_deliveries');
+        $balance = $app->balance($buyer);
+        $before_orders = count($app->db->get('marketplace_orders')->result());
+        $before_transactions = count($app->db->get('wallet_transactions')->result());
+        $result = $app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, 'Restore missing delivery', 'recovery-test');
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $this->assertTrue($result['created']);
+        $this->assertCount(1, $app->db->where('marketplace_order_id', $order->id)->get('digital_deliveries')->result());
+        $this->assertSame($balance, $app->balance($buyer));
+        $this->assertCount($before_transactions, $app->db->get('wallet_transactions')->result());
+        $this->assertCount($before_orders, $app->db->get('marketplace_orders')->result());
+        $again = $app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, 'Confirm recovery');
+        $this->assertTrue($again['ok']);
+        $this->assertFalse($again['created']);
+        $this->assertCount(1, $app->db->where('marketplace_order_id', $order->id)->get('digital_deliveries')->result());
+        $this->assertCount(2, $app->db->where('action', 'shop.download.recovery')->get('audit_logs')->result());
+    }
+    public function testDigitalRecoveryRefusesUnpaidRefundedAndRevokedOrders() {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('operator', 'operator@x.test');
+        $listing = $this->listing($app, true);
+        $app->db->where('listing_id', $listing->id)->update('digital_products', array('download_url' => 'https://example.test/file'));
+        $bought = $this->buy($app, $buyer, $listing);
+        $order = $bought['order'];
+        $this->assertFalse($app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, '')['ok']);
+        $app->db->where('marketplace_order_id', $order->id)->update('digital_deliveries', array('revoked' => 1));
+        $this->assertFalse($app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, 'Restore')['ok']);
+        $app->db->where('marketplace_order_id', $order->id)->delete('digital_deliveries');
+        $app->db->where('id', $order->service_transaction_id)->update('service_transactions', array('status' => 'PENDING'));
+        $this->assertFalse($app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, 'Restore')['ok']);
+        $app->db->where('id', $order->service_transaction_id)->update('service_transactions', array('status' => 'PROCESSING', 'wallet_transaction_id' => null));
+        $this->assertFalse($app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, 'Restore')['ok']);
+        $app->db->where('id', $order->id)->update('marketplace_orders', array('status' => 'REFUNDED'));
+        $this->assertFalse($app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, 'Restore')['ok']);
+        $this->assertCount(0, $app->db->where('marketplace_order_id', $order->id)->get('digital_deliveries')->result());
+    }
+    public function testDigitalRecoveryRollsBackWhenAuditFails() {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('operator', 'operator@x.test');
+        $listing = $this->listing($app, true);
+        $app->db->where('listing_id', $listing->id)->update('digital_products', array('download_url' => 'https://example.test/file'));
+        $order = $this->buy($app, $buyer, $listing)['order'];
+        $app->db->where('marketplace_order_id', $order->id)->delete('digital_deliveries');
+        $before = $app->balance($buyer);
+        $app->Audit_log_model = new DigitalRecoveryFailingAudit();
+        $this->assertFalse($app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, 'Recovery')['ok']);
+        $this->assertCount(0, $app->db->where('marketplace_order_id', $order->id)->get('digital_deliveries')->result());
+        $this->assertSame($before, $app->balance($buyer));
+    }
+
+    public function testDigitalRecoveryRefusesMissingFile() {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('operator', 'operator@x.test');
+        $listing = $this->listing($app, true);
+        $order = $this->buy($app, $buyer, $listing)['order'];
+        $app->db->where('marketplace_order_id', $order->id)->delete('digital_deliveries');
+        $res = $app->shopdeliveryservice->retry_paid_delivery($order->public_id, $staff->id, 'Fix missing file');
+        $this->assertFalse($res['ok']);
+        $this->assertStringContainsString('not available', $res['error']);
+        $this->assertCount(0, $app->db->where('marketplace_order_id', $order->id)->get('digital_deliveries')->result());
+    }
+
     public function testRefundingADigitalOrderRevokesTheDownload()
     {
         list($app, $buyer) = $this->app();
@@ -285,4 +355,8 @@ class MarketplaceFulfilmentTest extends TestCase
         $this->assertStringContainsString('revoke_for_order', $marketplace,
             'a refund must take the goods back as well as return the money');
     }
+}
+
+class DigitalRecoveryFailingAudit {
+    public function record(...$args) { return false; }
 }

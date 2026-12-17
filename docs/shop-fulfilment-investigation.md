@@ -26,3 +26,7 @@ This describes the code in this repository, not a verified diagnosis of a partic
 ## Incident handling pending access
 
 Find the provider transaction and compare it with the matching local payment transaction, its verified status, wallet ledger credit, any marketplace transaction/order and delivery grant. If the order exists and is genuinely paid, repair that existing entitlement under a reviewed, audited recovery procedure. If only a deposit exists, do not guess the purchased item, the amount already spent, or the customer's intended address/cart; reconcile and agree a safe recovery based on the actual records. Do not create a second provider charge.
+
+## Implemented recovery slice (not gateway repair)
+
+Staff with `marketplace.manage` can use **Retry digital access** on an existing digital marketplace order. The action requires a reason and commits its audit entry and missing delivery together, under the order lock. It checks the recorded order and linked wallet-debit transaction, requires a configured valid external link or an existing stored file, does not create a charge or order, and does not restore revoked access. Existing access is not duplicated. The separate notification attempt happens after commit and is not yet a durable outbox; it is not evidence of email receipt. This action cannot verify a payment provider or create an order from a session-only deposit, and must not be used as a substitute for reconciling the actual incident.
