@@ -74,7 +74,10 @@ class Checkout extends MY_Controller {
             }
         }
 
-        $check = $this->shopcheckoutservice->quote($user->id, array(), true);
+        $requested_method = $this->input->get('shipping_method', true);
+        $quote_input = $requested_method !== null && $requested_method !== ''
+            ? array('shipping_method' => $requested_method) : array();
+        $check = $this->shopcheckoutservice->quote($user->id, $quote_input, true);
         if (empty($check['ok'])) {
             $this->session->set_flashdata('error', $check['error']);
             return redirect('cart');
@@ -92,6 +95,7 @@ class Checkout extends MY_Controller {
             'selected_address' => (string)$this->session->flashdata('checkout_selected_address'),
             'delivery_instructions' => (string)$this->session->flashdata('checkout_delivery_instructions'),
             'shipping_methods' => $this->Shipping_method_model->active_for_currency(marvy_base_currency()),
+            'displayed_quote_fingerprint' => ShopCheckoutService::quote_fingerprint($check['view']),
             'checkout_token' => bin2hex(random_bytes(16)),
             'payment_methods' => $methods,
             'pay_currency' => $pay_currency,
@@ -169,9 +173,21 @@ class Checkout extends MY_Controller {
             }
         }
 
+        $post = $this->input->post(null, true);
+        $post = is_array($post) ? $post : array();
+        $quoted = $this->shopcheckoutservice->quote($user->id, $post);
+        $displayed = $post['displayed_quote_fingerprint'] ?? null;
+        if (empty($quoted['ok'])) {
+            $this->session->set_flashdata('error', $quoted['error']);
+            return redirect('checkout');
+        }
+        if (!is_string($displayed) || !hash_equals(ShopCheckoutService::quote_fingerprint($quoted['view']), $displayed)) {
+            $this->session->set_flashdata('error', 'Your order or shipping quote changed. Review the updated total before paying. No payment was started.');
+            return redirect('checkout');
+        }
         $chosen = trim((string)$this->input->post('payment_channel', true));
         if ($chosen === '' || $chosen === 'wallet') {
-            $res = $this->shopcheckoutservice->checkout($user, $this->input->post(null, true));
+            $res = $this->shopcheckoutservice->checkout($user, $post, null, null, $displayed);
             if (empty($res['ok'])) {
                 $this->session->set_flashdata('error', $res['error']);
                 return redirect('checkout');
@@ -179,7 +195,7 @@ class Checkout extends MY_Controller {
             return $this->finish_checkout($res);
         }
 
-        return $this->place_via_gateway($chosen, $user);
+        return $this->place_via_gateway($chosen, $user, $displayed);
     }
 
     /** Save the inline address independently of a shipping quote or payment. */
@@ -209,7 +225,7 @@ class Checkout extends MY_Controller {
      * Collect the order total via a card/bank/ATM gateway deposit, then
      * auto-complete the checkout after the deposit is confirmed.
      */
-    private function place_via_gateway($method_code, $user = null) {
+    private function place_via_gateway($method_code, $user = null, $displayed = null) {
         if (!$user) $user = $this->current_user();
         $quote = $this->shopcheckoutservice->quote($user->id, $this->input->post(null, true));
         if (empty($quote['ok'])) {
@@ -217,6 +233,10 @@ class Checkout extends MY_Controller {
             return redirect('checkout');
         }
         $view = $quote['view'];
+        if (!is_string($displayed) || !hash_equals(ShopCheckoutService::quote_fingerprint($view), $displayed)) {
+            $this->session->set_flashdata('error', 'Your order or shipping quote changed. Review the updated total before paying. No payment was started.');
+            return redirect('checkout');
+        }
 
         $method = $this->valid_checkout_method($method_code);
         if (!$method) {

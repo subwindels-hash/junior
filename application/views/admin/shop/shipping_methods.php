@@ -6,7 +6,7 @@ $csrf = function () {
 ?>
 <div class="row justify-between mb-4">
   <div><h2 class="mb-0" style="font-size:1.4rem;font-weight:600">Shipping methods</h2>
-  <p class="muted text-sm">Offered to customers checking out with a physical item.</p></div>
+  <p class="muted text-sm">Create flat-rate methods offered to all destinations for physical orders. No courier integration is required. Location restrictions are not supported yet.</p></div>
   <a class="btn btn-ghost btn-sm" href="<?=site_url('admin/shop')?>">← Shop</a>
 </div>
 
@@ -40,9 +40,9 @@ $csrf = function () {
   <form method="post" action="<?=site_url('admin/shop/shipping-methods/save')?>" class="stack">
     <?=$csrf()?>
     <label class="field"><span class="label">Name</span><input class="input" name="name" required maxlength="120" placeholder="Standard shipping"></label>
-    <label class="field"><span class="label">Carrier</span><input class="input" name="carrier" maxlength="80" placeholder="DHL"></label>
+    <label class="field"><span class="label">Carrier</span><input class="input" name="carrier" maxlength="80" placeholder="Optional delivery partner"></label>
     <div class="row" style="gap:.75rem">
-      <label class="field" style="flex:1"><span class="label">Price</span><input class="input mono" type="number" step="0.01" min="0" name="price" required value="0"></label>
+      <label class="field" style="flex:1"><span class="label">Flat rate per order (<?=htmlspecialchars(marvy_base_currency())?>)</span><input class="input mono" type="number" step="0.01" min="0" name="price" required value="0"></label>
       <label class="field" style="flex:1"><span class="label">Min days</span><input class="input mono" type="number" min="0" name="estimated_days_min"></label>
       <label class="field" style="flex:1"><span class="label">Max days</span><input class="input mono" type="number" min="0" name="estimated_days_max"></label>
     </div>

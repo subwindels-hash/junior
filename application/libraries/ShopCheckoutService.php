@@ -161,11 +161,17 @@ class ShopCheckoutService {
      *
      * @return array{ok:bool, orders?:object[], error?:string, code?:string}
      */
-    public function checkout($user, array $input, $expected_quote = null, $expected_address = null) {
+    public function checkout($user, array $input, $expected_quote = null, $expected_address = null, $reviewed_quote = null) {
         $user_id = is_object($user) ? (int)$user->id : (int)$user;
         $quoted = $this->quote($user_id, $input);
         if (empty($quoted['ok'])) return $quoted;
         $view = $quoted['view'];
+        // A pre-payment page review checks only the quote, not a gateway's
+        // separately captured destination evidence. Never treat this as a price lock.
+        if ($reviewed_quote !== null && (!is_string($reviewed_quote)
+            || !hash_equals($reviewed_quote, self::quote_fingerprint($view)))) {
+            return $this->err('QUOTE_CHANGED', 'Your order or shipping quote changed. Review the updated total before paying. No payment was started.');
+        }
         // Only the server-side gateway-return flow passes this argument. Do
         // not buy a changed cart with money credited for a different quote.
         if ($expected_quote !== null && (!is_string($expected_quote)

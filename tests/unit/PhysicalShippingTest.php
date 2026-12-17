@@ -379,7 +379,9 @@ class PhysicalShippingTest extends TestCase
     {
         $controller = file_get_contents(self::$root.'/application/controllers/Checkout.php');
         $view = file_get_contents(self::$root.'/application/views/public/shop/checkout.php');
-        $this->assertStringContainsString('quote($user->id, array(), true)', $controller);
+        $this->assertStringContainsString('quote($user->id, $quote_input, true)', $controller);
+        $this->assertStringContainsString('displayed_quote_fingerprint', $controller);
+        $this->assertStringContainsString('Update shipping and total', $view);
         $this->assertStringContainsString('function save_address()', $controller);
         $this->assertStringContainsString("input->method(true) !== 'POST'", $controller);
         $this->assertStringContainsString("site_url('checkout/save-address')", $view);
@@ -610,6 +612,37 @@ class PhysicalShippingTest extends TestCase
         $this->assertTrue($other_result['ok']);
         $this->assertFalse($first['deposit_key'] === $other_result['deposit_key']);
         $this->assertCount(0, $app->rows('marketplace_orders'));
+    }
+
+    public function testReviewedFlatRateIsReflectedInTotalAndChangedRateIsNotCharged()
+    {
+        list($app, $buyer) = $this->app();
+        $item = $this->listing($app);
+        $this->assertTrue($app->cartservice->add($buyer->id, $item->public_id, 1)['ok']);
+        $id = $app->Shipping_method_model->create(array('name'=>'Express', 'carrier'=>null,
+            'price'=>'3500.00000000', 'currency'=>'NGN', 'is_active'=>1, 'sorting'=>1));
+        $method = $app->db->where('id', $id)->get('shipping_methods')->row();
+        $input = array('shipping_method'=>$method->public_id,
+            'shipping_address_id'=>$app->__physical_checkout['address']->public_id,
+            'idempotency_key'=>'reviewed-flat-rate-test');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        $this->assertTrue($quote['ok']);
+        $this->assertSame('3500.00000000', $quote['view']['shipping_cost']);
+        $this->assertSame('4500.00000000', $quote['view']['total']);
+        $fingerprint = ShopCheckoutService::quote_fingerprint($quote['view']);
+        $before = $app->balance($buyer);
+        $app->Shipping_method_model->update_fields($id, array('price'=>'4000.00000000'));
+        $changed = $app->shopcheckoutservice->checkout($buyer, $input, null, null, $fingerprint);
+        $this->assertSame('QUOTE_CHANGED', $changed['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $updated = $app->shopcheckoutservice->quote($buyer->id, $input);
+        $this->assertSame('5000.00000000', $updated['view']['total']);
+        $result = $app->shopcheckoutservice->checkout($buyer, $input, null, null,
+            ShopCheckoutService::quote_fingerprint($updated['view']));
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $this->assertSame('45000.00000000', $app->balance($buyer));
+        $this->assertSame('4000.00000000', $result['orders'][0]->shipping_cost);
     }
 
     public function testGatewayQuoteGuardRefusesChangedCartAndPricesWithoutCharging()
