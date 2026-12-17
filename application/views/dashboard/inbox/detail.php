@@ -27,6 +27,10 @@
     <?=htmlspecialchars((string)$msg->body_text)?>
   </div>
 
+  <?php if (!empty($download_delivery_id)): ?>
+  <p class="mt-4"><a class="btn btn-primary btn-sm" href="<?=htmlspecialchars(site_url('dashboard/downloads/'.$download_delivery_id))?>">View protected download</a></p>
+  <?php endif; ?>
+
   <?php if (!empty($msg->body_html)): ?>
   <details class="mt-4">
     <summary class="cursor-pointer muted text-sm">Original HTML (reference only — not rendered)</summary>

@@ -45,6 +45,7 @@ $route['downloads/file'] = 'downloads/file';
 $route['support/attachment/(:any)'] = 'attachment/ticket/$1';
 $route['dashboard/downloads'] = 'dashboard/downloads/index';
 $route['dashboard/downloads/(:any)/link'] = 'dashboard/downloads/link/$1';
+$route['dashboard/downloads/(:any)'] = 'dashboard/downloads/detail/$1';
 $route['pricing'] = 'home/pricing';
 $route['about'] = 'home/about';
 $route['faq'] = 'home/faq';

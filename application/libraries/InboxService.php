@@ -492,6 +492,26 @@ class InboxService {
      *
      * @return int|null  the new row's id, or NULL when refused or a duplicate
      */
+    /**
+     * Recover an internally generated download pointer only for the message's
+     * owner and its associated order. Imported mail cannot create trusted
+     * links merely by writing a URL in its body.
+     */
+    public function delivery_link_for_user($message, $user_id) {
+        try {
+            if (!$message || $message->owner_type !== 'USER' || (int)$message->owner_id !== (int)$user_id
+                || !preg_match('~(?:^|\n)Secure download: [^\s]+/dashboard/downloads/([A-Za-z0-9]{26})(?:\r?\n|$)~', (string)$message->body_text, $m)) return null;
+            $this->ci->load->model('Digital_delivery_model');
+            $delivery = $this->ci->Digital_delivery_model->find_by_public_id($m[1]);
+            if (!$delivery || (int)$delivery->user_id !== (int)$user_id || empty($message->dedupe_key)) return null;
+            $expected = hash('sha256', 'src:shopdlv:'.(int)$delivery->marketplace_order_id);
+            return hash_equals($expected, (string)$message->dedupe_key) ? (string)$delivery->public_id : null;
+        } catch (Throwable $e) {
+            log_message('error', 'Inbox download link lookup failed.');
+            return null;
+        }
+    }
+
     public function deliver($owner_type, $owner_id, $to_email, $from_name, $from_email,
                             $subject, $body_text, $dedupe_source) {
         $to   = strtolower(trim((string) $to_email));

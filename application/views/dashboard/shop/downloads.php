@@ -36,6 +36,7 @@ $csrf = '<input type="hidden" name="'.htmlspecialchars($this->security->get_csrf
           <?php if ($is_external): ?>
             <span class="mono"><?=htmlspecialchars($file_label)?></span>
             <div class="muted">External download link</div>
+            <a href="<?=site_url('dashboard/downloads/'.$d->public_id)?>">View download details</a>
           <?php else: ?>
             <span class="mono"><?=htmlspecialchars($file_label)?></span>
             <div class="muted"><?=number_format($size_bytes / 1048576, 2)?> MB</div>
