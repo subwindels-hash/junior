@@ -322,12 +322,14 @@ class ShopDeliveryService {
      * download link). Returns an error array rather than streaming/redirecting
      * on any failure — the caller (controller) decides how to render that.
      */
-    public function resolve_download($token, $ip) {
+    public function resolve_download($token, $ip, $user_id) {
         $payload = $this->ci->signedtoken->verify($token, 'shop.download');
         if (!$payload) return array('ok' => false, 'error' => 'This download link is invalid or has expired.', 'code' => 'BAD_TOKEN');
 
         $delivery = $this->ci->Digital_delivery_model->find_public($payload['sub']);
-        if (!$delivery) return array('ok' => false, 'error' => 'Download not found.', 'code' => 'NOT_FOUND');
+        if (!$delivery || (int)$user_id <= 0 || (int)$delivery->user_id !== (int)$user_id) {
+            return array('ok' => false, 'error' => 'Download not found.', 'code' => 'NOT_FOUND');
+        }
         if ((int)$delivery->revoked === 1) {
             return array('ok' => false, 'error' => 'This download has been revoked.', 'code' => 'REVOKED');
         }

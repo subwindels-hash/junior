@@ -293,11 +293,13 @@ class MessagingTest extends TestCase
         $this->assertFalse($app->shopdeliveryservice->issue_link($delivery->public_id, $other->id)['ok']);
         $issued = $app->shopdeliveryservice->issue_link($delivery->public_id, $ada->id);
         $this->assertTrue($issued['ok']);
-        $resolved = $app->shopdeliveryservice->resolve_download($issued['token'], '127.0.0.1');
+        $this->assertSame('NOT_FOUND', $app->shopdeliveryservice->resolve_download($issued['token'], '127.0.0.1', $other->id)['code']);
+        $this->assertSame('NOT_FOUND', $app->shopdeliveryservice->resolve_download($issued['token'], '127.0.0.1', 0)['code']);
+        $resolved = $app->shopdeliveryservice->resolve_download($issued['token'], '127.0.0.1', $ada->id);
         $this->assertTrue($resolved['ok']);
         $this->assertSame($url, $resolved['redirect_url']);
         $app->db->where('id', $delivery->id)->update('digital_deliveries', array('revoked' => 1));
-        $this->assertSame('REVOKED', $app->shopdeliveryservice->resolve_download($issued['token'], '127.0.0.1')['code']);
+        $this->assertSame('REVOKED', $app->shopdeliveryservice->resolve_download($issued['token'], '127.0.0.1', $ada->id)['code']);
         $denied = $app->shopdeliveryservice->issue_link($delivery->public_id, $ada->id);
         $this->assertFalse($denied['ok']);
         $this->assertSame('REVOKED', $denied['code']);
@@ -305,6 +307,12 @@ class MessagingTest extends TestCase
         $this->assertNull($app->shopdeliveryservice->external_url_for_display($revoked, $ada->id));
         $this->assertTrue($app->shopdeliveryservice->provision($order, $listing)['ok']);
         $this->assertCount(1, $app->inboxservice->for_user($ada->id));
+    }
+
+    public function testFileEndpointRequiresTheAuthenticatedPurchaser() {
+        $controller = file_get_contents(self::$root.'/application/controllers/Downloads.php');
+        $this->assertStringContainsString('class Downloads extends Auth_Controller', $controller);
+        $this->assertStringContainsString("$".'this->current_user->id', $controller);
     }
 
     public function testUnsafeExternalUrlsAreRejected() {
