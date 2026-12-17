@@ -130,20 +130,32 @@ class PrestmitPayoutService {
         if ($verified['account_name'] === '') return $this->err('Prestmit did not resolve an account name, so this account cannot receive payouts.');
 
         $now = gmdate('Y-m-d H:i:s');
-        $row = $this->ci->Payout_bank_account_model->create(array(
-            'public_id' => $public_id, 'user_id' => (int)$user->id, 'provider_id' => (int)$provider->id,
-            'bank_code' => $bank_id, 'bank_name' => mb_substr($bank['name'], 0, 120),
-            'account_last4' => substr($account_number, -4),
-            'account_number_encrypted' => $this->ci->encryptionservice->encrypt($account_number),
-            'account_fingerprint' => $fingerprint,
-            'verified_name' => mb_substr($verified['account_name'], 0, 160),
-            'provider_bank_account_id' => $verified['id'], 'status' => 'VERIFIED',
-            'created_at' => $now, 'updated_at' => $now,
-        ));
-        if (!$row) return $this->err('Could not save the payout account.');
-        $this->ci->Payout_bank_account_model->retire_others($user->id, $row->id);
-        $this->ci->Audit_log_model->record((int)$user->id, 'payout.bank_account.verified', 'payout_bank_accounts',
-            $row->public_id, null, array('bank' => $row->bank_name, 'last4' => $row->account_last4));
+        $this->ci->load->library('BankVerificationService');
+        try {
+            if (!$this->ci->db->trans_begin()) throw new RuntimeException('Transaction unavailable');
+            if (!$this->ci->db->query('SELECT * FROM users WHERE id = ? FOR UPDATE', array((int)$user->id))->row()) throw new RuntimeException('User not found');
+            $row = $this->ci->Payout_bank_account_model->create(array(
+                'public_id' => $public_id, 'user_id' => (int)$user->id, 'provider_id' => (int)$provider->id,
+                'bank_code' => $bank_id, 'bank_name' => mb_substr($bank['name'], 0, 120),
+                'account_last4' => substr($account_number, -4),
+                'account_number_encrypted' => $this->ci->encryptionservice->encrypt($account_number),
+                'account_fingerprint' => $fingerprint,
+                'verified_name' => mb_substr($verified['account_name'], 0, 160),
+                'provider_bank_account_id' => $verified['id'], 'status' => 'VERIFIED',
+                'created_at' => $now, 'updated_at' => $now,
+            ));
+            if (!$row || !$this->ci->Payout_bank_account_model->retire_others($user->id, $row->id)
+                || !$this->ci->bankverificationservice->reset_after_save((int)$user->id, 'PROVIDER', (int)$row->id)) {
+                throw new RuntimeException('Could not save payout account');
+            }
+            if (!$this->ci->Audit_log_model->record((int)$user->id, 'payout.bank_account.verified', 'payout_bank_accounts',
+                $row->public_id, null, array('bank' => $row->bank_name, 'last4' => $row->account_last4))
+                || !$this->ci->db->trans_status() || !$this->ci->db->trans_commit()) throw new RuntimeException('Could not audit payout account');
+        } catch (Throwable $e) {
+            try { $this->ci->db->trans_rollback(); } catch (Throwable $ignored) {}
+            return $this->err('Could not save the payout account.');
+        }
+        $this->ci->bankverificationservice->notify_super_admins_after_save((int)$user->id);
         return array('ok' => true, 'account' => $row);
     }
 

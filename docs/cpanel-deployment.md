@@ -37,6 +37,10 @@ updates use the included release-specific upgrade files described below.
      (adds and backfills the purchase-order number)
    - 054 → `database/upgrade-055-payout-bank-verification.sql` → 055
      (adds bank review storage; it does not itself approve or block accounts)
+   - 055 → `database/upgrade-056-bank-review-permission.sql` → 056
+     (adds the bank-review permission without granting it to staff roles)
+   - 056 → `database/upgrade-057-payout-review-binding.sql` → 057
+     (adds nullable payout review-event bindings; no legacy payout is approved)
 
    Read each file's result and confirm the resulting migration version before
    proceeding; an out-of-sequence script deliberately does nothing. Older

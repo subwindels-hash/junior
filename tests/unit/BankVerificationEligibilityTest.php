@@ -48,6 +48,19 @@ class BankVerificationEligibilityTest extends TestCase {
         $this->app->db->where('id', $this->owner->id)->update('users', array('payout_account_name' => 'Another Name'));
         $this->assertNull($this->app->bankverificationservice->verified_destination($this->owner->id));
     }
+    public function testSavingTypedDetailsInvalidatesApprovalEvenIfReverted() {
+        $this->typedReview();
+        $this->app->library('PayoutService');
+        $svc = $this->app->payoutservice;
+        $input = array('bank_name' => 'Test Bank', 'account_number' => '0123456789', 'account_name' => 'Changed Name');
+        $this->assertTrue($svc->save_bank_details($this->owner, $input)['ok']);
+        $this->assertSame('PENDING', $this->app->db->get('payout_bank_verifications')->row()->status);
+        $this->assertNull($this->app->bankverificationservice->verified_destination($this->owner->id));
+        $input['account_name'] = 'Ada Seller';
+        $this->assertTrue($svc->save_bank_details($this->owner, $input)['ok']);
+        $this->assertNull($this->app->bankverificationservice->verified_destination($this->owner->id));
+        $this->assertCount(2, $this->app->db->where('action', 'ACCOUNT_SAVED')->get('payout_bank_verification_history')->result());
+    }
     public function testNonVerifiedStatusIsAlwaysBlocked() {
         $this->typedReview();
         foreach (array('PENDING', 'REQUIRES_REVIEW', 'REJECTED', 'REVOKED') as $status) {
@@ -135,6 +148,74 @@ class BankVerificationEligibilityTest extends TestCase {
         $this->assertCount(1, $this->app->db->where('type', 'bank_account.revoked')->get('notifications')->result());
         $this->assertCount(1, $this->app->db->where('type', 'bank_account.rejected')->get('notifications')->result());
     }
+    public function testAccountSaveNotifiesOnlyActiveSuperAdminsWithoutBankSecrets() {
+        $second = $this->app->register('second_super', 'second-super@example.test', 'Str0ng!pass1', 'SUPER_ADMIN');
+        $suspended = $this->app->register('suspended_super', 'suspended-super@example.test', 'Str0ng!pass1', 'SUPER_ADMIN');
+        $admin = $this->app->register('ordinary_admin', 'ordinary-admin@example.test', 'Str0ng!pass1', 'ADMIN');
+        $this->app->db->where('id', $suspended->id)->update('users', array('status' => 'SUSPENDED'));
+        $this->app->library('PayoutService');
+        $input = array('bank_name' => 'Private Bank', 'account_number' => '0123456789', 'account_name' => 'Ada Seller');
+        $this->assertTrue($this->app->payoutservice->save_bank_details($this->owner, $input)['ok']);
+        $notes = $this->app->db->where('type', 'bank_account.review_needed')->get('notifications')->result();
+        $this->assertCount(2, $notes);
+        $ids = array_map(function ($note) { return (int)$note->user_id; }, $notes);
+        $this->assertContains((int)$this->reviewer->id, $ids);
+        $this->assertContains((int)$second->id, $ids);
+        $this->assertNotContains((int)$suspended->id, $ids);
+        $this->assertNotContains((int)$admin->id, $ids);
+        foreach ($notes as $note) {
+            $this->assertStringNotContainsString('0123456789', json_encode($note));
+            $this->assertStringNotContainsString('Ada Seller', json_encode($note));
+            $data = json_decode($note->data, true);
+            $this->assertSame($this->owner->public_id, $data['customer_public_id']);
+        }
+        $input['account_name'] = 'Updated Holder';
+        $this->assertTrue($this->app->payoutservice->save_bank_details($this->owner, $input)['ok']);
+        $this->assertCount(4, $this->app->db->where('type', 'bank_account.review_needed')->get('notifications')->result());
+        $input['account_number'] = 'bad';
+        $this->assertFalse($this->app->payoutservice->save_bank_details($this->owner, $input)['ok']);
+        $this->assertCount(4, $this->app->db->where('type', 'bank_account.review_needed')->get('notifications')->result());
+    }
+    public function testNotificationDeliveryFailureDoesNotUndoAccountSave() {
+        $this->app->library('PayoutService');
+        $this->app->notificationservice = new BankReviewFailingNotification();
+        $res = $this->app->payoutservice->save_bank_details($this->owner, array(
+            'bank_name' => 'Test Bank', 'account_number' => '0123456789', 'account_name' => 'Ada Seller'));
+        $this->assertTrue($res['ok']);
+        $this->assertSame('PENDING', $this->app->db->get('payout_bank_verifications')->row()->status);
+    }
+    public function testStalePreviewCannotUndoANewerSaveOrReview() {
+        $this->reviewableTypedAccount();
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($this->owner->id, 'TYPED');
+        $this->app->library('PayoutService');
+        $save = $this->app->payoutservice->save_bank_details($this->owner, array(
+            'bank_name' => 'Test Bank', 'account_number' => '0123456789', 'account_name' => 'Ada Seller'));
+        $this->assertTrue($save['ok']);
+        $this->assertFalse($svc->review($this->owner->id, 'TYPED', 0, $preview['fingerprint'],
+            'VERIFY', '', null, (string)$preview['history_id'])['ok']);
+        $fresh = $svc->review_preview($this->owner->id, 'TYPED');
+        $this->assertTrue($svc->review($this->owner->id, 'TYPED', 0, $fresh['fingerprint'],
+            'VERIFY', '', null, (string)$fresh['history_id'])['ok']);
+        $this->assertFalse($svc->review($this->owner->id, 'TYPED', 0, $fresh['fingerprint'],
+            'REJECT', 'Stale review', null, (string)$fresh['history_id'])['ok']);
+    }
+    public function testBindingUsesTheExactLatestAuthorizedReviewEvent() {
+        $this->reviewableTypedAccount();
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($this->owner->id, 'TYPED');
+        $this->assertNull($svc->verified_binding($this->owner->id));
+        $this->assertTrue($svc->review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], 'VERIFY')['ok']);
+        $first = $svc->verified_binding($this->owner->id);
+        $this->assertNotNull($first);
+        $this->assertGreaterThan(0, $first['review_history_id']);
+        $this->assertTrue($svc->review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], 'REVOKE', 'No longer valid')['ok']);
+        $this->assertNull($svc->verified_binding($this->owner->id));
+        $this->assertTrue($svc->review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], 'VERIFY')['ok']);
+        $second = $svc->verified_binding($this->owner->id);
+        $this->assertNotNull($second);
+        $this->assertNotSame($first['review_history_id'], $second['review_history_id']);
+    }
     public function testAuditFailureRollsBackReviewAndHistory() {
         $this->reviewableTypedAccount();
         $svc = $this->app->bankverificationservice;
@@ -162,4 +243,8 @@ class BankReviewTestAuth {
 
 class BankReviewFailingAudit {
     public function record(...$args) { return false; }
+}
+
+class BankReviewFailingNotification {
+    public function notify_bank_review_needed(...$args) { throw new RuntimeException('delivery failed'); }
 }

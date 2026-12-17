@@ -22,6 +22,14 @@
       <div class="flex-1 min-w-0">
         <div class="font-medium text-sm"><?=htmlspecialchars($n->title)?></div>
         <?php if (!empty($n->body)): ?><div class="muted text-sm"><?=htmlspecialchars($n->body)?></div><?php endif; ?>
+        <?php
+        // Only this internally generated event can link into the admin panel.
+        $bank_data = $n->type === 'bank_account.review_needed' ? json_decode((string)$n->data, true) : null;
+        $bank_customer = is_array($bank_data) ? ($bank_data['customer_public_id'] ?? '') : '';
+        if (is_string($bank_customer) && preg_match('/^[A-Za-z0-9]{26}$/D', $bank_customer)):
+        ?>
+          <a class="text-xs" href="<?=htmlspecialchars(site_url('admin/customers/'.$bank_customer))?>">Review customer →</a>
+        <?php endif; ?>
         <div class="muted text-xs mt-1"><?=date('M j, Y H:i', strtotime($n->created_at))?> UTC · <?=htmlspecialchars($n->channel)?></div>
       </div>
       <?php if (!$n->is_read): ?>

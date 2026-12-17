@@ -570,9 +570,12 @@ class PayoutService {
             return $this->err('BAD_ACCOUNT_NAME', 'Enter the account name exactly as your bank shows it.');
         }
 
-        $this->ci->load->library('EncryptionService');
+        $this->ci->load->library(array('EncryptionService', 'BankVerificationService'));
         $now = gmdate('Y-m-d H:i:s');
         try {
+            if (!$this->ci->db->trans_begin()) throw new RuntimeException('Transaction unavailable');
+            $owner = $this->ci->db->query('SELECT * FROM users WHERE id = ? FOR UPDATE', array((int)$user->id))->row();
+            if (!$owner) throw new RuntimeException('User not found');
             $this->ci->load->model('User_model');
             $ok = $this->ci->User_model->set_payout_details((int)$user->id, array(
                 'payout_bank_name'          => mb_substr($bank, 0, 120),
@@ -581,11 +584,13 @@ class PayoutService {
                 'payout_account_name'       => mb_substr($holder, 0, 160),
                 'payout_details_updated_at' => $now,
             ));
+            if (!$ok || !$this->ci->bankverificationservice->reset_after_save((int)$user->id, 'TYPED')
+                || !$this->ci->db->trans_status() || !$this->ci->db->trans_commit()) throw new RuntimeException('Save failed');
         } catch (Throwable $e) {
-            log_message('error', 'payout bank details save failed: '.$e->getMessage());
+            try { $this->ci->db->trans_rollback(); } catch (Throwable $ignored) {}
+            log_message('error', 'payout bank details save failed.');
             return $this->err('SAVE_FAILED', 'Could not save the bank account. Try again.');
         }
-        if (!$ok) return $this->err('SAVE_FAILED', 'Could not save the bank account. Try again.');
 
         try {
             $this->ci->load->model('Audit_log_model');
@@ -597,6 +602,7 @@ class PayoutService {
             log_message('error', 'payout bank details audit failed: '.$e->getMessage());
         }
 
+        $this->ci->bankverificationservice->notify_super_admins_after_save((int)$user->id);
         return array('ok' => true, 'details' => $this->bank_details_public($user->id));
     }
 

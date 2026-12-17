@@ -74,6 +74,51 @@ $nonce = bin2hex(random_bytes(8));
   </div>
 </div>
 
+<?php if (isset($bank_review) && $bank_review !== null): ?>
+<div class="card mb-4">
+  <h3 style="font-size:1rem;font-weight:600" class="mb-3">Customer bank verification</h3>
+  <?php if (empty($bank_review['ready'])): ?>
+    <p class="muted text-sm">Bank review is unavailable. Run the database upgrade before reviewing accounts.</p>
+  <?php else: ?>
+    <p class="text-sm">Review status: <strong><?=htmlspecialchars((string)($bank_review['review']->status ?? 'PENDING'))?></strong>
+      · Current details <?=!empty($bank_review['eligible']) ? 'match the review' : 'are not verified'?>.</p>
+    <p class="text-xs muted">Confirm the account independently before approving. A provider-resolved name is not administrator verification.</p>
+    <div class="alert alert-warning mb-3">Review records do not yet enforce payout eligibility. Do not use this status alone to authorize a transfer.</div>
+    <?php if (empty($bank_review['accounts'])): ?>
+      <p class="muted text-sm">No valid saved account is available to review.</p>
+    <?php endif; ?>
+    <?php foreach ($bank_review['accounts'] as $account): ?>
+      <div class="mb-4" style="border-top:1px solid var(--border);padding-top:.75rem">
+        <p class="text-sm"><strong><?=htmlspecialchars($account['bank_name'])?></strong> · •••• <?=htmlspecialchars($account['last4'])?>
+        · <?=htmlspecialchars($account['account_name'])?> · <?=htmlspecialchars($account['source'])?></p>
+        <form method="post" action="<?=site_url('admin/customers/'.$user->public_id.'/bank-review')?>" class="row" style="gap:.5rem;align-items:end;flex-wrap:wrap">
+          <?=$csrf()?>
+          <input type="hidden" name="source" value="<?=htmlspecialchars($account['source'])?>">
+          <input type="hidden" name="account_id" value="<?=(int)$account['account_id']?>">
+          <input type="hidden" name="fingerprint" value="<?=htmlspecialchars($account['fingerprint'])?>">
+          <input type="hidden" name="history_id" value="<?=(int)$account['history_id']?>">
+          <label class="field"><span class="label">Reason (required except verify)</span><input class="input" name="reason" maxlength="500"></label>
+          <button class="btn btn-secondary btn-sm" name="action" value="VERIFY" type="submit">Verify</button>
+          <button class="btn btn-secondary btn-sm" name="action" value="REJECT" type="submit">Reject</button>
+          <button class="btn btn-secondary btn-sm" name="action" value="REQUEST_CORRECTION" type="submit">Request correction</button>
+          <button class="btn btn-secondary btn-sm" name="action" value="REVOKE" type="submit">Revoke</button>
+        </form>
+      </div>
+    <?php endforeach; ?>
+    <?php if (!empty($bank_review['history'])): ?>
+      <h4 class="text-sm">Recent review history</h4>
+      <ul class="text-xs muted">
+      <?php foreach ($bank_review['history'] as $entry): ?>
+        <li><?=htmlspecialchars((string)$entry->created_at)?> · <?=htmlspecialchars((string)$entry->action)?>
+          · <?=htmlspecialchars((string)$entry->new_status)?> · reviewer #<?=(int)$entry->actor_id?>
+          <?php if (!empty($entry->reason)): ?> · <?=htmlspecialchars((string)$entry->reason)?><?php endif; ?></li>
+      <?php endforeach; ?>
+      </ul>
+    <?php endif; ?>
+  <?php endif; ?>
+</div>
+<?php endif; ?>
+
 <div class="card mb-4">
   <h3 style="font-size:1rem;font-weight:600" class="mb-3">Account</h3>
   <div class="row" style="gap:.5rem;flex-wrap:wrap">

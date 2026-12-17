@@ -47,6 +47,33 @@ class BankVerificationService {
             return null;
         }
     }
+    /**
+     * Returns a destination and its exact, most recent administrator review
+     * event. Call inside a transaction holding the owner row lock when using
+     * the result to create or claim a payout. Never expose the full result to
+     * a view or log. An older event cannot survive a revoke or re-verification.
+     */
+    public function verified_binding($user_id, $provider_account_id = null) {
+        try {
+            $destination = $this->verified_destination($user_id, $provider_account_id);
+            if (!$destination || !$this->ci->db->table_exists('payout_bank_verification_history')) return null;
+            $current = $this->ci->db->where('user_id', (int)$user_id)->get('payout_bank_verifications')->row();
+            $event = $this->ci->db->where('user_id', (int)$user_id)->order_by('id', 'DESC')->limit(1)
+                ->get('payout_bank_verification_history')->row();
+            if (!$current || !$event || (int)$event->id <= 0 || $event->action !== 'VERIFY'
+                || $event->new_status !== 'VERIFIED' || $event->account_source !== $current->account_source
+                || (int)$event->bank_account_id !== (int)$current->bank_account_id
+                || (int)$event->actor_id !== (int)$current->reviewed_by_id
+                || empty($event->reviewed_fingerprint) || empty($current->reviewed_fingerprint)
+                || !hash_equals((string)$current->reviewed_fingerprint, (string)$event->reviewed_fingerprint)) return null;
+            $destination['review_history_id'] = (int)$event->id;
+            return $destination;
+        } catch (Throwable $e) {
+            log_message('error', 'Payout review binding unavailable; payout blocked.');
+            return null;
+        }
+    }
+
     /** Internal only: contains a full account number. */
     private function snapshot($user_id, $source, $account_id) {
         if ($source === 'PROVIDER' && $account_id > 0) {
@@ -87,6 +114,9 @@ class BankVerificationService {
             $snapshot['last4'] = substr($snapshot['number'], -4);
             unset($snapshot['number']);
             $snapshot['source'] = (string)$source;
+            if (!$this->ci->db->table_exists('payout_bank_verification_history')) return null;
+            $latest = $this->ci->db->select('id')->where('user_id', (int)$user_id)->order_by('id', 'DESC')->limit(1)->get('payout_bank_verification_history')->row();
+            $snapshot['history_id'] = $latest ? (int)$latest->id : 0;
             return $snapshot;
         } catch (Throwable $e) {
             return null;
@@ -103,14 +133,68 @@ class BankVerificationService {
         return $actor;
     }
 
+    /** Notify all active super admins after a successful account-save commit. */
+    public function notify_super_admins_after_save($user_id) {
+        try {
+            $customer = $this->ci->db->select('public_id, username')->where('id', (int)$user_id)->get('users')->row();
+            if (!$customer) return;
+            $admins = $this->ci->db->select('id')->where('role', 'SUPER_ADMIN')->where('status', 'ACTIVE')->get('users')->result();
+            $this->ci->load->library('NotificationService');
+            foreach ($admins as $admin) {
+                try {
+                    if (!$this->ci->notificationservice->notify_bank_review_needed($admin->id, $customer->public_id, $customer->username)) {
+                        log_message('error', 'Bank review alert could not be delivered to an administrator.');
+                    }
+                } catch (Throwable $e) {
+                    log_message('error', 'Bank review alert could not be delivered to an administrator.');
+                }
+            }
+        } catch (Throwable $e) {
+            // The account save was already committed; never repeat it or call a payout provider.
+            log_message('error', 'Bank review administrator notification failed.');
+        }
+    }
+
+    /**
+     * Called by account-save paths while holding the owner row lock, inside
+     * their transaction. A new save invalidates any previous approval, even
+     * when the customer later re-enters the original details.
+     */
+    public function reset_after_save($user_id, $source, $account_id = 0) {
+        $has_current = $this->ci->db->table_exists('payout_bank_verifications');
+        $has_history = $this->ci->db->table_exists('payout_bank_verification_history');
+        if (!$has_current && !$has_history) return true; // installation predates migration 055
+        if (!$has_current || !$has_history) return false;
+        $user_id = (int)$user_id;
+        $account_id = (int)$account_id;
+        if ($user_id <= 0 || !in_array($source, array('TYPED', 'PROVIDER'), true)
+            || ($source === 'TYPED' && $account_id !== 0) || ($source === 'PROVIDER' && $account_id <= 0)) return false;
+        $old = $this->ci->db->where('user_id', $user_id)->get('payout_bank_verifications')->row();
+        $status = $source === 'PROVIDER' ? 'REQUIRES_REVIEW' : 'PENDING';
+        $now = gmdate('Y-m-d H:i:s');
+        $fields = array('account_source' => $source, 'bank_account_id' => $account_id ?: null,
+            'status' => $status, 'reviewed_fingerprint' => null, 'reviewed_by_id' => null,
+            'reviewed_at' => null, 'reason' => null, 'updated_at' => $now);
+        if ($old) {
+            if (!$this->ci->db->where('user_id', $user_id)->update('payout_bank_verifications', $fields)) return false;
+        } else {
+            $fields['user_id'] = $user_id;
+            $fields['created_at'] = $now;
+            if (!$this->ci->db->insert('payout_bank_verifications', $fields)) return false;
+        }
+        return (bool)$this->ci->db->insert('payout_bank_verification_history', array(
+            'user_id' => $user_id, 'account_source' => $source, 'bank_account_id' => $account_id ?: null,
+            'action' => 'ACCOUNT_SAVED', 'previous_status' => $old ? $old->status : null,
+            'new_status' => $status, 'actor_id' => $user_id, 'created_at' => $now));
+    }
+
     /**
      * Review exactly the snapshot presented to the reviewer. The caller must
      * obtain its fingerprint from review_preview, not from user-submitted bank
      * details. The user row serializes review with future bank-detail saves.
-     * This is not wired to a controller or payout path until those saves also
-     * take this lock and invalidate the canonical record atomically.
+     * Customer save paths take the same lock and invalidate the record.
      */
-    public function review($user_id, $source, $account_id, $expected_fingerprint, $action, $reason = '', $request_id = null) {
+    public function review($user_id, $source, $account_id, $expected_fingerprint, $action, $reason = '', $request_id = null, $expected_history_id = null) {
         $user_id = (int)$user_id;
         $source = (string)$source;
         $account_id = (int)$account_id;
@@ -129,6 +213,16 @@ class BankVerificationService {
             }
             if (!$this->ci->db->trans_begin()) throw new RuntimeException('Transaction unavailable');
             $owner = $this->ci->db->query('SELECT * FROM users WHERE id = ? FOR UPDATE', array($user_id))->row();
+            if ($expected_history_id !== null) {
+                if (!preg_match('/^[0-9]+$/D', (string)$expected_history_id)) throw new RuntimeException('Invalid review revision');
+                $latest = $this->ci->db->select('id')->where('user_id', $user_id)->order_by('id', 'DESC')->limit(1)->get('payout_bank_verification_history')->row();
+                if ((int)$expected_history_id !== ($latest ? (int)$latest->id : 0)) throw new RuntimeException('Review revision changed');
+            }
+            // Provider account retirement or edits must not race the review.
+            // Typed account edits already lock the owning users row on update.
+            if ($owner && $source === 'PROVIDER' && $account_id > 0) {
+                $this->ci->db->query('SELECT * FROM payout_bank_accounts WHERE id = ? FOR UPDATE', array($account_id))->row();
+            }
             $snapshot = $owner ? $this->snapshot($user_id, $source, $account_id) : null;
             if (!$snapshot || !hash_equals($snapshot['fingerprint'], $expected_fingerprint)) {
                 throw new RuntimeException('The reviewed details changed. Refresh and review them again.');

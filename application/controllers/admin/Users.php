@@ -185,8 +185,11 @@ class Users extends Admin_Controller {
             $payout_rows = $this->Payout_request_model->for_user($user->id, $limit);
         }
 
+        $bank_review = $this->bank_review_panel($user);
+
         $this->render($user->username, 'admin/users/detail', array(
             'user'         => $user,
+            'bank_review'  => $bank_review,
             'pin_value'    => $pin_value,
             'movements'    => $this->Wallet_transaction_model->for_wallet($user->wallet->id, $limit),
             'orders'       => $this->Order_model->admin_search(array('user_id' => $user->id), $limit),
@@ -210,6 +213,54 @@ class Users extends Admin_Controller {
             'currency_choices'    => $this->db->where('is_active', 1)
                 ->order_by('is_base', 'DESC')->order_by('code', 'ASC')->get('currencies')->result(),
         ));
+    }
+
+    /** Masked review data is available only to the separately authorised reviewer. */
+    private function bank_review_panel($user) {
+        if (!$this->auth->can('users.verify_bank') || (int)$user->id === (int)$this->current_user->id) return null;
+        $out = array('ready' => false, 'accounts' => array(), 'history' => array(), 'review' => null, 'eligible' => false);
+        try {
+            if (!$this->db->table_exists('payout_bank_verifications') || !$this->db->table_exists('payout_bank_verification_history')) return $out;
+            $this->load->library('BankVerificationService');
+            $out['ready'] = true;
+            $out['review'] = $this->db->select('account_source, bank_account_id, status, reviewed_by_id, reviewed_at, reason')
+                ->where('user_id', (int)$user->id)->get('payout_bank_verifications')->row();
+            $out['history'] = $this->db->select('action, previous_status, new_status, actor_id, reason, created_at')
+                ->where('user_id', (int)$user->id)->order_by('id', 'DESC')->limit(20)
+                ->get('payout_bank_verification_history')->result();
+            $typed = $this->bankverificationservice->review_preview($user->id, 'TYPED');
+            if ($typed) $out['accounts'][] = $typed;
+            if ($this->db->table_exists('payout_bank_accounts')) {
+                $rows = $this->db->select('id')->where('user_id', (int)$user->id)->where('status', 'VERIFIED')
+                    ->order_by('id', 'DESC')->limit(10)->get('payout_bank_accounts')->result();
+                foreach ($rows as $row) {
+                    $preview = $this->bankverificationservice->review_preview($user->id, 'PROVIDER', $row->id);
+                    if ($preview) $out['accounts'][] = $preview;
+                }
+            }
+            $out['eligible'] = $this->bankverificationservice->verified_destination($user->id) !== null;
+        } catch (Throwable $e) {
+            log_message('error', 'Bank review panel unavailable.');
+            return array('ready' => false, 'accounts' => array(), 'history' => array(), 'review' => null, 'eligible' => false);
+        }
+        return $out;
+    }
+
+    /** POST only; every action is checked again against the signed-in reviewer. */
+    public function bank_review($public_id) {
+        if ($this->input->method(true) !== 'POST') show_404();
+        $this->require_perm('users.verify_bank');
+        $user = $this->User_model->find_by_public_id($public_id);
+        if (!$user) show_404();
+        $this->load->library('BankVerificationService');
+        $revision = $this->input->post('history_id', true);
+        if (!is_string($revision) || !preg_match('/^[0-9]+$/D', $revision)) return $this->fail($user, 'Refresh the review page and try again.');
+        $result = $this->bankverificationservice->review($user->id,
+            $this->input->post('source', true), $this->input->post('account_id', true),
+            $this->input->post('fingerprint', true), $this->input->post('action', true),
+            $this->input->post('reason', true), $this->request_id, $revision);
+        if (empty($result['ok'])) return $this->fail($user, $result['error'] ?? 'Could not review this account.');
+        return $this->done($user, 'Bank account review recorded: '.str_replace('_', ' ', $result['status']).'.');
     }
 
     /* ------------------------------ actions ----------------------------- */

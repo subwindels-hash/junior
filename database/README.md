@@ -14,6 +14,8 @@
 | **`upgrade-053-email-verification-tokens.sql`** | Existing installs at 052 → 053 (email-verification token columns, the sweep index, and the unverified-account deadline backfill). Until it runs, every emailed verification link fails with HTTP 500. No-op at any other version; safe to rerun. |
 | **`upgrade-054-marketplace-order-po-number.sql`** | Existing installs at 053 → 054 (the purchase-order number column, its unique index, and the backfill for pre-existing orders). Until it runs, every marketplace order page fails with HTTP 500. No-op at any other version; safe to rerun. |
 | **`upgrade-055-payout-bank-verification.sql`** | Existing installs at 054 → 055: bank verification review and history tables. No accounts are approved by this upgrade. |
+| **`upgrade-056-bank-review-permission.sql`** | Existing installs at 055 → 056: add the bank-review permission without granting it to staff roles. |
+| **`upgrade-057-payout-review-binding.sql`** | Existing installs at 056 → 057: nullable payout review-event bindings. |
 | **`schema_verification.php`** | Read-only comparison of a live database with `marvysocials.sql`: every table, column/type, index, and foreign key. The same checks run in the browser at `/deploy-verify.php`. |
 | `README.md` | This file. |
 
@@ -28,7 +30,7 @@ Create the first administrator through `/setup` over HTTPS with a private,
 high-entropy `VP_SETUP_TOKEN`; remove the token after setup. See
 `docs/cpanel-deployment.md` for the steps and proxy-security requirements.
 
-## Existing installations: upgrade to migration 055
+## Existing installations: upgrade to migration 057
 
 Back up first and pause requests and workers on all nodes. Do not import the
 new-install SQL over live data. Prefer `php index.php migrate latest`. For a
@@ -36,7 +38,9 @@ phpMyAdmin-only upgrade at version 044 or later, import 046 (from 044/045),
 047 (from 046), 048 (from 047), 049 (from 048), 050 (from 049), 051 (from
 050), 052 (from 051), `upgrade-053-email-verification-tokens.sql` (from
 052), `upgrade-054-marketplace-order-po-number.sql` (from 053), and
-`upgrade-055-payout-bank-verification.sql` (from 054) in order
+`upgrade-055-payout-bank-verification.sql` (from 054), and
+`upgrade-056-bank-review-permission.sql` (from 055), and
+`upgrade-057-payout-review-binding.sql` (from 056) in order
 as needed. Check the resulting migration version after each
 import; out-of-order scripts deliberately do nothing. Older databases must
 apply every missing migration through 044 first. Update all application

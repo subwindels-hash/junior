@@ -97,7 +97,15 @@ class PrestmitPayoutTest extends TestCase {
     /* ----------------------------- accounts ----------------------------- */
 
     public function testSavedAccountIsVerifiedEncryptedAndNeverProjectsTheFullNumber() {
+        $super = $this->app->register('bank_admin', 'bank-admin@x.test', 'Str0ng!pass1', 'SUPER_ADMIN');
         $account = $this->saveAccount();
+        $alerts = $this->app->db->where('type', 'bank_account.review_needed')->get('notifications')->result();
+        $this->assertCount(1, $alerts);
+        $this->assertSame((int)$super->id, (int)$alerts[0]->user_id);
+        $this->assertStringNotContainsString('0123456789', json_encode($alerts[0]));
+        $review = $this->app->db->where('user_id', $this->user->id)->get('payout_bank_verifications')->row();
+        $this->assertSame('REQUIRES_REVIEW', $review->status);
+        $this->assertSame((int)$account->id, (int)$review->bank_account_id);
         $this->assertSame('ADA SELLER', $account->verified_name);
         $this->assertSame('6789', $account->account_last4);
         $this->assertSame('501', (string)$account->provider_bank_account_id);
