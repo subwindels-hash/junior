@@ -174,6 +174,41 @@ class PhysicalShippingTest extends TestCase
         $this->assertSame(bcadd($expected, '250.00000000', 8), $quote['view']['total']);
     }
 
+    public function testGatewayQuoteGuardRefusesChangedCartAndPricesWithoutCharging()
+    {
+        list($app, $buyer) = $this->app();
+        $one = $this->listing($app, 'Quoted item');
+        $two = $this->listing($app, 'Different item');
+        $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
+        $input = array('shipping_method' => $app->__physical_checkout['method']->public_id,
+            'shipping_address_id' => $app->__physical_checkout['address']->public_id,
+            'idempotency_key' => 'gateway-quoted-cart');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        $this->assertTrue($quote['ok']);
+        $fingerprint = ShopCheckoutService::quote_fingerprint($quote['view']);
+        $before = $app->balance($buyer);
+        $this->assertTrue($app->cartservice->add($buyer->id, $two->public_id, 1)['ok']);
+        $res = $app->shopcheckoutservice->checkout($buyer, $input, $fingerprint);
+        $this->assertFalse($res['ok']);
+        $this->assertSame('QUOTE_CHANGED', $res['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $this->assertSame(2, $app->cartservice->count_for($buyer->id));
+
+        $this->assertTrue($app->cartservice->set_quantity($buyer->id, $two->public_id, 0)['ok']);
+        $app->Marketplace_listing_model->update_fields($one->id, array('price' => '1100.00000000'));
+        $res = $app->shopcheckoutservice->checkout($buyer, $input, $fingerprint);
+        $this->assertFalse($res['ok']);
+        $this->assertSame('QUOTE_CHANGED', $res['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $app->Marketplace_listing_model->update_fields($one->id, array('price' => '1000.00000000'));
+        $res = $app->shopcheckoutservice->checkout($buyer, $input, $fingerprint);
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+        $this->assertCount(1, $res['orders']);
+        $this->assertSame('48750.00000000', $app->balance($buyer));
+    }
+
     public function testCheckoutAllocatesShippingExactlyOnceAcrossPhysicalLines()
     {
         list($app, $buyer) = $this->app();

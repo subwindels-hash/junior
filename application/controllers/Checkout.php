@@ -221,6 +221,7 @@ class Checkout extends MY_Controller {
             'user_id' => (int)$user->id,
             'cart_id' => (int)$view['cart']->id,
             'total_base' => $total_base,
+            'quote_fingerprint' => ShopCheckoutService::quote_fingerprint($view),
             'post' => $this->input->post(null, true),
             'created_at' => time(),
         );
@@ -250,21 +251,23 @@ class Checkout extends MY_Controller {
         $tx = $res['transaction'];
         $intent['deposit_public_id'] = $tx->public_id;
         $intent['deposit_id'] = (int)$tx->id;
-        $this->session->set_userdata('pending_shop_checkout', $intent);
-
         if (!empty($res['duplicate'])) {
+            // A deposit replay must never bind an old payment to a newly
+            // quoted cart. Retain an existing original session intent, if
+            // present, rather than replacing it with the current POST.
             $this->session->set_flashdata('success',
-                'This payment is already open — continue below. Once it is confirmed, your order will be placed automatically.');
+                'This payment is already open. Return to this page in the original session after confirmation; do not start another payment.');
             redirect('dashboard/wallet/deposits/' . $tx->public_id);
             return;
         }
+        $this->session->set_userdata('pending_shop_checkout', $intent);
 
         if (!empty($res['redirect_url'])) {
             return redirect($res['redirect_url']);
         }
 
         $this->session->set_flashdata('success',
-            'Payment ready below. Once it is confirmed, your order will be placed automatically.');
+            'Payment ready below. After confirmation, return to this page in the same session to attempt your order. Do not start another payment.');
         redirect('dashboard/wallet/deposits/' . $tx->public_id);
     }
 

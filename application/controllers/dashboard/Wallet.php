@@ -391,12 +391,21 @@ class Wallet extends Auth_Controller {
             return;
         }
 
+        // Old session-only intents have no reliable basket snapshot. Never
+        // spend a successful deposit on whatever happens to be in today's cart.
+        if (empty($intent['quote_fingerprint']) || !is_string($intent['quote_fingerprint'])) {
+            $this->session->unset_userdata('pending_shop_checkout');
+            $this->session->set_flashdata('error', 'Payment was credited to your wallet, but the original cart cannot be verified. Review your cart before ordering from your wallet; do not pay again.');
+            redirect('checkout');
+            return;
+        }
+
         // Clear before attempting to prevent loops / double-submits.
         $this->session->unset_userdata('pending_shop_checkout');
 
         try {
             $this->load->library(array('CartService', 'ShopCheckoutService'));
-            $res = $this->shopcheckoutservice->checkout($this->current_user, $intent['post'] ?? array());
+            $res = $this->shopcheckoutservice->checkout($this->current_user, $intent['post'] ?? array(), $intent['quote_fingerprint']);
         } catch (Throwable $e) {
             log_message('error', 'auto shop checkout after deposit failed: '.$e->getMessage());
             $this->session->set_flashdata('error',
