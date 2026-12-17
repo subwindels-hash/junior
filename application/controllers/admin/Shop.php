@@ -99,6 +99,8 @@ class Shop extends Admin_Controller {
             'carrier' => $this->input->post('carrier', true),
             'tracking_number' => $this->input->post('tracking_number', true),
             'tracking_url' => $this->input->post('tracking_url', true),
+            'estimated_delivery_date' => $this->input->post('estimated_delivery_date', true) ?? '',
+            'shipped_date' => $this->input->post('shipped_date', true) ?? '',
         ), $this->current_user->id);
         if (empty($res['ok'])) {
             $this->session->set_flashdata('error', $res['error']);
@@ -109,7 +111,9 @@ class Shop extends Admin_Controller {
             $this->current_user->id, 'shop.shipment.updated', 'shop_order_shipments', $public_id,
             $before, array('status' => $res['shipment']->status,
                            'tracking_number' => $res['shipment']->tracking_number,
-                           'tracking_url' => $res['shipment']->tracking_url),
+                           'tracking_url' => $res['shipment']->tracking_url,
+                           'estimated_delivery_date' => $res['shipment']->estimated_delivery_date ?? null,
+                           'shipped_at' => $res['shipment']->shipped_at),
             $this->input->ip_address(), $this->input->user_agent(), $this->request_id
         );
 

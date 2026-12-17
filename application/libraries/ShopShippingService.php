@@ -25,9 +25,11 @@ class ShopShippingService {
 
     /** Valid forward/terminal transitions. Same-state updates edit tracking. */
     const TRANSITIONS = array(
-        'PENDING'    => array('PENDING', 'PROCESSING', 'SHIPPED'),
-        'PROCESSING' => array('PROCESSING', 'SHIPPED'),
-        'SHIPPED'    => array('SHIPPED', 'DELIVERED', 'RETURNED'),
+        'PENDING'    => array('PENDING', 'PROCESSING', 'READY_FOR_SHIPMENT', 'SHIPPED'),
+        'PROCESSING' => array('PROCESSING', 'READY_FOR_SHIPMENT', 'SHIPPED'),
+        'READY_FOR_SHIPMENT' => array('READY_FOR_SHIPMENT', 'SHIPPED'),
+        'SHIPPED'    => array('SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'RETURNED'),
+        'OUT_FOR_DELIVERY' => array('OUT_FOR_DELIVERY', 'DELIVERED', 'RETURNED'),
         'DELIVERED'  => array('DELIVERED', 'RETURNED'),
         'RETURNED'   => array('RETURNED'),
         'CANCELLED'  => array('CANCELLED'),
@@ -91,13 +93,28 @@ class ShopShippingService {
             return $this->err('Tracking URL must be a valid http(s) URL', 'BAD_TRACKING_URL');
         }
 
+        $estimated_date = $shipment->estimated_delivery_date ?? null;
+        if (array_key_exists('estimated_delivery_date', $input)) {
+            if (!is_string($input['estimated_delivery_date'])) return $this->err('Enter a valid estimated delivery date', 'BAD_DATE');
+            $date = trim($input['estimated_delivery_date']);
+            if ($date !== '' && !$this->valid_date($date)) return $this->err('Enter a valid estimated delivery date', 'BAD_DATE');
+            $estimated_date = $date !== '' ? $date : null;
+        }
+        $ship_date = $input['shipped_date'] ?? '';
+        if (!is_string($ship_date)) return $this->err('Enter a valid shipment date', 'BAD_DATE');
+        $ship_date = trim($ship_date);
+        if ($ship_date !== '' && (!$this->valid_date($ship_date) || $ship_date > gmdate('Y-m-d')
+            || $to !== 'SHIPPED' || !empty($shipment->shipped_at))) {
+            return $this->err('Shipment date must be a valid past or current date for a new shipment', 'BAD_DATE');
+        }
+
         $order = $this->ci->Marketplace_order_model->find_id($shipment->marketplace_order_id);
         if (!$order) return $this->err('The order behind this shipment could not be found', 'ORDER_NOT_FOUND');
         if ($from !== $to && in_array((string)$order->status, array('REFUNDED', 'CANCELLED', 'COMPLETED'), true)) {
             return $this->err('This order is already resolved and cannot change shipment state', 'ORDER_RESOLVED');
         }
 
-        if (in_array($to, array('PENDING', 'PROCESSING', 'SHIPPED'), true)
+        if (in_array($to, array('PENDING', 'PROCESSING', 'READY_FOR_SHIPMENT', 'SHIPPED', 'OUT_FOR_DELIVERY'), true)
             && !in_array((string)$order->status, array('PAID', 'PARTIALLY_REFUNDED'), true)) {
             return $this->err('Only an open paid order can be prepared or shipped', 'BAD_ORDER_STATE');
         }
@@ -114,8 +131,9 @@ class ShopShippingService {
             'carrier' => $carrier !== '' ? mb_substr($carrier, 0, 80) : null,
             'tracking_number' => $tracking !== '' ? mb_substr($tracking, 0, 120) : null,
             'tracking_url' => $tracking_url !== '' ? $tracking_url : null,
+            'estimated_delivery_date' => $estimated_date,
         );
-        if ($to === 'SHIPPED' && empty($shipment->shipped_at)) $extra['shipped_at'] = $now;
+        if ($to === 'SHIPPED' && empty($shipment->shipped_at)) $extra['shipped_at'] = $ship_date !== '' ? $ship_date.' 00:00:00' : $now;
         if ($to === 'DELIVERED' && empty($shipment->delivered_at)) $extra['delivered_at'] = $now;
 
         if (!$this->ci->db->trans_begin()) return $this->err('Shipping transaction could not start', 'DB_ERROR');
@@ -126,6 +144,10 @@ class ShopShippingService {
                 $this->ci->db->trans_rollback();
                 return $this->err('Shipment changed before it could be updated', 'CONFLICT');
             }
+
+            if ($from !== $to && !$this->ci->Marketplace_order_model->record_event(
+                $order->id, $actor_id, 'SHIPMENT_STATUS', null, null, 'Shipment: '.$from.' → '.$to
+            )) throw new RuntimeException('Shipment history could not be saved');
 
             if ($to === 'DELIVERED' && $from !== 'DELIVERED') {
                 $hours = max(1, min(720, (int)$this->ci->Setting_model->get(
@@ -208,6 +230,11 @@ class ShopShippingService {
         }
         $res['shipment'] = $this->ci->Shop_order_shipment_model->find_public($public_id);
         return $res;
+    }
+
+    private function valid_date($date) {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)) return false;
+        return checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1]);
     }
 
     private function input_string(array $input, $key, $default = '') {

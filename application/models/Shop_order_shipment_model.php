@@ -4,7 +4,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 class Shop_order_shipment_model extends MY_Model {
     protected $table = 'shop_order_shipments';
 
-    const STATUSES = array('PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURNED');
+    const STATUSES = array('PENDING', 'PROCESSING', 'READY_FOR_SHIPMENT', 'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'RETURNED');
 
     public function create(array $data) {
         $data['public_id'] = $this->new_public_id();

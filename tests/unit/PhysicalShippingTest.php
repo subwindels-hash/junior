@@ -650,6 +650,73 @@ class PhysicalShippingTest extends TestCase
         $this->assertSame(0, $app->cartservice->count_for($buyer->id));
     }
 
+    public function testShipmentProgressDatesAndHistoryDoNotChangeMoney()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $purchase = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($purchase['ok']);
+        $order = $this->order($app, $purchase);
+        $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+        $balance = $app->balance($buyer);
+        $wallet_count = count($app->rows('wallet_transactions'));
+        $bad = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'PROCESSING', 'estimated_delivery_date'=>'2025-02-30'), $buyer->id);
+        $this->assertSame('BAD_DATE', $bad['code']);
+        $this->assertSame('PENDING', $app->Shop_order_shipment_model->for_order($order->id)->status);
+        $progress = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'PROCESSING', 'estimated_delivery_date'=>'2030-01-02'), $buyer->id);
+        $this->assertTrue($progress['ok'], $progress['error'] ?? '');
+        $ready = $app->shopshippingservice->update($shipment->public_id, array('status'=>'READY_FOR_SHIPMENT'), $buyer->id);
+        $this->assertTrue($ready['ok']);
+        $this->assertSame('READY_FOR_SHIPMENT', $ready['shipment']->status);
+        $this->assertSame('PAID', $ready['order']->status);
+        $future = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'SHIPPED', 'tracking_number'=>'TRACK1', 'shipped_date'=>'2999-01-01'), $buyer->id);
+        $this->assertSame('BAD_DATE', $future['code']);
+        $sent = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'SHIPPED', 'carrier'=>'Acme', 'tracking_number'=>'TRACK1', 'shipped_date'=>'2020-01-02'), $buyer->id);
+        $this->assertTrue($sent['ok']);
+        $this->assertSame('2020-01-02 00:00:00', $sent['shipment']->shipped_at);
+        $this->assertSame('2030-01-02', $sent['shipment']->estimated_delivery_date);
+        $out = $app->shopshippingservice->update($shipment->public_id, array('status'=>'OUT_FOR_DELIVERY'), $buyer->id);
+        $this->assertTrue($out['ok']);
+        $this->assertSame('OUT_FOR_DELIVERY', $out['shipment']->status);
+        $this->assertSame('PAID', $out['order']->status);
+        $this->assertSame($balance, $app->balance($buyer));
+        $this->assertSame($wallet_count, count($app->rows('wallet_transactions')));
+        $reversed = $app->shopshippingservice->update($shipment->public_id, array('status'=>'PROCESSING'), $buyer->id);
+        $this->assertSame('BAD_TRANSITION', $reversed['code']);
+        $events = array_values(array_filter($app->rows('marketplace_order_events'), function ($row) { return $row['event_type'] === 'SHIPMENT_STATUS'; }));
+        $this->assertCount(4, $events);
+        $this->assertStringContainsString('READY_FOR_SHIPMENT', $events[1]['note']);
+        $this->assertSame((int)$buyer->id, (int)$events[1]['actor_id']);
+        $delivered = $app->shopshippingservice->update($shipment->public_id, array('status'=>'DELIVERED'), $buyer->id);
+        $this->assertTrue($delivered['ok']);
+        $this->assertSame('DELIVERED', $delivered['order']->status);
+        $this->assertSame($balance, $app->balance($buyer));
+    }
+
+    public function testShipmentTransitionRollsBackWhenHistoryFails()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $purchase = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($purchase['ok']);
+        $shipment = $app->Shop_order_shipment_model->for_order($purchase['order']->id);
+        $balance = $app->balance($buyer);
+        $failing = new class extends Marketplace_order_model {
+            public function record_event($order_id, $actor_id, $event_type, $from, $to, $note = null) { return false; }
+        };
+        $failing->db = $app->db;
+        $app->Marketplace_order_model = $failing;
+        $result = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'PROCESSING', 'estimated_delivery_date'=>'2030-01-02'), $buyer->id);
+        $this->assertFalse($result['ok']);
+        $this->assertSame('PENDING', $app->Shop_order_shipment_model->for_order($purchase['order']->id)->status);
+        $this->assertSame($balance, $app->balance($buyer));
+    }
+
     public function testShipmentLifecycleUpdatesEscrowAndFreezesReturnedParcels()
     {
         list($app, $buyer) = $this->app();

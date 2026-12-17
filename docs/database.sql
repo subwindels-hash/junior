@@ -2626,4 +2626,12 @@ ALTER TABLE shop_order_shipments ADD COLUMN address_snapshot_encrypted MEDIUMTEX
 
 ALTER TABLE shipping_addresses ADD COLUMN is_saved TINYINT(1) NOT NULL DEFAULT 1;
 
+-- ---------------------------------------------------------------------
+-- migration 063_shipment_progress
+-- ---------------------------------------------------------------------
+
+ALTER TABLE shop_order_shipments MODIFY COLUMN status VARCHAR(24) NOT NULL DEFAULT 'PENDING';
+
+ALTER TABLE shop_order_shipments ADD COLUMN estimated_delivery_date DATE NULL;
+
 SET FOREIGN_KEY_CHECKS = 1;

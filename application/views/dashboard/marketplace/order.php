@@ -63,6 +63,7 @@ $csrf = '<input type="hidden" name="'.htmlspecialchars($this->security->get_csrf
       <?php if ($shipment->tracking_number): ?><dt class="muted">Tracking</dt><dd class="mono"><?=htmlspecialchars($shipment->tracking_number)?></dd><?php endif; ?>
       <?php if ($shipment->tracking_url): ?><dt class="muted">Tracking link</dt><dd><a href="<?=htmlspecialchars($shipment->tracking_url)?>" rel="noopener noreferrer" target="_blank">Open carrier tracking</a></dd><?php endif; ?>
       <?php if ($shipment->shipped_at): ?><dt class="muted">Shipped</dt><dd><?=htmlspecialchars($shipment->shipped_at)?> UTC</dd><?php endif; ?>
+      <?php if (!empty($shipment->estimated_delivery_date)): ?><dt class="muted">Estimated delivery</dt><dd><?=htmlspecialchars((string)$shipment->estimated_delivery_date)?></dd><?php endif; ?>
       <?php if ($shipment->delivered_at): ?><dt class="muted">Delivered</dt><dd><?=htmlspecialchars($shipment->delivered_at)?> UTC</dd><?php endif; ?>
     </dl>
     <?php if ($shipment->status === 'RETURNED'): ?><p class="alert alert-warning mt-3 mb-0">This shipment was returned to fulfilment. Escrow is frozen while staff review it.</p><?php endif; ?>

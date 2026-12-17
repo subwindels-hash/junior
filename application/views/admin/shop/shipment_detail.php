@@ -35,7 +35,7 @@ $refundable = in_array((string)$s->order_status, array('PAID', 'DELIVERED', 'DIS
       <?=$csrf?>
       <label class="field"><span class="label">Status</span>
         <select class="select" name="status">
-          <?php foreach ($statuses as $st): ?><option value="<?=$st?>" <?=$s->status===$st?'selected':''?>><?=ucfirst(strtolower($st))?></option><?php endforeach; ?>
+          <?php foreach ($statuses as $st): ?><option value="<?=$st?>" <?=$s->status===$st?'selected':''?>><?=htmlspecialchars(ucwords(strtolower(str_replace('_', ' ', $st))))?></option><?php endforeach; ?>
         </select>
       </label>
       <label class="field"><span class="label">Carrier</span>
@@ -44,6 +44,8 @@ $refundable = in_array((string)$s->order_status, array('PAID', 'DELIVERED', 'DIS
         <input class="input mono" name="tracking_number" value="<?=htmlspecialchars((string)$s->tracking_number)?>"></label>
       <label class="field"><span class="label">Tracking URL (optional)</span>
         <input class="input" type="url" name="tracking_url" maxlength="500" value="<?=htmlspecialchars((string)$s->tracking_url)?>" placeholder="https://carrier.example/track/…"></label>
+      <label class="field"><span class="label">Estimated delivery date (optional)</span><input class="input" type="date" name="estimated_delivery_date" value="<?=htmlspecialchars((string)($s->estimated_delivery_date ?? ''))?>"></label>
+      <?php if (empty($s->shipped_at)): ?><label class="field"><span class="label">Shipment date (optional; only when marking shipped)</span><input class="input" type="date" name="shipped_date" max="<?=gmdate('Y-m-d')?>"></label><?php endif; ?>
       <?php if ($s->shipped_at): ?><p class="text-xs muted mb-0">Shipped at <?=htmlspecialchars($s->shipped_at)?> UTC.</p><?php endif; ?>
       <?php if ($s->delivered_at): ?><p class="text-xs muted mb-0">Delivered at <?=htmlspecialchars($s->delivered_at)?> UTC.</p><?php endif; ?>
       <button class="btn btn-primary" type="submit">Save</button>
