@@ -4,17 +4,14 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 /**
  * Downloads — the actual byte-serving endpoint for shop digital deliveries.
  *
- * Deliberately public (no session wall): the signed token IS the credential,
- * exactly like a password-reset link. Requiring a session on top would break
- * the normal case of a customer downloading from a device they are not
- * signed into, or forwarding the link to themselves — the token's own
- * signature, expiry, revocation and download-limit checks
- * (ShopDeliveryService::resolve_download()) are what actually protect this.
+ * A signed token is short-lived, but is not sufficient by itself: the
+ * authenticated purchaser must own the delivery. Shared tokens cannot be
+ * used by another account or an unauthenticated visitor.
  *
  * The response never reveals the storage path or any information about the
  * uploaded file's location on disk — only its original filename and bytes.
  */
-class Downloads extends MY_Controller {
+class Downloads extends Auth_Controller {
 
     public function __construct() {
         parent::__construct();
@@ -24,7 +21,7 @@ class Downloads extends MY_Controller {
     /** GET /downloads/file?token=... */
     public function file() {
         $token = $this->input->get('token', true);
-        $res = $this->shopdeliveryservice->resolve_download($token, $this->input->ip_address());
+        $res = $this->shopdeliveryservice->resolve_download($token, $this->input->ip_address(), $this->current_user->id);
 
         if (empty($res['ok'])) {
             $this->output->set_status_header($res['code'] === 'NOT_FOUND' ? 404 : 403);

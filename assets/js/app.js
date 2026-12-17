@@ -638,6 +638,10 @@
       if (!btn || !btn.classList.contains('ws-submitting')) return;
       btn.classList.remove('ws-submitting');
       if (btn.form) btn.form.removeAttribute('data-ws-submitting');
+      if (btn._wsSubmitValue) {
+        btn._wsSubmitValue.remove();
+        btn._wsSubmitValue = null;
+      }
       btn.disabled = false;
       var original = btn.getAttribute('data-original-text');
       if (original !== null) {
@@ -670,11 +674,25 @@
       if (form.hasAttribute('data-no-guard') || e.defaultPrevented) return;
       if (form.hasAttribute('data-ws-submitting')) { e.preventDefault(); return; }
 
-      var btn = form.querySelector('button[type="submit"], input[type="submit"]');
+      var submitter = e.submitter;
+      var btn = submitter && submitter.form === form && submitter.matches('button[type="submit"], input[type="submit"], button:not([type])')
+        ? submitter : form.querySelector('button[type="submit"], input[type="submit"], button:not([type])');
       if (!btn || btn.disabled) return;
       if (btn.classList.contains('ws-submitting')) return;
 
       form.setAttribute('data-ws-submitting', 'true');
+      // Disabled controls are omitted from the browser's form data. Preserve
+      // the actual clicked button's name/value before disabling it, or a
+      // multi-action form silently loses the selected action (e.g. VERIFY).
+      // Do not infer an action when there was no submitter.
+      if (submitter === btn && btn.name) {
+        var submittedValue = document.createElement('input');
+        submittedValue.type = 'hidden';
+        submittedValue.name = btn.name;
+        submittedValue.value = btn.value;
+        form.appendChild(submittedValue);
+        btn._wsSubmitValue = submittedValue;
+      }
       btn.classList.add('ws-submitting');
       btn.disabled = true;
 

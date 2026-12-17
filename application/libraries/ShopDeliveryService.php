@@ -231,6 +231,81 @@ class ShopDeliveryService {
     }
 
     /**
+     * Staff recovery for an existing, wallet-paid digital marketplace order.
+     * Never starts a payment or creates an order. Audit and the grant commit
+     * together under the same order-row lock used by refunds.
+     */
+    public function retry_paid_delivery($order_public_id, $actor_id, $reason, $request_id = null) {
+        $reason = trim((string)$reason);
+        if ((int)$actor_id <= 0 || $reason === '' || mb_strlen($reason) > 500) {
+            return array('ok' => false, 'error' => 'Enter a reason for the recovery (up to 500 characters).');
+        }
+        $this->ci->load->model(array('Marketplace_listing_model', 'Audit_log_model'));
+        try {
+            if (!$this->ci->db->trans_begin()) throw new ShopDeliveryRecoveryException('Could not begin recovery');
+            $order = $this->ci->db->query('SELECT * FROM marketplace_orders WHERE public_id = ? FOR UPDATE', array((string)$order_public_id))->row();
+            if (!$order || !in_array((string)$order->status, array('PAID', 'DELIVERED', 'COMPLETED'), true)) {
+                throw new ShopDeliveryRecoveryException('Only an existing paid, non-held order can be recovered.');
+            }
+            $tx = $this->ci->db->where('id', (int)$order->service_transaction_id)->get('service_transactions')->row();
+            if (!$tx || (int)$tx->user_id !== (int)$order->buyer_id || (int)$tx->service_id !== (int)$order->listing_id
+                || $tx->service_domain !== 'MARKETPLACE' || $tx->service_type !== 'PURCHASE'
+                || !in_array((string)$tx->status, array('PROCESSING', 'SUCCESSFUL'), true)
+                || bccomp((string)$tx->amount, (string)$order->gross_amount, 8) !== 0
+                || bccomp((string)$tx->amount, '0', 8) < 0
+                || bccomp((string)($order->refunded_amount ?? '0'), '0', 8) > 0
+                || (bccomp((string)$tx->amount, '0', 8) > 0 && empty($tx->wallet_transaction_id))) {
+                throw new ShopDeliveryRecoveryException('The recorded order payment could not be confirmed; reconcile it before recovery.');
+            }
+            if (bccomp((string)$tx->amount, '0', 8) > 0) {
+                $debit = $this->ci->db->where('id', (int)$tx->wallet_transaction_id)->get('wallet_transactions')->row();
+                $wallet = $debit ? $this->ci->db->where('id', (int)$debit->wallet_id)->get('wallets')->row() : null;
+                if (!$debit || !$wallet || (int)$wallet->user_id !== (int)$order->buyer_id
+                    || $debit->type !== 'ORDER_CHARGE' || $debit->direction !== 'DEBIT'
+                    || $debit->reference_type !== 'ServiceTransaction' || (string)$debit->reference_id !== (string)$tx->id) {
+                    throw new ShopDeliveryRecoveryException('The recorded order debit could not be confirmed; reconcile it before recovery.');
+                }
+            }
+            $listing = $this->ci->Marketplace_listing_model->find_id((int)$order->listing_id);
+            if (!$listing || strtoupper((string)$listing->product_type) !== 'DIGITAL') {
+                throw new ShopDeliveryRecoveryException('This is not a digital product order.');
+            }
+            $product = $this->ci->Digital_product_model->for_listing($listing->id);
+            $url = $product ? trim((string)($product->download_url ?? '')) : '';
+            $path = $product && !empty($product->storage_key) ? $this->path_for($product->storage_key) : null;
+            if (!$product || ($url !== '' ? !self::valid_external_url($url) : (!$path || !is_file($path)))) {
+                throw new ShopDeliveryRecoveryException('The digital file or download link is not available. Fix the product before retrying.');
+            }
+            $existing = $this->ci->Digital_delivery_model->for_order_and_product($order->id, $product->id);
+            if ($existing && ((int)$existing->user_id !== (int)$order->buyer_id || (int)$existing->revoked === 1)) {
+                throw new ShopDeliveryRecoveryException('Existing access is revoked or inconsistent; review it before making changes.');
+            }
+            $created = false;
+            if (!$existing) {
+                $id = $this->ci->Digital_delivery_model->create(array('marketplace_order_id' => (int)$order->id,
+                    'digital_product_id' => (int)$product->id, 'user_id' => (int)$order->buyer_id));
+                if (!$id) throw new ShopDeliveryRecoveryException('Could not grant digital access.');
+                $existing = $this->ci->Digital_delivery_model->find_by_id($id);
+                if (!$existing) throw new ShopDeliveryRecoveryException('Could not read digital access.');
+                $created = true;
+            }
+            if (!$this->ci->Audit_log_model->record((int)$actor_id, 'shop.download.recovery', 'marketplace_order',
+                (string)$order->public_id, null, array('reason' => $reason, 'created' => $created,
+                    'delivery_id' => (string)$existing->public_id), null, null,
+                $request_id === null ? null : mb_substr((string)$request_id, 0, 128))
+                || !$this->ci->db->trans_status() || !$this->ci->db->trans_commit()) {
+                throw new ShopDeliveryRecoveryException('Recovery could not be audited and committed.');
+            }
+            if ($created) $this->announce_delivery($order, $listing, $product, $existing);
+            return array('ok' => true, 'created' => $created);
+        } catch (Throwable $e) {
+            try { $this->ci->db->trans_rollback(); } catch (Throwable $ignored) {}
+            log_message('error', 'Digital delivery recovery failed.');
+            return array('ok' => false, 'error' => $e instanceof ShopDeliveryRecoveryException ? $e->getMessage() : 'Digital delivery recovery is unavailable.');
+        }
+    }
+
+    /**
      * Tell the buyer their file is ready — twice, by design.
      *
      *   - a row in their dashboard inbox, whose durable pointer is the My
@@ -322,12 +397,14 @@ class ShopDeliveryService {
      * download link). Returns an error array rather than streaming/redirecting
      * on any failure — the caller (controller) decides how to render that.
      */
-    public function resolve_download($token, $ip) {
+    public function resolve_download($token, $ip, $user_id) {
         $payload = $this->ci->signedtoken->verify($token, 'shop.download');
         if (!$payload) return array('ok' => false, 'error' => 'This download link is invalid or has expired.', 'code' => 'BAD_TOKEN');
 
         $delivery = $this->ci->Digital_delivery_model->find_public($payload['sub']);
-        if (!$delivery) return array('ok' => false, 'error' => 'Download not found.', 'code' => 'NOT_FOUND');
+        if (!$delivery || (int)$user_id <= 0 || (int)$delivery->user_id !== (int)$user_id) {
+            return array('ok' => false, 'error' => 'Download not found.', 'code' => 'NOT_FOUND');
+        }
         if ((int)$delivery->revoked === 1) {
             return array('ok' => false, 'error' => 'This download has been revoked.', 'code' => 'REVOKED');
         }
@@ -472,3 +549,6 @@ class ShopDeliveryService {
         }
     }
 }
+
+/** Known, non-sensitive staff-facing recovery error. */
+class ShopDeliveryRecoveryException extends RuntimeException {}

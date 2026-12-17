@@ -227,10 +227,15 @@ class BankVerificationService {
         $account_id = (int)$account_id;
         $action = strtoupper((string)$action);
         $reason = trim((string)$reason);
-        if (!in_array($action, array('VERIFY', 'REJECT', 'REQUEST_CORRECTION', 'REVOKE'), true)
-            || ($action !== 'VERIFY' && $reason === '') || mb_strlen($reason) > 500
-            || !is_string($expected_fingerprint) || !preg_match('/^[0-9a-f]{64}$/D', $expected_fingerprint)) {
-            return array('ok' => false, 'error' => 'Invalid review or missing reason.');
+        if (!in_array($action, array('VERIFY', 'REJECT', 'REQUEST_CORRECTION', 'REVOKE'), true)) {
+            return array('ok' => false, 'error' => 'Select a valid bank review action and try again.');
+        }
+        if ($action !== 'VERIFY' && $reason === '') {
+            return array('ok' => false, 'error' => 'Enter a reason to reject, request correction, or revoke verification.');
+        }
+        if (mb_strlen($reason) > 500) return array('ok' => false, 'error' => 'The review reason must be 500 characters or fewer.');
+        if (!is_string($expected_fingerprint) || !preg_match('/^[0-9a-f]{64}$/D', $expected_fingerprint)) {
+            return array('ok' => false, 'error' => 'The account review is invalid. Refresh the page and try again.');
         }
         try {
             $actor = $this->review_actor($user_id);
