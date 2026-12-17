@@ -1,5 +1,7 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
+require_once __DIR__.'/ShippingAddressValidation.php';
+require_once __DIR__.'/ShopShippingDestinationExpectation.php';
 require_once __DIR__.'/ShopShippingAllocation.php';
 
 /**
@@ -67,12 +69,13 @@ class ShopCheckoutService {
      * from the active server-side catalogue; a browser can never submit a
      * cheaper price.
      */
-    public function quote($user_id, array $input = array()) {
+    public function quote($user_id, array $input = array(), $allow_missing_shipping_method = false) {
         $check = $this->validate($user_id);
         if (empty($check['ok'])) return $check;
         $view = $check['view'];
         $shipping_method = null;
         $shipping_cost = '0.00000000';
+        $shipping_unavailable = false;
 
         if (!empty($view['has_physical'])) {
             $selected_method = $input['shipping_method'] ?? null;
@@ -90,10 +93,11 @@ class ShopCheckoutService {
                 $methods = $this->ci->Shipping_method_model->active_for_currency(marvy_base_currency());
                 $shipping_method = $methods ? $methods[0] : null;
                 if (!$shipping_method) {
-                    return $this->err('NO_SHIPPING_METHOD', 'No shipping methods are available for physical items yet.');
+                    if (!$allow_missing_shipping_method) return $this->err('NO_SHIPPING_METHOD', 'No shipping methods are available for physical items yet. No payment was started.');
+                    $shipping_unavailable = true;
                 }
             }
-            if (strtoupper((string)$shipping_method->currency) !== strtoupper((string)marvy_base_currency())) {
+            if ($shipping_method && strtoupper((string)$shipping_method->currency) !== strtoupper((string)marvy_base_currency())) {
                 return $this->err('SHIPPING_CURRENCY_MISMATCH', 'The selected shipping method is not available in the panel currency.');
             }
             // A checkout has one destination and one selected carrier quote.
@@ -102,12 +106,13 @@ class ShopCheckoutService {
             // fulfilment but carry a zero allocation. This prevents a cart
             // with three physical lines from charging the same carrier fee
             // three times.
-            $shipping_cost = $this->money($shipping_method->price);
+            if ($shipping_method) $shipping_cost = $this->money($shipping_method->price);
             if (bccomp($shipping_cost, '0', 8) < 0) {
                 return $this->err('BAD_SHIPPING_METHOD', 'The selected shipping method has an invalid price.');
             }
         }
 
+        $view['shipping_unavailable'] = $shipping_unavailable;
         $view['shipping_method'] = $shipping_method;
         $view['shipping_cost'] = $shipping_cost;
         $view['total'] = bcadd($view['total'], $shipping_cost, 8);
@@ -137,13 +142,15 @@ class ShopCheckoutService {
     }
 
     /** Compare the destination that was approved before payment. */
-    public static function shipping_address_fingerprint($address) {
+    public static function shipping_address_fingerprint($address, $instructions = '') {
         $address = (array)$address;
         $fields = array();
         foreach (array('full_name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country_code') as $key) {
             $fields[$key] = trim((string)($address[$key] ?? ''));
         }
         $fields['country_code'] = strtoupper($fields['country_code']);
+        // Keep the original fingerprint for older checkouts with no notes.
+        if ($instructions !== '') $fields['delivery_instructions'] = $instructions;
         return hash('sha256', json_encode($fields));
     }
 
@@ -167,15 +174,20 @@ class ShopCheckoutService {
         }
 
         $shipping_address_id = null;
+        $destination_expectation = null;
+        $instructions = '';
         $shipping_method = $view['shipping_method'] ?? null;
         if (!empty($view['has_physical'])) {
+            $instructions = ShippingAddressValidation::instructions($input['delivery_instructions'] ?? null);
+            if ($instructions === false) return $this->err('BAD_INSTRUCTIONS', 'Delivery instructions must be text of at most 1000 characters.');
             $addr = $this->resolve_shipping_address($user_id, $input);
             if (empty($addr['ok'])) return $addr;
             if ($expected_quote !== null && (!is_string($expected_address)
-                || !hash_equals($expected_address, self::shipping_address_fingerprint($addr['address'])))) {
+                || !hash_equals($expected_address, self::shipping_address_fingerprint($addr['address'], $instructions)))) {
                 return $this->err('ADDRESS_CHANGED', 'The delivery address changed after payment was started. Your funds remain in your wallet; review checkout before placing an order.');
             }
             $shipping_address_id = $addr['address']->id;
+            $destination_expectation = new ShopShippingDestinationExpectation($addr['address']);
         }
 
         $orders = array();
@@ -230,6 +242,8 @@ class ShopCheckoutService {
                 'quantity' => (int)$item->quantity,
                 'discount' => $line_discount,
                 'shipping_address_id' => $needs_shipping ? $shipping_address_id : null,
+                'delivery_instructions' => $needs_shipping ? $instructions : '',
+                'shipping_destination_expectation' => $needs_shipping ? $destination_expectation : null,
                 'shipping_method_id' => $needs_shipping && $shipping_method ? $shipping_method->id : null,
                 // This object can only be created by server-side PHP; a
                 // scalar posted by a browser cannot waive the carrier fee.
@@ -351,7 +365,7 @@ class ShopCheckoutService {
         $selected = trim((string)$raw_selected);
         if ($selected !== '') {
             $addr = $this->ci->Shipping_address_model->find_public_for_user($selected, $user_id);
-            if ($addr) return array('ok' => true, 'address' => $addr);
+            if ($addr && ShippingAddressValidation::valid($addr)) return array('ok' => true, 'address' => $addr);
             return $this->err('BAD_ADDRESS', 'Choose one of your saved shipping addresses.');
         }
         // A new address was submitted inline on the checkout form.
@@ -361,9 +375,12 @@ class ShopCheckoutService {
         $city = trim($this->input_string($input, 'city'));
         $country = strtoupper(trim($this->input_string($input, 'country_code')));
 
-        if ($full_name === '' || $phone === '' || $line1 === '' || $city === ''
-            || !preg_match('/^[A-Z]{2}$/', $country)) {
-            return $this->err('NO_ADDRESS', 'A shipping address is required for the physical item(s) in your cart.');
+        if (!ShippingAddressValidation::valid(array(
+            'full_name' => $full_name, 'phone' => $phone, 'line1' => $line1,
+            'line2' => $this->input_string($input, 'line2'), 'city' => $city,
+            'state' => $this->input_string($input, 'state'), 'postal_code' => $this->input_string($input, 'postal_code'),
+            'country_code' => $country))) {
+            return $this->err('NO_ADDRESS', 'A complete shipping address and valid phone number are required for physical items.');
         }
 
         $id = $this->ci->Shipping_address_model->create(array(
@@ -376,7 +393,8 @@ class ShopCheckoutService {
             'state' => mb_substr($this->input_string($input, 'state'), 0, 120) ?: null,
             'postal_code' => mb_substr($this->input_string($input, 'postal_code'), 0, 32) ?: null,
             'country_code' => $country,
-            'is_default' => !empty($input['save_address']) ? 1 : 0,
+            'is_saved' => !empty($input['save_address']) ? 1 : 0,
+            'is_default' => 0,
         ));
         $address = $id ? $this->ci->Shipping_address_model->find_by_id($id) : null;
         if (!$address) return $this->err('ADDRESS_FAILED', 'The shipping address could not be saved. Please try again.');

@@ -74,13 +74,31 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
       <input class="input mb-3" id="delivery_days" name="delivery_days" type="number" min="0" max="90" required value="<?=htmlspecialchars((string)$old('delivery_days', 3))?>">
     </div>
     <div style="flex:1;min-width:10rem">
-      <label class="label" for="product_type">Fulfilment type</label>
-      <select class="select mb-3" id="product_type" name="product_type">
-        <option value="DIGITAL" <?=$old('product_type', 'DIGITAL') === 'DIGITAL' ? 'selected' : ''?>>Digital (secure delivery)</option>
-        <option value="PHYSICAL" <?=$old('product_type') === 'PHYSICAL' ? 'selected' : ''?>>Physical (shipped)</option>
+      <label class="label" for="product_type">Product type</label>
+      <select class="select mb-3" id="product_type" name="product_type" <?=$l ? 'disabled' : ''?>>
+        <option value="DIGITAL" <?=$old('product_type', 'DIGITAL') === 'DIGITAL' ? 'selected' : ''?>>Digital Product (file, link or staff-provided delivery)</option>
+        <option value="PHYSICAL" <?=$old('product_type') === 'PHYSICAL' ? 'selected' : ''?>>Physical Product (shipped)</option>
       </select>
+      <?php if ($l): ?><input type="hidden" name="product_type" value="<?=htmlspecialchars((string)$l->product_type)?>"><p class="text-xs muted">Product type is locked to protect existing orders. Create a new listing to use a different type.</p>
+      <?php else: ?><p class="text-xs muted">Physical products require a SKU and shipping details below.</p><?php endif; ?>
     </div>
   </div>
+  <?php if (!$l): ?>
+  <div id="physical-create-fields" class="card mb-4">
+    <h3 class="card-title">Physical product shipping details</h3>
+    <p class="text-xs muted">For physical products only. SKU is required; all physical products require shipping. Weight and dimensions are optional.</p>
+    <label class="field"><span class="label">SKU or product code</span><input class="input" name="sku" maxlength="64"></label>
+    <label class="field"><span class="label">Weight (grams)</span><input class="input" name="weight_grams" type="number" min="0" step="1"></label>
+    <div class="row" style="gap:.5rem;flex-wrap:wrap">
+      <label class="field"><span class="label">Length (cm)</span><input class="input" name="length_cm" type="number" min="0" step="0.01"></label>
+      <label class="field"><span class="label">Width (cm)</span><input class="input" name="width_cm" type="number" min="0" step="0.01"></label>
+      <label class="field"><span class="label">Height (cm)</span><input class="input" name="height_cm" type="number" min="0" step="0.01"></label>
+    </div>
+  </div>
+  <?php endif; ?>
+  <?php if (!$l): ?><label class="label" for="initial_status">Product availability</label>
+  <select class="select mb-3" id="initial_status" name="initial_status"><option value="ACTIVE">Active — available in the shop</option><option value="PAUSED">Paused — not available to customers</option></select>
+  <p class="text-xs muted">You can change availability later from the listing management page.</p><?php endif; ?>
   <label class="label" for="images">Shelf images (optional)</label>
   <?php if (!empty($listing_images)): ?>
     <div class="row mb-2" style="gap:.75rem;flex-wrap:wrap;align-items:flex-start">
@@ -105,7 +123,7 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     <span>Show on the storefront's featured shelf</span>
   </label>
   <div class="row" style="gap:.5rem">
-    <button class="btn btn-primary" type="submit"><?=$l ? 'Save changes' : 'Publish listing'?></button>
+    <button class="btn btn-primary" type="submit"><?=$l ? 'Save changes' : 'Save listing'?></button>
     <a class="btn btn-ghost" href="<?=site_url('admin/marketplace?tab=listings')?>">Cancel</a>
   </div>
 </form>
@@ -199,11 +217,9 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     <label class="field mb-0"><span class="label">Height (cm)</span>
       <input class="input mono" type="number" min="0" step="0.01" name="height_cm" style="width:8rem"
              value="<?=htmlspecialchars((string)($physical_product->height_cm ?? ''))?>"></label>
-    <label class="row mb-0" style="gap:.4rem;align-items:center">
-      <input type="checkbox" name="requires_shipping" value="1"
-             <?=(!isset($physical_product->requires_shipping) || (int)$physical_product->requires_shipping === 1) ? 'checked' : ''?>>
-      <span>Requires shipping</span>
-    </label>
+    <?php if (isset($physical_product->requires_shipping) && (int)$physical_product->requires_shipping !== 1): ?>
+    <p class="alert alert-warning">This legacy physical listing was configured without shipping. Its setting is preserved to protect existing orders; create a new physical listing for shipped products.</p>
+    <?php else: ?><p class="text-sm muted">Shipping is required for this physical product.</p><?php endif; ?>
     <button class="btn btn-primary" type="submit">Save shipping details</button>
   </form>
 </div>
@@ -224,4 +240,12 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
 .ws-rte.is-uploading .ws-rte-editor{opacity:.6;pointer-events:none}
 .ws-rte.is-uploading .ws-rte-toolbar::after{content:'Uploading image…';margin-left:auto;font-size:.75rem;color:var(--slate-500,#64748b);align-self:center}
 </style>
+<script <?=csp_nonce_attr()?>>
+(function () {
+  var type = document.getElementById('product_type'), physical = document.getElementById('physical-create-fields');
+  if (!type || !physical) return;
+  function sync() { physical.hidden = type.value !== 'PHYSICAL'; }
+  type.addEventListener('change', sync); sync();
+})();
+</script>
 <script src="<?=marvy_asset_url('assets/js/rich-editor.js')?>" <?=csp_nonce_attr()?>></script>

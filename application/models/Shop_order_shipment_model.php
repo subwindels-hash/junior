@@ -4,7 +4,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 class Shop_order_shipment_model extends MY_Model {
     protected $table = 'shop_order_shipments';
 
-    const STATUSES = array('PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURNED');
+    const STATUSES = array('PENDING', 'PROCESSING', 'READY_FOR_SHIPMENT', 'SHIPPED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED', 'RETURNED');
 
     public function create(array $data) {
         $data['public_id'] = $this->new_public_id();
@@ -15,11 +15,11 @@ class Shop_order_shipment_model extends MY_Model {
     }
 
     public function for_order($marketplace_order_id) {
-        return $this->db->where('marketplace_order_id', (int)$marketplace_order_id)->get($this->table)->row();
+        return $this->with_destination($this->db->where('marketplace_order_id', (int)$marketplace_order_id)->get($this->table)->row());
     }
 
     public function find_public($public_id) {
-        return $this->db
+        $row = $this->db
             ->select($this->table.'.*, marketplace_orders.public_id AS order_public_id, '
                     .'marketplace_orders.buyer_id, marketplace_orders.status AS order_status, '
                     .'marketplace_orders.shipping_cost AS order_shipping_cost, marketplace_orders.gross_amount AS order_gross_amount, '
@@ -27,18 +27,43 @@ class Shop_order_shipment_model extends MY_Model {
                     .'marketplace_listings.title AS listing_title, '
                     .'physical_products.sku AS physical_sku, physical_products.weight_grams, '
                     .'physical_products.length_cm, physical_products.width_cm, physical_products.height_cm, '
-                    .'shipping_methods.name AS shipping_method_name, shipping_methods.carrier AS method_carrier, '
-                    .'shipping_addresses.full_name, shipping_addresses.phone, shipping_addresses.line1, '
-                    .'shipping_addresses.line2, shipping_addresses.city, shipping_addresses.state, '
-                    .'shipping_addresses.postal_code, shipping_addresses.country_code', false)
+                    .'shipping_methods.name AS shipping_method_name, shipping_methods.carrier AS method_carrier', false)
             ->from($this->table)
             ->join('marketplace_orders', 'marketplace_orders.id = '.$this->table.'.marketplace_order_id', 'left')
             ->join('marketplace_listings', 'marketplace_listings.id = marketplace_orders.listing_id', 'left')
             ->join('physical_products', 'physical_products.listing_id = marketplace_orders.listing_id', 'left')
             ->join('shipping_methods', 'shipping_methods.id = '.$this->table.'.shipping_method_id', 'left')
-            ->join('shipping_addresses', 'shipping_addresses.id = '.$this->table.'.shipping_address_id', 'left')
             ->where($this->table.'.public_id', $public_id)
             ->get()->row();
+        return $this->with_destination($row);
+    }
+
+    /** An authenticated snapshot is authoritative. Never fall back to a mutable
+     * address when a snapshot exists but cannot be decrypted. */
+    private function with_destination($shipment) {
+        if (!$shipment) return null;
+        $shipment->destination = null;
+        $shipment->destination_legacy = false;
+        $shipment->destination_invalid = false;
+        if (!empty($shipment->address_snapshot_encrypted)) {
+            $ci =& get_instance();
+            $ci->load->library('EncryptionService');
+            $plain = $ci->encryptionservice->open($shipment->address_snapshot_encrypted);
+            $destination = is_string($plain) ? json_decode($plain, true) : null;
+            $fields = array('full_name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country_code');
+            if (!is_array($destination)) $shipment->destination_invalid = true;
+            else {
+                foreach ($fields as $field) if (!isset($destination[$field]) || !is_string($destination[$field])) $shipment->destination_invalid = true;
+                if (isset($destination['delivery_instructions']) && !is_string($destination['delivery_instructions'])) $shipment->destination_invalid = true;
+                if (!$shipment->destination_invalid) $shipment->destination = (object)$destination;
+            }
+            if ($shipment->destination_invalid) log_message('error', 'A shipment destination snapshot could not be verified.');
+        } else {
+            // This is current saved data, not provably the original destination.
+            $shipment->destination = $this->db->where('id', (int)$shipment->shipping_address_id)->get('shipping_addresses')->row();
+            $shipment->destination_legacy = true;
+        }
+        return $shipment;
     }
 
     /** Compare-and-set shipment status used by ShopShippingService. */

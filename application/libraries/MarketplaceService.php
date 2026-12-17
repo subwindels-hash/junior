@@ -1,7 +1,10 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
+require_once __DIR__.'/ShippingAddressValidation.php';
+require_once __DIR__.'/ShopShippingDestinationExpectation.php';
 require_once __DIR__.'/ShopShippingAllocation.php';
 require_once __DIR__.'/ShopPurchaseExpectation.php';
+require_once __DIR__.'/PhysicalProductInput.php';
 
 /**
  * MarketplaceService — platform-operated digital goods with buyer escrow.
@@ -69,7 +72,7 @@ class MarketplaceService {
         $currency = strtoupper(trim((string)($input['currency'] ?? ($listing->currency ?? marvy_base_currency()))));
         $delivery_days = (int)($input['delivery_days'] ?? 1);
         $stock = ($input['stock'] ?? '') === '' ? null : (int)$input['stock'];
-        $product_type = strtoupper(trim((string)($input['product_type'] ?? 'DIGITAL')));
+        $product_type = strtoupper(trim((string)($input['product_type'] ?? ($listing->product_type ?? 'DIGITAL'))));
         $is_featured = !empty($input['is_featured']) ? 1 : 0;
         // Backward compat: single image key. Prefer new_images[] when present.
         $legacy_image = ($input['image'] ?? '') !== '' ? trim((string)$input['image']) : null;
@@ -116,6 +119,29 @@ class MarketplaceService {
         if (!in_array($product_type, array('DIGITAL', 'PHYSICAL'), true)) {
             return $this->err('Choose a valid product type', 'BAD_TYPE');
         }
+        // Orders and fulfilment still derive their type from the listing. A
+        // live type change could rewrite the meaning of an existing order or
+        // race a purchase. Never accept one until orders carry an immutable type.
+        if ($listing && $product_type !== strtoupper((string)$listing->product_type)) {
+            return $this->err('Product type cannot be changed after the listing is created. Create a new listing instead.', 'TYPE_LOCKED');
+        }
+
+        $initial_status = 'ACTIVE';
+        if (!$listing && array_key_exists('initial_status', $input) && $input['initial_status'] !== null) {
+            if (!is_string($input['initial_status'])) return $this->err('Choose a valid listing availability.', 'BAD_STATUS');
+            $initial_status = strtoupper(trim($input['initial_status']));
+            if (!in_array($initial_status, array('ACTIVE', 'PAUSED'), true)) return $this->err('Choose a valid listing availability.', 'BAD_STATUS');
+        }
+
+        $physical_fields = null;
+        if (!$listing && $product_type === 'PHYSICAL') {
+            $parsed = PhysicalProductInput::parse($input);
+            if (empty($parsed['ok'])) return $this->err($parsed['error'], 'BAD_PHYSICAL_DETAILS');
+            if ($this->ci->Physical_product_model->find_by_sku($parsed['fields']['sku'])) {
+                return $this->err('That SKU is already used by another listing.', 'SKU_IN_USE');
+            }
+            $physical_fields = $parsed['fields'];
+        }
 
         $fields = array(
             'title' => $title,
@@ -129,15 +155,17 @@ class MarketplaceService {
             'product_type' => $product_type,
             'is_featured' => $is_featured,
         );
-        // Staff listings are trusted: they go straight to the shelf instead of
-        // an approval queue, with the acting operator stamped as approver.
+        // Staff may publish immediately or keep a new listing paused; there is
+        // no vendor approval queue. Record the approver only when published.
         if (!$listing) {
-            $fields['status'] = 'ACTIVE';
-            $fields['approved_at'] = gmdate('Y-m-d H:i:s');
-            $fields['approved_by'] = $user_id;
+            $fields['status'] = $initial_status;
+            $fields['approved_at'] = $initial_status === 'ACTIVE' ? gmdate('Y-m-d H:i:s') : null;
+            $fields['approved_by'] = $initial_status === 'ACTIVE' ? $user_id : null;
         }
         $fields['updated_at'] = gmdate('Y-m-d H:i:s');
         if ($listing) {
+            // Omit the field entirely from UPDATE, including stale edits.
+            unset($fields['product_type']);
             $before = array('status' => $listing->status, 'price' => $listing->price,
                 'currency' => $listing->currency ?? marvy_base_currency());
             $this->ci->Marketplace_listing_model->update_fields($listing->id, $fields);
@@ -146,7 +174,25 @@ class MarketplaceService {
         } else {
             $fields['public_id'] = marvy_public_id();
             $fields['created_at'] = gmdate('Y-m-d H:i:s');
-            $id = $this->ci->Marketplace_listing_model->create($fields);
+            if ($physical_fields !== null) {
+                // A physical listing must never be publicly visible between
+                // its listing insert and its required fulfilment metadata.
+                try {
+                    if (!$this->ci->db->trans_begin()) throw new RuntimeException('transaction failed');
+                    $id = $this->ci->Marketplace_listing_model->create($fields);
+                    if (!$id) throw new RuntimeException('listing insert failed');
+                    $physical_fields['listing_id'] = $id;
+                    if (!$this->ci->Physical_product_model->create($physical_fields)) throw new RuntimeException('physical insert failed');
+                    if (!$this->ci->db->trans_status() || !$this->ci->db->trans_commit()) throw new RuntimeException('commit failed');
+                } catch (Throwable $e) {
+                    try { $this->ci->db->trans_rollback(); } catch (Throwable $ignored) {}
+                    log_message('error', 'Physical listing could not be saved atomically.');
+                    return $this->err('Could not save physical product details. Check the SKU and try again.', 'PHYSICAL_SAVE_FAILED');
+                }
+            } else {
+                $id = $this->ci->Marketplace_listing_model->create($fields);
+                if (!$id) return $this->err('Could not save the listing.', 'LISTING_SAVE_FAILED');
+            }
             $before = null;
             $action = 'marketplace.listing.create';
         }
@@ -293,6 +339,7 @@ class MarketplaceService {
                         $shipment_id = $this->ci->Shop_order_shipment_model->create(array(
                             'marketplace_order_id' => $order->id,
                             'shipping_address_id' => $shipping['address_id'],
+                            'address_snapshot_encrypted' => $shipping['address_snapshot_encrypted'],
                             'shipping_method_id' => $shipping['method_id'],
                             'shipping_cost' => $shipping_cost,
                             'status' => 'PENDING',
@@ -1066,7 +1113,7 @@ class MarketplaceService {
         if (!$physical || trim((string)($physical->sku ?? '')) === '') {
             return $this->err('This physical listing is not ready for fulfilment', 'PHYSICAL_DETAILS_REQUIRED');
         }
-        if ((int)$physical->requires_shipping !== 1) return $empty;
+        if ((int)$physical->requires_shipping !== 1) return $this->err('This legacy physical listing needs a new shipping-enabled listing before it can be sold.', 'PHYSICAL_DETAILS_REQUIRED');
 
         $raw_address_id = $input['shipping_address_id'] ?? 0;
         $raw_method_id = $input['shipping_method_id'] ?? 0;
@@ -1081,6 +1128,30 @@ class MarketplaceService {
 
         $address = $this->ci->Shipping_address_model->find_for_user($address_id, $buyer_id);
         if (!$address) return $this->err('Choose one of your saved shipping addresses', 'BAD_ADDRESS');
+        if (!ShippingAddressValidation::valid($address)) return $this->err('Enter a complete shipping address and valid phone number.', 'BAD_ADDRESS');
+        $expected_destination = $input['shipping_destination_expectation'] ?? null;
+        if ($expected_destination instanceof ShopShippingDestinationExpectation && !$expected_destination->matches($address)) {
+            return $this->err('The delivery address changed during checkout. Review it before placing an order.', 'ADDRESS_CHANGED');
+        }
+        // Capture the destination now, before any payment is taken. Do not
+        // read the mutable saved address again when presenting the order.
+        $instructions = ShippingAddressValidation::instructions($input['delivery_instructions'] ?? null);
+        if ($instructions === false) return $this->err('Delivery instructions must be text of at most 1000 characters.', 'BAD_INSTRUCTIONS');
+        $destination = array();
+        foreach (array('full_name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country_code') as $field) {
+            $destination[$field] = (string)($address->$field ?? '');
+        }
+        $destination['delivery_instructions'] = $instructions;
+        try {
+            $this->ci->load->library('EncryptionService');
+            $json = json_encode($destination, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            if ($json === false) throw new RuntimeException('encoding failed');
+            $encrypted = $this->ci->encryptionservice->encrypt($json);
+            if (!is_string($encrypted) || $this->ci->encryptionservice->open($encrypted) !== $json) throw new RuntimeException('encryption failed');
+        } catch (Throwable $e) {
+            log_message('error', 'Could not securely record shipment destination.');
+            return $this->err('The shipping address could not be securely recorded. Please try again.', 'ADDRESS_FAILED');
+        }
         $method = $this->ci->Shipping_method_model->find_active($method_id);
         if (!$method) return $this->err('That shipping method is no longer available', 'BAD_SHIPPING_METHOD');
         if (strtoupper((string)$method->currency) !== strtoupper((string)marvy_base_currency())) {
@@ -1104,6 +1175,7 @@ class MarketplaceService {
         return array(
             'ok' => true, 'required' => true,
             'address_id' => (int)$address->id,
+            'address_snapshot_encrypted' => $encrypted,
             'method_id' => (int)$method->id,
             'cost' => $cost,
         );

@@ -26,32 +26,38 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
 
           <?php if ($has_physical): ?>
           <div class="card">
-            <h3 class="card-title">Shipping address</h3>
+            <h3 class="card-title">Shipping information</h3><p class="text-sm"><a href="<?=site_url('dashboard/addresses')?>">Manage saved addresses</a></p><p class="text-sm muted">Review the recipient, phone and complete delivery address before placing your order.</p>
             <?php if (!empty($addresses)): ?>
               <label class="field"><span class="label">Use a saved address</span>
                 <select class="select" name="shipping_address_id" id="ws-addr-select">
                   <option value="">Enter a new address below</option>
                   <?php foreach ($addresses as $a): ?>
-                    <option value="<?=htmlspecialchars($a->public_id)?>"><?=htmlspecialchars($a->full_name)?> — <?=htmlspecialchars($a->line1)?>, <?=htmlspecialchars($a->city)?></option>
+                    <option value="<?=htmlspecialchars($a->public_id)?>" <?=(!empty($selected_address) ? $selected_address === (string)$a->public_id : !empty($a->is_default)) ? 'selected' : ''?>><?=htmlspecialchars($a->full_name)?> · <?=htmlspecialchars($a->phone)?> — <?=htmlspecialchars($a->line1)?><?=!empty($a->line2) ? ', '.htmlspecialchars($a->line2) : ''?>, <?=htmlspecialchars($a->city)?>, <?=htmlspecialchars((string)$a->state)?> <?=htmlspecialchars((string)$a->postal_code)?>, <?=htmlspecialchars($a->country_code)?></option>
                   <?php endforeach; ?>
                 </select>
               </label>
             <?php endif; ?>
             <div id="ws-new-address" class="grid gap-3 sm:grid-cols-2">
               <label class="field mb-0"><span class="label">Full name</span><input class="input" name="full_name" maxlength="160"></label>
-              <label class="field mb-0"><span class="label">Phone</span><input class="input" name="phone" maxlength="32"></label>
-              <label class="field mb-0" style="grid-column:1/-1"><span class="label">Address line 1</span><input class="input" name="line1" maxlength="255"></label>
-              <label class="field mb-0" style="grid-column:1/-1"><span class="label">Address line 2 (optional)</span><input class="input" name="line2" maxlength="255"></label>
+              <label class="field mb-0"><span class="label">Recipient phone</span><input class="input" type="tel" name="phone" maxlength="32"></label>
+              <label class="field mb-0" style="grid-column:1/-1"><span class="label">Street address and house number</span><input class="input" name="line1" maxlength="255"></label>
+              <label class="field mb-0" style="grid-column:1/-1"><span class="label">Building details (optional)</span><input class="input" name="line2" maxlength="255"></label>
               <label class="field mb-0"><span class="label">City</span><input class="input" name="city" maxlength="120"></label>
               <label class="field mb-0"><span class="label">State/region</span><input class="input" name="state" maxlength="120"></label>
               <label class="field mb-0"><span class="label">Postal code</span><input class="input" name="postal_code" maxlength="32"></label>
               <label class="field mb-0"><span class="label">Country code (e.g. NG, US)</span><input class="input" name="country_code" maxlength="2" style="text-transform:uppercase"></label>
             </div>
             <label class="row mt-2" style="gap:.5rem;align-items:center">
-              <input type="checkbox" name="save_address" value="1"><span class="text-sm">Make this address my default for next time</span>
+              <input type="checkbox" name="save_address" value="1"><span class="text-sm">Save this address for next time</span>
             </label>
+            <button class="btn btn-secondary btn-sm mt-2" type="submit" formaction="<?=site_url('checkout/save-address')?>" formnovalidate>Save this address now</button>
+            <p class="text-xs muted">You can also enter an address for this order without saving it to your account.</p>
+            <label class="field mt-3"><span class="label">Delivery instructions (optional, for this order only)</span><textarea class="input" name="delivery_instructions" maxlength="1000" rows="3"><?=htmlspecialchars((string)($delivery_instructions ?? ''))?></textarea></label>
           </div>
 
+          <?php if (!empty($shipping_unavailable)): ?>
+          <div class="alert alert-warning" role="alert"><strong>Shipping is not available yet.</strong> You can save your delivery address now, but an administrator must configure a shipping method before this order can be placed. No payment will be started.</div>
+          <?php endif; ?>
           <?php if (!empty($shipping_methods)): ?>
           <div class="card">
             <h3 class="card-title">Shipping method</h3>
@@ -159,11 +165,12 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
           <?php if (bccomp($discount, '0', 8) > 0): ?>
           <div class="row justify-between"><span class="muted">Discount</span><span class="mono">−<?=marvy_money($discount, $currency)?></span></div>
           <?php endif; ?>
-          <?php if (bccomp($shipping_cost ?? '0', '0', 8) > 0): ?>
+          <?php if (!empty($shipping_unavailable)): ?><div class="row justify-between"><span class="muted">Shipping</span><span>Unavailable</span></div>
+          <?php elseif (bccomp($shipping_cost ?? '0', '0', 8) > 0): ?>
           <div class="row justify-between"><span class="muted">Shipping</span><span class="mono"><?=marvy_money($shipping_cost, $currency)?></span></div>
           <?php endif; ?>
           <div class="row justify-between mt-2" style="border-top:1px dashed var(--slate-200);padding-top:.5rem">
-            <strong>Total</strong><strong class="mono" style="font-size:1.2rem"><?=marvy_money($total, $currency)?></strong>
+            <strong><?=!empty($shipping_unavailable) ? 'Items total (shipping unavailable)' : 'Total'?></strong><strong class="mono" style="font-size:1.2rem"><?=marvy_money($total, $currency)?></strong>
           </div>
           <?php /* The charge is the base-currency total above; this line only tells the
                    customer what that is worth in the currency they were browsing in. */ ?>
@@ -174,7 +181,7 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
             </div>
           <?php endif; ?>
           <?php if ($has_price_error): ?><div class="alert alert-warning mt-3">One item cannot be converted to <?=htmlspecialchars($currency)?> yet. Please contact support.</div><?php endif; ?>
-          <?php $can_pay = ($has_funds || !empty($methods)) && !$has_price_error; ?>
+          <?php $can_pay = ($has_funds || !empty($methods)) && !$has_price_error && empty($shipping_unavailable); ?>
           <button class="btn btn-primary btn-block mt-3" type="submit" id="ws-place-order"
                   <?= $can_pay ? '' : 'disabled' ?>><?= ($has_funds ? 'Place order' : 'Continue to payment') ?></button>
           <a class="btn btn-ghost btn-block mt-2" href="<?=site_url('cart')?>">← Back to cart</a>

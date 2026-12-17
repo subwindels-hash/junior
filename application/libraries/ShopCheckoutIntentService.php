@@ -1,5 +1,6 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
+require_once __DIR__.'/ShippingAddressValidation.php';
 
 /** Records immutable, encrypted gateway checkout evidence before initiating payment.
  * Recording an intent does not place an order or authorize a wallet debit. */
@@ -42,7 +43,11 @@ class ShopCheckoutIntentService {
             if (isset($input[$key]) && is_scalar($input[$key])) $checkout[$key] = (string)$input[$key];
         }
         $address = null;
+        $instructions = '';
         if (!empty($view['has_physical'])) {
+            $instructions = ShippingAddressValidation::instructions($input['delivery_instructions'] ?? null);
+            if ($instructions === false) return array('ok' => false, 'error' => 'Delivery instructions must be text of at most 1000 characters. No payment was started.');
+            if ($instructions !== '') $checkout['delivery_instructions'] = $instructions;
             $selected = $checkout['shipping_address_id'] ?? '';
             if ($selected !== '') {
                 $saved = $this->ci->Shipping_address_model->find_public_for_user($selected, $uid);
@@ -57,9 +62,8 @@ class ShopCheckoutIntentService {
                     $address[$key] = trim((string)($checkout[$key] ?? ''));
                 }
             }
-            if ($address['full_name'] === '' || $address['phone'] === '' || $address['line1'] === ''
-                || $address['city'] === '' || !preg_match('/^[A-Z]{2}$/D', strtoupper($address['country_code']))) {
-                return array('ok' => false, 'error' => 'A valid shipping address is required. No payment was started.');
+            if (!ShippingAddressValidation::valid($address)) {
+                return array('ok' => false, 'error' => 'A complete shipping address and valid phone number are required. No payment was started.');
             }
             $address['country_code'] = strtoupper($address['country_code']);
         }
@@ -74,7 +78,7 @@ class ShopCheckoutIntentService {
         $json = json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         if ($json === false) return array('ok' => false, 'error' => 'The checkout details could not be saved. No payment was started.');
         $hash = $this->ci->encryptionservice->checkout_snapshot_digest($json);
-        $address_fingerprint = $address ? ShopCheckoutService::shipping_address_fingerprint($address) : null;
+        $address_fingerprint = $address ? ShopCheckoutService::shipping_address_fingerprint($address, $instructions) : null;
         $model = $this->ci->Shop_checkout_intent_model;
         $existing = $model->by_payment_key($payment_key);
         if ($existing) return $this->existing_result($existing, $uid, $json, $deposit_key, $address_fingerprint);

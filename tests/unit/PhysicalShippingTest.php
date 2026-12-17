@@ -49,7 +49,7 @@ class PhysicalShippingTest extends TestCase
             'public_id' => 'SAD'.str_pad((string)random_int(1, 999999), 23, '0', STR_PAD_LEFT),
             'user_id' => $buyer->id, 'full_name' => 'Ship Buyer', 'phone' => '08000000000',
             'line1' => '1 Test Street', 'line2' => null, 'city' => 'Abuja', 'state' => 'FCT',
-            'postal_code' => '900001', 'country_code' => 'NG', 'is_default' => 1,
+            'postal_code' => '900001', 'country_code' => 'NG', 'is_default' => 1, 'is_saved' => 1,
             'created_at' => $now, 'updated_at' => $now,
         ));
         $address = $app->db->where('id', $app->db->insert_id())->get('shipping_addresses')->row();
@@ -104,6 +104,134 @@ class PhysicalShippingTest extends TestCase
             ->get('marketplace_orders')->row();
     }
 
+    public function testPhysicalProductTypeIsAuthoritativeAndLockedAcrossExistingOrders()
+    {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('shipping_staff', 'shipping-staff@example.test', 'Str0ng!pass1', 'ADMIN');
+        $input = array('title'=>'Physical catalogue item','category'=>'DIGITAL_GOODS',
+            'description'=>'A real physical product for delivery.', 'price'=>'1000', 'currency'=>'NGN',
+            'stock'=>'5', 'delivery_days'=>3, 'product_type'=>'PHYSICAL', 'sku'=>'PRODUCT-SKU-1',
+            'weight_grams'=>'350', 'length_cm'=>'12.5');
+        $created = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertTrue($created['ok'], $created['error'] ?? '');
+        $listing = $created['listing'];
+        $this->assertSame('PHYSICAL', $listing->product_type);
+        $physical = $app->Physical_product_model->for_listing($listing->id);
+        $this->assertSame('PRODUCT-SKU-1', $physical->sku);
+        $this->assertSame(1, (int)$physical->requires_shipping);
+        $this->assertSame('12.50', $physical->length_cm);
+        $input['title'] = 'Updated physical catalogue item';
+        $edited = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
+        $this->assertTrue($edited['ok'], $edited['error'] ?? '');
+        $this->assertSame('PHYSICAL', $edited['listing']->product_type);
+        $input['product_type'] = 'DIGITAL';
+        $locked = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
+        $this->assertSame('TYPE_LOCKED', $locked['code']);
+        $purchase = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($purchase['ok'], $purchase['error'] ?? '');
+        $shipment = $app->Shop_order_shipment_model->for_order($purchase['order']->id);
+        $this->assertNotNull($shipment);
+        $this->assertSame('1 Test Street', $shipment->destination->line1);
+        $locked = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
+        $this->assertSame('TYPE_LOCKED', $locked['code']);
+        $this->assertSame('PHYSICAL', $app->Marketplace_listing_model->find_id($listing->id)->product_type);
+        $this->assertNotNull($app->Shop_order_shipment_model->for_order($purchase['order']->id));
+    }
+
+    public function testNewPhysicalListingCanBePausedAndOnlyModerationChangesAvailability()
+    {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('catalog_staff', 'catalog-staff@example.test', 'Str0ng!pass1', 'ADMIN');
+        $input = array('title'=>'Paused physical item', 'category'=>'DIGITAL_GOODS',
+            'description'=>'A physical product saved before publishing.', 'price'=>'1000', 'currency'=>'NGN',
+            'stock'=>'5', 'delivery_days'=>3, 'product_type'=>'PHYSICAL', 'sku'=>'PAUSED-ITEM',
+            'initial_status'=>'PAUSED');
+        $created = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertTrue($created['ok'], $created['error'] ?? '');
+        $listing = $created['listing'];
+        $this->assertSame('PAUSED', $listing->status);
+        $this->assertSame(null, $listing->approved_at);
+        $this->assertSame(null, $listing->approved_by);
+        $before = $app->balance($buyer);
+        $this->assertFalse($app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer))['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+        $input['initial_status'] = 'ACTIVE';
+        $edited = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
+        $this->assertTrue($edited['ok'], $edited['error'] ?? '');
+        $this->assertSame('PAUSED', $edited['listing']->status);
+        $published = $app->marketplaceservice->moderate_listing($listing->public_id, 'ACTIVE', $staff->id);
+        $this->assertTrue($published['ok']);
+        $this->assertSame('ACTIVE', $published['listing']->status);
+        $this->assertTrue($app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer))['ok']);
+        $input['sku'] = 'INVALID-STATUS';
+        $input['initial_status'] = 'REJECTED';
+        $this->assertSame('BAD_STATUS', $app->marketplaceservice->save_listing($staff, $input)['code']);
+        $input['initial_status'] = array('ACTIVE');
+        $this->assertSame('BAD_STATUS', $app->marketplaceservice->save_listing($staff, $input)['code']);
+    }
+
+    public function testPhysicalListingRequiresValidUniqueSkuAndRollsBackOnInsertFailure()
+    {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('physical_admin', 'physical-admin@example.test', 'Str0ng!pass1', 'ADMIN');
+        $input = array('title'=>'A physical listing', 'category'=>'DIGITAL_GOODS', 'description'=>'Test physical item',
+            'price'=>'1000', 'currency'=>'NGN', 'stock'=>'5', 'delivery_days'=>3, 'product_type'=>'PHYSICAL');
+        $before = count($app->rows('marketplace_listings'));
+        $bad = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertSame('BAD_PHYSICAL_DETAILS', $bad['code']);
+        $this->assertSame($before, count($app->rows('marketplace_listings')));
+        $input['sku'] = 'UNIQUE-TEST-SKU'; $input['length_cm'] = '-5';
+        $bad = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertSame('BAD_PHYSICAL_DETAILS', $bad['code']);
+        $input['length_cm'] = '5.25';
+        $created = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertTrue($created['ok'], $created['error'] ?? '');
+        $duplicate = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertSame('SKU_IN_USE', $duplicate['code']);
+        $this->assertSame($before + 1, count($app->rows('marketplace_listings')));
+        $model = new class extends Physical_product_model {
+            public function create(array $data) { return false; }
+        };
+        $model->db = $app->db;
+        $app->Physical_product_model = $model;
+        $input['sku'] = 'DIFFERENT-SKU';
+        $failed = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertSame('PHYSICAL_SAVE_FAILED', $failed['code']);
+        $this->assertSame($before + 1, count($app->rows('marketplace_listings')));
+    }
+
+    public function testLegacyNonShippingPhysicalListingCannotCreateNewUnshippedOrder()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $app->db->where('listing_id', $listing->id)->update('physical_products', array('requires_shipping'=>0));
+        $before = $app->balance($buyer);
+        $direct = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertSame('PHYSICAL_DETAILS_REQUIRED', $direct['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 1)['ok']);
+        $this->assertFalse($app->shopcheckoutservice->checkout($buyer, array())['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+        $physical = $app->Physical_product_model->for_listing($listing->id);
+        $this->assertSame(0, (int)$physical->requires_shipping);
+    }
+
+    public function testPhysicalListingControlsAndCustomerBadgesAreWired()
+    {
+        $controller = file_get_contents(self::$root.'/application/controllers/admin/Marketplace.php');
+        $form = file_get_contents(self::$root.'/application/views/admin/marketplace/listing_form.php');
+        $catalogue = file_get_contents(self::$root.'/application/views/public/shop/index.php');
+        $product = file_get_contents(self::$root.'/application/views/public/shop/product.php');
+        $this->assertStringContainsString("require_perm('marketplace.manage')", $controller);
+        $this->assertStringContainsString('Physical product saved with its shipping details', $controller);
+        $this->assertStringContainsString('physical-create-fields', $form);
+        $this->assertStringContainsString('Physical Product (shipped)', $form);
+        $this->assertStringContainsString('Product type is locked', $form);
+        $this->assertStringContainsString("product_type === 'PHYSICAL'", $catalogue);
+        $this->assertStringContainsString('Physical product', $product);
+    }
+
     public function testPhysicalPurchaseRequiresServerValidatedContext()
     {
         list($app, $buyer) = $this->app();
@@ -129,6 +257,243 @@ class PhysicalShippingTest extends TestCase
         ));
         $this->assertTrue($posted_false['ok'], $posted_false['error'] ?? '');
         $this->assertSame('1250.00000000', (string)$posted_false['order']->gross_amount);
+    }
+
+    public function testShippingSnapshotSurvivesSavedAddressChangesAndFailsClosedWhenCorrupt()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $result = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $order = $this->order($app, $result);
+        $stored = $app->rows('shop_order_shipments')[0];
+        $this->assertStringNotContainsString('1 Test Street', $stored['address_snapshot_encrypted']);
+        $app->db->where('id', $app->__physical_checkout['address']->id)->update('shipping_addresses', array(
+            'line1'=>'Different destination', 'phone'=>'08011111111'));
+        $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+        $this->assertSame('1 Test Street', $shipment->destination->line1);
+        $this->assertSame('08000000000', $shipment->destination->phone);
+        $this->assertFalse($shipment->destination_legacy);
+        $app->db->where('id', $stored['id'])->update('shop_order_shipments', array('address_snapshot_encrypted'=>'corrupted'));
+        $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+        $this->assertTrue($shipment->destination_invalid);
+        $this->assertNull($shipment->destination);
+        $app->db->where('id', $stored['id'])->update('shop_order_shipments', array('address_snapshot_encrypted'=>null));
+        $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+        $this->assertTrue($shipment->destination_legacy);
+        $this->assertSame('Different destination', $shipment->destination->line1);
+    }
+
+    public function testAddressBookVersioningAndOwnerIsolationPreserveShipments()
+    {
+        list($app, $buyer) = $this->app();
+        $other = $app->register('address_other', 'address-other@example.test');
+        $listing = $this->listing($app);
+        $result = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($result['ok']);
+        $order = $this->order($app, $result);
+        $old = $app->__physical_checkout['address'];
+        $app->library('ShippingAddressService');
+        $fields = array('full_name'=>'New Recipient', 'phone'=>'+234 801 234 5678', 'line1'=>'3 New Road',
+            'line2'=>'Flat 2', 'city'=>'Abuja', 'state'=>'FCT', 'postal_code'=>'900001', 'country_code'=>'NG');
+        $this->assertFalse($app->shippingaddressservice->save($other->id, $fields, $old->public_id)['ok']);
+        $this->assertFalse($app->shippingaddressservice->remove($other->id, $old->public_id)['ok']);
+        $this->assertFalse($app->shippingaddressservice->make_default($other->id, $old->public_id)['ok']);
+        $changed = $app->shippingaddressservice->save($buyer->id, $fields, $old->public_id);
+        $this->assertTrue($changed['ok']);
+        $this->assertNull($app->Shipping_address_model->find_public_for_user($old->public_id, $buyer->id));
+        $this->assertNull($app->Shipping_address_model->find_for_user($old->id, $buyer->id));
+        $new = $app->Shipping_address_model->default_for_user($buyer->id);
+        $this->assertSame('3 New Road', $new->line1);
+        $this->assertSame('1 Test Street', $app->Shop_order_shipment_model->for_order($order->id)->destination->line1);
+        $fields['line1'] = '9 Other Road';
+        $second = $app->shippingaddressservice->save($buyer->id, $fields);
+        $this->assertTrue($second['ok']);
+        $added = $app->db->where('id', $second['id'])->get('shipping_addresses')->row();
+        $this->assertTrue($app->shippingaddressservice->make_default($buyer->id, $added->public_id)['ok']);
+        $this->assertSame((int)$added->id, (int)$app->Shipping_address_model->default_for_user($buyer->id)->id);
+        $this->assertTrue($app->shippingaddressservice->remove($buyer->id, $added->public_id)['ok']);
+        $this->assertNull($app->Shipping_address_model->find_public_for_user($added->public_id, $buyer->id));
+        $this->assertNull($app->Shipping_address_model->default_for_user($buyer->id));
+        $this->assertSame('1 Test Street', $app->Shop_order_shipment_model->for_order($order->id)->destination->line1);
+        $fields['phone'] = 'bad';
+        $this->assertFalse($app->shippingaddressservice->save($buyer->id, $fields)['ok']);
+        $this->assertCount(1, $app->Shipping_address_model->for_user($buyer->id));
+    }
+
+    public function testMissingShippingMethodsStillAllowsAddressPreparationButNeverCharges()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 1)['ok']);
+        $app->db->where('id', $app->__physical_checkout['address']->id)->update('shipping_addresses', array('is_saved'=>2));
+        $app->db->where('id', $app->__physical_checkout['method']->id)->update('shipping_methods', array('is_active'=>0));
+        $this->assertCount(0, $app->Shipping_address_model->for_user($buyer->id));
+        $display = $app->shopcheckoutservice->quote($buyer->id, array(), true);
+        $this->assertTrue($display['ok']);
+        $this->assertTrue($display['view']['shipping_unavailable']);
+        $this->assertNull($display['view']['shipping_method']);
+        $normal = $app->shopcheckoutservice->quote($buyer->id);
+        $this->assertFalse($normal['ok']);
+        $this->assertSame('NO_SHIPPING_METHOD', $normal['code']);
+        $before = $app->balance($buyer);
+        $this->assertFalse($app->shopcheckoutservice->checkout($buyer, array())['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $app->library('ShippingAddressService');
+        $input = array('full_name'=>'New Buyer','phone'=>'08012345678','line1'=>'7 Home Road',
+            'city'=>'Abuja','state'=>'FCT','country_code'=>'NG');
+        $saved = $app->shippingaddressservice->save($buyer->id, $input);
+        $this->assertTrue($saved['ok']);
+        $this->assertCount(1, $app->Shipping_address_model->for_user($buyer->id));
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('payment_transactions'));
+        $app->db->where('id', $app->__physical_checkout['method']->id)->update('shipping_methods', array('is_active'=>1));
+        $address = $app->db->where('id', $saved['id'])->get('shipping_addresses')->row();
+        $purchase = $app->shopcheckoutservice->checkout($buyer, array('shipping_address_id'=>$address->public_id,
+            'shipping_method'=>$app->__physical_checkout['method']->public_id, 'idempotency_key'=>'save-before-method-test'));
+        $this->assertTrue($purchase['ok'], $purchase['error'] ?? '');
+        $shipment = $app->Shop_order_shipment_model->for_order($purchase['orders'][0]->id);
+        $this->assertSame('7 Home Road', $shipment->destination->line1);
+    }
+
+    public function testDigitalOnlyCheckoutDoesNotNeedShippingMethodOrAddress()
+    {
+        list($app, $buyer) = $this->app();
+        $app->db->where('id', $app->__physical_checkout['method']->id)->update('shipping_methods', array('is_active'=>0));
+        $now = gmdate('Y-m-d H:i:s');
+        $app->db->insert('marketplace_listings', array('public_id'=>'DIG00000000000000000000001',
+            'category'=>'DIGITAL_GOODS','title'=>'Digital guide','description'=>'Digital item',
+            'product_type'=>'DIGITAL','price'=>'1000.00000000','currency'=>'NGN','promo_price'=>null,
+            'stock'=>5,'delivery_days'=>1,'status'=>'ACTIVE','created_at'=>$now,'updated_at'=>$now));
+        $this->assertTrue($app->cartservice->add($buyer->id, 'DIG00000000000000000000001', 1)['ok']);
+        $quote = $app->shopcheckoutservice->quote($buyer->id);
+        $this->assertTrue($quote['ok']);
+        $this->assertFalse($quote['view']['shipping_unavailable']);
+        $result = $app->shopcheckoutservice->checkout($buyer, array('idempotency_key'=>'digital-no-address-test'));
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $this->assertCount(0, $app->rows('shop_order_shipments'));
+    }
+
+    public function testCheckoutAddressSaveIsAnIndependentPostWithoutPayment()
+    {
+        $controller = file_get_contents(self::$root.'/application/controllers/Checkout.php');
+        $view = file_get_contents(self::$root.'/application/views/public/shop/checkout.php');
+        $this->assertStringContainsString('quote($user->id, array(), true)', $controller);
+        $this->assertStringContainsString('function save_address()', $controller);
+        $this->assertStringContainsString("input->method(true) !== 'POST'", $controller);
+        $this->assertStringContainsString("site_url('checkout/save-address')", $view);
+        $this->assertStringContainsString('empty($shipping_unavailable)', $view);
+        $this->assertStringContainsString('No payment will be started', $view);
+    }
+
+    public function testDeliveryInstructionsAreEncryptedPerPhysicalOrderAndGuardedBeforePayment()
+    {
+        list($app, $buyer) = $this->app();
+        $one = $this->listing($app, 'First item');
+        $two = $this->listing($app, 'Second item');
+        $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
+        $this->assertTrue($app->cartservice->add($buyer->id, $two->public_id, 1)['ok']);
+        $now = gmdate('Y-m-d H:i:s');
+        $app->db->insert('marketplace_listings', array('public_id'=>'DIG00000000000000000000002',
+            'category'=>'DIGITAL_GOODS','title'=>'Digital guide','description'=>'Digital item',
+            'product_type'=>'DIGITAL','price'=>'500.00000000','currency'=>'NGN','promo_price'=>null,
+            'stock'=>5,'delivery_days'=>1,'status'=>'ACTIVE','created_at'=>$now,'updated_at'=>$now));
+        $this->assertTrue($app->cartservice->add($buyer->id, 'DIG00000000000000000000002', 1)['ok']);
+        $input = array('shipping_method'=>$app->__physical_checkout['method']->public_id,
+            'shipping_address_id'=>$app->__physical_checkout['address']->public_id,
+            'delivery_instructions'=>"Call first\nGate <west>", 'idempotency_key'=>'instructions-checkout-token');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        require_once self::$root.'/application/libraries/PaymentService.php';
+        $app->library('ShopCheckoutIntentService');
+        $reserved = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
+        $this->assertTrue($reserved['ok']);
+        $saved = $app->rows('shop_checkout_intents')[0];
+        $this->assertStringNotContainsString('Call first', $saved['snapshot_encrypted']);
+        $snap = json_decode($app->encryptionservice->open($saved['snapshot_encrypted']), true);
+        $this->assertSame($input['delivery_instructions'], $snap['checkout']['delivery_instructions']);
+        $changed = $input; $changed['delivery_instructions'] = 'Wrong destination instructions';
+        $before = $app->balance($buyer);
+        $refused = $app->shopcheckoutservice->checkout($buyer, $changed,
+            ShopCheckoutService::quote_fingerprint($quote['view']), $reserved['address_fingerprint']);
+        $this->assertFalse($refused['ok']);
+        $this->assertSame('ADDRESS_CHANGED', $refused['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $result = $app->shopcheckoutservice->checkout($buyer, $input,
+            ShopCheckoutService::quote_fingerprint($quote['view']), $reserved['address_fingerprint']);
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $this->assertCount(3, $result['orders']);
+        $physical = 0; $digital = 0;
+        foreach ($result['orders'] as $order) {
+            $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+            if (!$shipment) { $digital++; continue; }
+            $physical++;
+            $this->assertSame($input['delivery_instructions'], $shipment->destination->delivery_instructions);
+            $this->assertStringNotContainsString('Call first', $shipment->address_snapshot_encrypted);
+        }
+        $this->assertSame(2, $physical);
+        $this->assertSame(1, $digital);
+    }
+
+    public function testInvalidInstructionsDoNotStartPhysicalCheckoutOrIntent()
+    {
+        list($app, $buyer) = $this->app();
+        $one = $this->listing($app);
+        $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
+        $input = array('shipping_method'=>$app->__physical_checkout['method']->public_id,
+            'shipping_address_id'=>$app->__physical_checkout['address']->public_id,
+            'delivery_instructions'=>str_repeat('x', 1001), 'idempotency_key'=>'invalid-instructions-token');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        require_once self::$root.'/application/libraries/PaymentService.php';
+        $app->library('ShopCheckoutIntentService');
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack')['ok']);
+        $before = $app->balance($buyer);
+        $this->assertSame('BAD_INSTRUCTIONS', $app->shopcheckoutservice->checkout($buyer, $input)['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $this->assertCount(0, $app->rows('shop_checkout_intents'));
+        $input['delivery_instructions'] = array('invalid');
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack')['ok']);
+        $this->assertSame('BAD_INSTRUCTIONS', $app->shopcheckoutservice->checkout($buyer, $input)['code']);
+    }
+
+    public function testOneTimeAddressIsNotAddedToAddressBook()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 1)['ok']);
+        $input = array('shipping_method'=>$app->__physical_checkout['method']->public_id,
+            'full_name'=>'Another Recipient', 'phone'=>'+234 801 234 5678', 'line1'=>'20 One Time Road',
+            'line2'=>'Building B', 'city'=>'Abuja', 'state'=>'FCT', 'country_code'=>'NG',
+            'idempotency_key'=>'one-time-address-test');
+        $result = $app->shopcheckoutservice->checkout($buyer, $input);
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $this->assertCount(1, $app->Shipping_address_model->for_user($buyer->id));
+        $shipment = $app->Shop_order_shipment_model->for_order($result['orders'][0]->id);
+        $this->assertSame('20 One Time Road', $shipment->destination->line1);
+        $this->assertSame('Building B', $shipment->destination->line2);
+    }
+
+    public function testInvalidPhoneFailsBeforeAnyPhysicalChargeOrGatewayReservation()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $app->db->where('id', $app->__physical_checkout['address']->id)->update('shipping_addresses', array('phone'=>'not-a-phone'));
+        $before = $app->balance($buyer);
+        $result = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertFalse($result['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 1)['ok']);
+        $input = array('shipping_method'=>$app->__physical_checkout['method']->public_id,
+            'shipping_address_id'=>$app->__physical_checkout['address']->public_id, 'idempotency_key'=>'invalid-phone-token-123456');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        require_once self::$root.'/application/libraries/PaymentService.php';
+        $app->library('ShopCheckoutIntentService');
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack')['ok']);
+        $this->assertCount(0, $app->rows('shop_checkout_intents'));
+        $this->assertFalse($app->shopcheckoutservice->checkout($buyer, $input)['ok']);
+        $this->assertSame($before, $app->balance($buyer));
     }
 
     public function testPhysicalPurchaseChargesTheActiveMethodAndCreatesShipment()
@@ -198,7 +563,7 @@ class PhysicalShippingTest extends TestCase
         $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
         $input = array('shipping_method' => $app->__physical_checkout['method']->public_id,
             'full_name' => 'Private Name', 'phone' => '08012345678', 'line1' => 'Private Street',
-            'city' => 'Abuja', 'country_code' => 'NG', 'idempotency_key' => 'intent-test-1234567890');
+            'city' => 'Abuja', 'state' => 'FCT', 'country_code' => 'NG', 'idempotency_key' => 'intent-test-1234567890');
         $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
         $this->assertTrue($quote['ok']);
         require_once self::$root.'/application/libraries/PaymentService.php';
@@ -348,6 +713,73 @@ class PhysicalShippingTest extends TestCase
         ));
         $this->assertTrue($retry['ok'], $retry['error'] ?? '');
         $this->assertSame(0, $app->cartservice->count_for($buyer->id));
+    }
+
+    public function testShipmentProgressDatesAndHistoryDoNotChangeMoney()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $purchase = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($purchase['ok']);
+        $order = $this->order($app, $purchase);
+        $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+        $balance = $app->balance($buyer);
+        $wallet_count = count($app->rows('wallet_transactions'));
+        $bad = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'PROCESSING', 'estimated_delivery_date'=>'2025-02-30'), $buyer->id);
+        $this->assertSame('BAD_DATE', $bad['code']);
+        $this->assertSame('PENDING', $app->Shop_order_shipment_model->for_order($order->id)->status);
+        $progress = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'PROCESSING', 'estimated_delivery_date'=>'2030-01-02'), $buyer->id);
+        $this->assertTrue($progress['ok'], $progress['error'] ?? '');
+        $ready = $app->shopshippingservice->update($shipment->public_id, array('status'=>'READY_FOR_SHIPMENT'), $buyer->id);
+        $this->assertTrue($ready['ok']);
+        $this->assertSame('READY_FOR_SHIPMENT', $ready['shipment']->status);
+        $this->assertSame('PAID', $ready['order']->status);
+        $future = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'SHIPPED', 'tracking_number'=>'TRACK1', 'shipped_date'=>'2999-01-01'), $buyer->id);
+        $this->assertSame('BAD_DATE', $future['code']);
+        $sent = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'SHIPPED', 'carrier'=>'Acme', 'tracking_number'=>'TRACK1', 'shipped_date'=>'2020-01-02'), $buyer->id);
+        $this->assertTrue($sent['ok']);
+        $this->assertSame('2020-01-02 00:00:00', $sent['shipment']->shipped_at);
+        $this->assertSame('2030-01-02', $sent['shipment']->estimated_delivery_date);
+        $out = $app->shopshippingservice->update($shipment->public_id, array('status'=>'OUT_FOR_DELIVERY'), $buyer->id);
+        $this->assertTrue($out['ok']);
+        $this->assertSame('OUT_FOR_DELIVERY', $out['shipment']->status);
+        $this->assertSame('PAID', $out['order']->status);
+        $this->assertSame($balance, $app->balance($buyer));
+        $this->assertSame($wallet_count, count($app->rows('wallet_transactions')));
+        $reversed = $app->shopshippingservice->update($shipment->public_id, array('status'=>'PROCESSING'), $buyer->id);
+        $this->assertSame('BAD_TRANSITION', $reversed['code']);
+        $events = array_values(array_filter($app->rows('marketplace_order_events'), function ($row) { return $row['event_type'] === 'SHIPMENT_STATUS'; }));
+        $this->assertCount(4, $events);
+        $this->assertStringContainsString('READY_FOR_SHIPMENT', $events[1]['note']);
+        $this->assertSame((int)$buyer->id, (int)$events[1]['actor_id']);
+        $delivered = $app->shopshippingservice->update($shipment->public_id, array('status'=>'DELIVERED'), $buyer->id);
+        $this->assertTrue($delivered['ok']);
+        $this->assertSame('DELIVERED', $delivered['order']->status);
+        $this->assertSame($balance, $app->balance($buyer));
+    }
+
+    public function testShipmentTransitionRollsBackWhenHistoryFails()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $purchase = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($purchase['ok']);
+        $shipment = $app->Shop_order_shipment_model->for_order($purchase['order']->id);
+        $balance = $app->balance($buyer);
+        $failing = new class extends Marketplace_order_model {
+            public function record_event($order_id, $actor_id, $event_type, $from, $to, $note = null) { return false; }
+        };
+        $failing->db = $app->db;
+        $app->Marketplace_order_model = $failing;
+        $result = $app->shopshippingservice->update($shipment->public_id,
+            array('status'=>'PROCESSING', 'estimated_delivery_date'=>'2030-01-02'), $buyer->id);
+        $this->assertFalse($result['ok']);
+        $this->assertSame('PENDING', $app->Shop_order_shipment_model->for_order($purchase['order']->id)->status);
+        $this->assertSame($balance, $app->balance($buyer));
     }
 
     public function testShipmentLifecycleUpdatesEscrowAndFreezesReturnedParcels()
