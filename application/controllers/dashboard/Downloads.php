@@ -40,7 +40,10 @@ class Downloads extends Auth_Controller {
         if (!$delivery) show_404();
         $this->output->set_header('Cache-Control: private, no-store, max-age=0');
         $this->output->set_header('Referrer-Policy: no-referrer');
-        $this->render('Download details', 'dashboard/shop/download_detail', array('delivery' => $delivery));
+        $this->render('Download details', 'dashboard/shop/download_detail', array(
+            'delivery' => $delivery,
+            'external_url' => $this->shopdeliveryservice->external_url_for_display($delivery, $this->current_user->id),
+        ));
     }
 
     /** POST /dashboard/downloads/:id/link — issue a fresh signed download link. */

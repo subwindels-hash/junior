@@ -286,6 +286,9 @@ class MessagingTest extends TestCase
         $fake->dedupe_key = str_repeat('0', 64);
         $this->assertNull($app->inboxservice->delivery_link_for_user($fake, $ada->id));
         $this->assertNotNull($app->shopdeliveryservice->delivery_for_user($delivery->public_id, $ada->id));
+        $owned = $app->shopdeliveryservice->delivery_for_user($delivery->public_id, $ada->id);
+        $this->assertSame($url, $app->shopdeliveryservice->external_url_for_display($owned, $ada->id));
+        $this->assertNull($app->shopdeliveryservice->external_url_for_display($owned, $other->id));
         $this->assertNull($app->shopdeliveryservice->delivery_for_user($delivery->public_id, $other->id));
         $this->assertFalse($app->shopdeliveryservice->issue_link($delivery->public_id, $other->id)['ok']);
         $issued = $app->shopdeliveryservice->issue_link($delivery->public_id, $ada->id);
@@ -298,8 +301,22 @@ class MessagingTest extends TestCase
         $denied = $app->shopdeliveryservice->issue_link($delivery->public_id, $ada->id);
         $this->assertFalse($denied['ok']);
         $this->assertSame('REVOKED', $denied['code']);
+        $revoked = $app->shopdeliveryservice->delivery_for_user($delivery->public_id, $ada->id);
+        $this->assertNull($app->shopdeliveryservice->external_url_for_display($revoked, $ada->id));
         $this->assertTrue($app->shopdeliveryservice->provision($order, $listing)['ok']);
         $this->assertCount(1, $app->inboxservice->for_user($ada->id));
+    }
+
+    public function testUnsafeExternalUrlsAreRejected() {
+        $app = $this->app();
+        $app->library('ShopDeliveryService');
+        foreach (array('javascript:alert(1)', 'https://example.test@evil.test/file', "https://example.test/\r\nLocation: https://evil.test", 'https://example.test/\\evil', 'https://') as $bad) {
+            $this->assertFalse($app->shopdeliveryservice->valid_external_url($bad), $bad);
+        }
+        $this->assertTrue($app->shopdeliveryservice->valid_external_url('https://example.test/file?a=1&b=2'));
+        $view = file_get_contents(self::$root.'/application/views/dashboard/shop/download_detail.php');
+        $this->assertStringContainsString('rel="noopener noreferrer"', $view);
+        $this->assertStringContainsString('ENT_QUOTES', $view);
     }
 
     public function testTheDigitalDeliveryEmailTemplateIsSeeded()
