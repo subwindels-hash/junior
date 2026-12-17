@@ -104,6 +104,69 @@ class PhysicalShippingTest extends TestCase
             ->get('marketplace_orders')->row();
     }
 
+    public function testPhysicalProductTypeIsAuthoritativeAndLockedAcrossExistingOrders()
+    {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('shipping_staff', 'shipping-staff@example.test', 'Str0ng!pass1', 'ADMIN');
+        $input = array('title'=>'Physical catalogue item','category'=>'DIGITAL_GOODS',
+            'description'=>'A real physical product for delivery.', 'price'=>'1000', 'currency'=>'NGN',
+            'stock'=>'5', 'delivery_days'=>3, 'product_type'=>'PHYSICAL');
+        $created = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertTrue($created['ok'], $created['error'] ?? '');
+        $listing = $created['listing'];
+        $this->assertSame('PHYSICAL', $listing->product_type);
+        $not_ready = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertSame('PHYSICAL_DETAILS_REQUIRED', $not_ready['code']);
+        $app->Physical_product_model->create(array('listing_id'=>$listing->id, 'sku'=>'PRODUCT-SKU-1', 'requires_shipping'=>1));
+        $input['title'] = 'Updated physical catalogue item';
+        $edited = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
+        $this->assertTrue($edited['ok'], $edited['error'] ?? '');
+        $this->assertSame('PHYSICAL', $edited['listing']->product_type);
+        $input['product_type'] = 'DIGITAL';
+        $locked = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
+        $this->assertSame('TYPE_LOCKED', $locked['code']);
+        $purchase = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($purchase['ok'], $purchase['error'] ?? '');
+        $shipment = $app->Shop_order_shipment_model->for_order($purchase['order']->id);
+        $this->assertNotNull($shipment);
+        $this->assertSame('1 Test Street', $shipment->destination->line1);
+        $locked = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
+        $this->assertSame('TYPE_LOCKED', $locked['code']);
+        $this->assertSame('PHYSICAL', $app->Marketplace_listing_model->find_id($listing->id)->product_type);
+        $this->assertNotNull($app->Shop_order_shipment_model->for_order($purchase['order']->id));
+    }
+
+    public function testLegacyNonShippingPhysicalListingCannotCreateNewUnshippedOrder()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $app->db->where('listing_id', $listing->id)->update('physical_products', array('requires_shipping'=>0));
+        $before = $app->balance($buyer);
+        $direct = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertSame('PHYSICAL_DETAILS_REQUIRED', $direct['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 1)['ok']);
+        $this->assertFalse($app->shopcheckoutservice->checkout($buyer, array())['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+        $physical = $app->Physical_product_model->for_listing($listing->id);
+        $this->assertSame(0, (int)$physical->requires_shipping);
+    }
+
+    public function testPhysicalListingControlsAndCustomerBadgesAreWired()
+    {
+        $controller = file_get_contents(self::$root.'/application/controllers/admin/Marketplace.php');
+        $form = file_get_contents(self::$root.'/application/views/admin/marketplace/listing_form.php');
+        $catalogue = file_get_contents(self::$root.'/application/views/public/shop/index.php');
+        $product = file_get_contents(self::$root.'/application/views/public/shop/product.php');
+        $this->assertStringContainsString("require_perm('marketplace.manage')", $controller);
+        $this->assertStringContainsString('Add the required SKU', $controller);
+        $this->assertStringContainsString('Physical Product (shipped)', $form);
+        $this->assertStringContainsString('Product type is locked', $form);
+        $this->assertStringContainsString("product_type === 'PHYSICAL'", $catalogue);
+        $this->assertStringContainsString('Physical product', $product);
+    }
+
     public function testPhysicalPurchaseRequiresServerValidatedContext()
     {
         list($app, $buyer) = $this->app();

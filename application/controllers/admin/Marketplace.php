@@ -173,7 +173,9 @@ class Marketplace extends Admin_Controller {
             'length_cm'          => $length,
             'width_cm'           => $width,
             'height_cm'          => $height,
-            'requires_shipping' => $this->input->post('requires_shipping') ? 1 : 0,
+            // New physical items always ship. Preserve legacy non-shipping
+            // rows: changing this flag can reclassify their existing orders.
+            'requires_shipping' => $before ? (int)$before->requires_shipping : 1,
         ));
 
         $this->Audit_log_model->record(
@@ -316,6 +318,10 @@ class Marketplace extends Admin_Controller {
             'new_images' => $new_images,
             'remove_image_ids' => $remove_image_ids,
         ), $public_id);
+        if (!$public_id && !empty($res['ok']) && strtoupper((string)$res['listing']->product_type) === 'PHYSICAL') {
+            $this->session->set_flashdata('success', 'Listing saved. Add the required SKU and shipping details before it can appear in the shop.');
+            return redirect('admin/marketplace/listings/'.$res['listing']->public_id.'/edit');
+        }
         $this->flash_result($res, 'Listing saved to the storefront.');
         redirect('admin/marketplace?tab=listings');
     }

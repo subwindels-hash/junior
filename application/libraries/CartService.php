@@ -62,7 +62,8 @@ class CartService {
             // SKU before it is sold; checkout reports the incomplete row and
             // refuses to charge it in ShopCheckoutService::validate().
             $physical_details_missing = $is_physical
-                && (empty($item->physical_product_id) || trim((string)($item->physical_sku ?? '')) === '');
+                && (empty($item->physical_product_id) || trim((string)($item->physical_sku ?? '')) === ''
+                    || (int)($item->requires_shipping ?? 0) !== 1);
             $requires_shipping = $is_physical
                 && !$physical_details_missing
                 && (int)($item->requires_shipping ?? 1) === 1;

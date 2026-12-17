@@ -71,7 +71,7 @@ class MarketplaceService {
         $currency = strtoupper(trim((string)($input['currency'] ?? ($listing->currency ?? marvy_base_currency()))));
         $delivery_days = (int)($input['delivery_days'] ?? 1);
         $stock = ($input['stock'] ?? '') === '' ? null : (int)$input['stock'];
-        $product_type = strtoupper(trim((string)($input['product_type'] ?? 'DIGITAL')));
+        $product_type = strtoupper(trim((string)($input['product_type'] ?? ($listing->product_type ?? 'DIGITAL'))));
         $is_featured = !empty($input['is_featured']) ? 1 : 0;
         // Backward compat: single image key. Prefer new_images[] when present.
         $legacy_image = ($input['image'] ?? '') !== '' ? trim((string)$input['image']) : null;
@@ -118,6 +118,12 @@ class MarketplaceService {
         if (!in_array($product_type, array('DIGITAL', 'PHYSICAL'), true)) {
             return $this->err('Choose a valid product type', 'BAD_TYPE');
         }
+        // Orders and fulfilment still derive their type from the listing. A
+        // live type change could rewrite the meaning of an existing order or
+        // race a purchase. Never accept one until orders carry an immutable type.
+        if ($listing && $product_type !== strtoupper((string)$listing->product_type)) {
+            return $this->err('Product type cannot be changed after the listing is created. Create a new listing instead.', 'TYPE_LOCKED');
+        }
 
         $fields = array(
             'title' => $title,
@@ -140,6 +146,8 @@ class MarketplaceService {
         }
         $fields['updated_at'] = gmdate('Y-m-d H:i:s');
         if ($listing) {
+            // Omit the field entirely from UPDATE, including stale edits.
+            unset($fields['product_type']);
             $before = array('status' => $listing->status, 'price' => $listing->price,
                 'currency' => $listing->currency ?? marvy_base_currency());
             $this->ci->Marketplace_listing_model->update_fields($listing->id, $fields);
@@ -1069,7 +1077,7 @@ class MarketplaceService {
         if (!$physical || trim((string)($physical->sku ?? '')) === '') {
             return $this->err('This physical listing is not ready for fulfilment', 'PHYSICAL_DETAILS_REQUIRED');
         }
-        if ((int)$physical->requires_shipping !== 1) return $empty;
+        if ((int)$physical->requires_shipping !== 1) return $this->err('This legacy physical listing needs a new shipping-enabled listing before it can be sold.', 'PHYSICAL_DETAILS_REQUIRED');
 
         $raw_address_id = $input['shipping_address_id'] ?? 0;
         $raw_method_id = $input['shipping_method_id'] ?? 0;

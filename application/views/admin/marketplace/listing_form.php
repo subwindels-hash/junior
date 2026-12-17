@@ -74,11 +74,13 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
       <input class="input mb-3" id="delivery_days" name="delivery_days" type="number" min="0" max="90" required value="<?=htmlspecialchars((string)$old('delivery_days', 3))?>">
     </div>
     <div style="flex:1;min-width:10rem">
-      <label class="label" for="product_type">Fulfilment type</label>
-      <select class="select mb-3" id="product_type" name="product_type">
-        <option value="DIGITAL" <?=$old('product_type', 'DIGITAL') === 'DIGITAL' ? 'selected' : ''?>>Digital (secure delivery)</option>
-        <option value="PHYSICAL" <?=$old('product_type') === 'PHYSICAL' ? 'selected' : ''?>>Physical (shipped)</option>
+      <label class="label" for="product_type">Product type</label>
+      <select class="select mb-3" id="product_type" name="product_type" <?=$l ? 'disabled' : ''?>>
+        <option value="DIGITAL" <?=$old('product_type', 'DIGITAL') === 'DIGITAL' ? 'selected' : ''?>>Digital Product (file, link or staff-provided delivery)</option>
+        <option value="PHYSICAL" <?=$old('product_type') === 'PHYSICAL' ? 'selected' : ''?>>Physical Product (shipped)</option>
       </select>
+      <?php if ($l): ?><input type="hidden" name="product_type" value="<?=htmlspecialchars((string)$l->product_type)?>"><p class="text-xs muted">Product type is locked to protect existing orders. Create a new listing to use a different type.</p>
+      <?php else: ?><p class="text-xs muted">For a physical product, save the listing first, then add its required SKU and shipping details on the next page.</p><?php endif; ?>
     </div>
   </div>
   <label class="label" for="images">Shelf images (optional)</label>
@@ -199,11 +201,9 @@ $selected_currency = strtoupper((string)$old('currency', marvy_base_currency()))
     <label class="field mb-0"><span class="label">Height (cm)</span>
       <input class="input mono" type="number" min="0" step="0.01" name="height_cm" style="width:8rem"
              value="<?=htmlspecialchars((string)($physical_product->height_cm ?? ''))?>"></label>
-    <label class="row mb-0" style="gap:.4rem;align-items:center">
-      <input type="checkbox" name="requires_shipping" value="1"
-             <?=(!isset($physical_product->requires_shipping) || (int)$physical_product->requires_shipping === 1) ? 'checked' : ''?>>
-      <span>Requires shipping</span>
-    </label>
+    <?php if (isset($physical_product->requires_shipping) && (int)$physical_product->requires_shipping !== 1): ?>
+    <p class="alert alert-warning">This legacy physical listing was configured without shipping. Its setting is preserved to protect existing orders; create a new physical listing for shipped products.</p>
+    <?php else: ?><p class="text-sm muted">Shipping is required for this physical product.</p><?php endif; ?>
     <button class="btn btn-primary" type="submit">Save shipping details</button>
   </form>
 </div>
