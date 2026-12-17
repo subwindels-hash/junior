@@ -69,6 +69,10 @@ class NotificationService {
         'giftcard.sale_rejected'    => array('Gift card sale not accepted',      'giftcard.sale_rejected'),
         'giftcard.payout_paid'      => array('Gift card bank transfer sent',     'giftcard.payout_paid'),
         'giftcard.payout_returned'  => array('Gift card bank transfer returned', 'giftcard.payout_returned'),
+        'bank_account.verified' => array('Payout account verified', null),
+        'bank_account.rejected' => array('Payout account rejected', null),
+        'bank_account.review_required' => array('Payout account needs attention', null),
+        'bank_account.revoked' => array('Payout account verification revoked', null),
         'ticket.replied'   => array('Support replied',        'ticket.replied'),
     );
 
