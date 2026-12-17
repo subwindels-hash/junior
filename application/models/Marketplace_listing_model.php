@@ -10,7 +10,7 @@ class Marketplace_listing_model extends MY_Model {
     protected $table = 'marketplace_listings';
 
     public function create(array $data) {
-        $this->db->insert($this->table, $data);
+        if (!$this->db->insert($this->table, $data)) return false;
         return (int)$this->db->insert_id();
     }
 

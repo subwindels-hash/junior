@@ -110,14 +110,16 @@ class PhysicalShippingTest extends TestCase
         $staff = $app->register('shipping_staff', 'shipping-staff@example.test', 'Str0ng!pass1', 'ADMIN');
         $input = array('title'=>'Physical catalogue item','category'=>'DIGITAL_GOODS',
             'description'=>'A real physical product for delivery.', 'price'=>'1000', 'currency'=>'NGN',
-            'stock'=>'5', 'delivery_days'=>3, 'product_type'=>'PHYSICAL');
+            'stock'=>'5', 'delivery_days'=>3, 'product_type'=>'PHYSICAL', 'sku'=>'PRODUCT-SKU-1',
+            'weight_grams'=>'350', 'length_cm'=>'12.5');
         $created = $app->marketplaceservice->save_listing($staff, $input);
         $this->assertTrue($created['ok'], $created['error'] ?? '');
         $listing = $created['listing'];
         $this->assertSame('PHYSICAL', $listing->product_type);
-        $not_ready = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
-        $this->assertSame('PHYSICAL_DETAILS_REQUIRED', $not_ready['code']);
-        $app->Physical_product_model->create(array('listing_id'=>$listing->id, 'sku'=>'PRODUCT-SKU-1', 'requires_shipping'=>1));
+        $physical = $app->Physical_product_model->for_listing($listing->id);
+        $this->assertSame('PRODUCT-SKU-1', $physical->sku);
+        $this->assertSame(1, (int)$physical->requires_shipping);
+        $this->assertSame('12.50', $physical->length_cm);
         $input['title'] = 'Updated physical catalogue item';
         $edited = $app->marketplaceservice->save_listing($staff, $input, $listing->public_id);
         $this->assertTrue($edited['ok'], $edited['error'] ?? '');
@@ -134,6 +136,36 @@ class PhysicalShippingTest extends TestCase
         $this->assertSame('TYPE_LOCKED', $locked['code']);
         $this->assertSame('PHYSICAL', $app->Marketplace_listing_model->find_id($listing->id)->product_type);
         $this->assertNotNull($app->Shop_order_shipment_model->for_order($purchase['order']->id));
+    }
+
+    public function testPhysicalListingRequiresValidUniqueSkuAndRollsBackOnInsertFailure()
+    {
+        list($app, $buyer) = $this->app();
+        $staff = $app->register('physical_admin', 'physical-admin@example.test', 'Str0ng!pass1', 'ADMIN');
+        $input = array('title'=>'A physical listing', 'category'=>'DIGITAL_GOODS', 'description'=>'Test physical item',
+            'price'=>'1000', 'currency'=>'NGN', 'stock'=>'5', 'delivery_days'=>3, 'product_type'=>'PHYSICAL');
+        $before = count($app->rows('marketplace_listings'));
+        $bad = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertSame('BAD_PHYSICAL_DETAILS', $bad['code']);
+        $this->assertSame($before, count($app->rows('marketplace_listings')));
+        $input['sku'] = 'UNIQUE-TEST-SKU'; $input['length_cm'] = '-5';
+        $bad = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertSame('BAD_PHYSICAL_DETAILS', $bad['code']);
+        $input['length_cm'] = '5.25';
+        $created = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertTrue($created['ok'], $created['error'] ?? '');
+        $duplicate = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertSame('SKU_IN_USE', $duplicate['code']);
+        $this->assertSame($before + 1, count($app->rows('marketplace_listings')));
+        $model = new class extends Physical_product_model {
+            public function create(array $data) { return false; }
+        };
+        $model->db = $app->db;
+        $app->Physical_product_model = $model;
+        $input['sku'] = 'DIFFERENT-SKU';
+        $failed = $app->marketplaceservice->save_listing($staff, $input);
+        $this->assertSame('PHYSICAL_SAVE_FAILED', $failed['code']);
+        $this->assertSame($before + 1, count($app->rows('marketplace_listings')));
     }
 
     public function testLegacyNonShippingPhysicalListingCannotCreateNewUnshippedOrder()
@@ -160,7 +192,8 @@ class PhysicalShippingTest extends TestCase
         $catalogue = file_get_contents(self::$root.'/application/views/public/shop/index.php');
         $product = file_get_contents(self::$root.'/application/views/public/shop/product.php');
         $this->assertStringContainsString("require_perm('marketplace.manage')", $controller);
-        $this->assertStringContainsString('Add the required SKU', $controller);
+        $this->assertStringContainsString('Physical product saved with its shipping details', $controller);
+        $this->assertStringContainsString('physical-create-fields', $form);
         $this->assertStringContainsString('Physical Product (shipped)', $form);
         $this->assertStringContainsString('Product type is locked', $form);
         $this->assertStringContainsString("product_type === 'PHYSICAL'", $catalogue);

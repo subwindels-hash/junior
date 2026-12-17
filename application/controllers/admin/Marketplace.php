@@ -314,12 +314,17 @@ class Marketplace extends Admin_Controller {
             'stock' => $this->input->post('stock', true),
             'delivery_days' => $this->input->post('delivery_days', true),
             'product_type' => $this->input->post('product_type', true),
+            'sku' => $this->input->post('sku', true),
+            'weight_grams' => $this->input->post('weight_grams', true),
+            'length_cm' => $this->input->post('length_cm', true),
+            'width_cm' => $this->input->post('width_cm', true),
+            'height_cm' => $this->input->post('height_cm', true),
             'is_featured' => (bool)$this->input->post('is_featured'),
             'new_images' => $new_images,
             'remove_image_ids' => $remove_image_ids,
         ), $public_id);
         if (!$public_id && !empty($res['ok']) && strtoupper((string)$res['listing']->product_type) === 'PHYSICAL') {
-            $this->session->set_flashdata('success', 'Listing saved. Add the required SKU and shipping details before it can appear in the shop.');
+            $this->session->set_flashdata('success', 'Physical product saved with its shipping details.');
             return redirect('admin/marketplace/listings/'.$res['listing']->public_id.'/edit');
         }
         $this->flash_result($res, 'Listing saved to the storefront.');

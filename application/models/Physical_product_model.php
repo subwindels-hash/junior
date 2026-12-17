@@ -25,7 +25,7 @@ class Physical_product_model extends MY_Model {
         $data['public_id'] = $this->new_public_id();
         $data['created_at'] = $this->now_utc();
         $data['updated_at'] = $this->now_utc();
-        $this->db->insert($this->table, $data);
+        if (!$this->db->insert($this->table, $data)) return false;
         return (int)$this->db->insert_id();
     }
 

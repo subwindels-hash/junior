@@ -4,6 +4,7 @@ require_once __DIR__.'/ShippingAddressValidation.php';
 require_once __DIR__.'/ShopShippingDestinationExpectation.php';
 require_once __DIR__.'/ShopShippingAllocation.php';
 require_once __DIR__.'/ShopPurchaseExpectation.php';
+require_once __DIR__.'/PhysicalProductInput.php';
 
 /**
  * MarketplaceService — platform-operated digital goods with buyer escrow.
@@ -125,6 +126,16 @@ class MarketplaceService {
             return $this->err('Product type cannot be changed after the listing is created. Create a new listing instead.', 'TYPE_LOCKED');
         }
 
+        $physical_fields = null;
+        if (!$listing && $product_type === 'PHYSICAL') {
+            $parsed = PhysicalProductInput::parse($input);
+            if (empty($parsed['ok'])) return $this->err($parsed['error'], 'BAD_PHYSICAL_DETAILS');
+            if ($this->ci->Physical_product_model->find_by_sku($parsed['fields']['sku'])) {
+                return $this->err('That SKU is already used by another listing.', 'SKU_IN_USE');
+            }
+            $physical_fields = $parsed['fields'];
+        }
+
         $fields = array(
             'title' => $title,
             'category' => $category,
@@ -156,7 +167,25 @@ class MarketplaceService {
         } else {
             $fields['public_id'] = marvy_public_id();
             $fields['created_at'] = gmdate('Y-m-d H:i:s');
-            $id = $this->ci->Marketplace_listing_model->create($fields);
+            if ($physical_fields !== null) {
+                // A physical listing must never be publicly visible between
+                // its listing insert and its required fulfilment metadata.
+                try {
+                    if (!$this->ci->db->trans_begin()) throw new RuntimeException('transaction failed');
+                    $id = $this->ci->Marketplace_listing_model->create($fields);
+                    if (!$id) throw new RuntimeException('listing insert failed');
+                    $physical_fields['listing_id'] = $id;
+                    if (!$this->ci->Physical_product_model->create($physical_fields)) throw new RuntimeException('physical insert failed');
+                    if (!$this->ci->db->trans_status() || !$this->ci->db->trans_commit()) throw new RuntimeException('commit failed');
+                } catch (Throwable $e) {
+                    try { $this->ci->db->trans_rollback(); } catch (Throwable $ignored) {}
+                    log_message('error', 'Physical listing could not be saved atomically.');
+                    return $this->err('Could not save physical product details. Check the SKU and try again.', 'PHYSICAL_SAVE_FAILED');
+                }
+            } else {
+                $id = $this->ci->Marketplace_listing_model->create($fields);
+                if (!$id) return $this->err('Could not save the listing.', 'LISTING_SAVE_FAILED');
+            }
             $before = null;
             $action = 'marketplace.listing.create';
         }
