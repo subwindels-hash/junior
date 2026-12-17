@@ -193,6 +193,72 @@ class PhysicalShippingTest extends TestCase
         $this->assertCount(1, $app->Shipping_address_model->for_user($buyer->id));
     }
 
+    public function testMissingShippingMethodsStillAllowsAddressPreparationButNeverCharges()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 1)['ok']);
+        $app->db->where('id', $app->__physical_checkout['address']->id)->update('shipping_addresses', array('is_saved'=>2));
+        $app->db->where('id', $app->__physical_checkout['method']->id)->update('shipping_methods', array('is_active'=>0));
+        $this->assertCount(0, $app->Shipping_address_model->for_user($buyer->id));
+        $display = $app->shopcheckoutservice->quote($buyer->id, array(), true);
+        $this->assertTrue($display['ok']);
+        $this->assertTrue($display['view']['shipping_unavailable']);
+        $this->assertNull($display['view']['shipping_method']);
+        $normal = $app->shopcheckoutservice->quote($buyer->id);
+        $this->assertFalse($normal['ok']);
+        $this->assertSame('NO_SHIPPING_METHOD', $normal['code']);
+        $before = $app->balance($buyer);
+        $this->assertFalse($app->shopcheckoutservice->checkout($buyer, array())['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $app->library('ShippingAddressService');
+        $input = array('full_name'=>'New Buyer','phone'=>'08012345678','line1'=>'7 Home Road',
+            'city'=>'Abuja','state'=>'FCT','country_code'=>'NG');
+        $saved = $app->shippingaddressservice->save($buyer->id, $input);
+        $this->assertTrue($saved['ok']);
+        $this->assertCount(1, $app->Shipping_address_model->for_user($buyer->id));
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('payment_transactions'));
+        $app->db->where('id', $app->__physical_checkout['method']->id)->update('shipping_methods', array('is_active'=>1));
+        $address = $app->db->where('id', $saved['id'])->get('shipping_addresses')->row();
+        $purchase = $app->shopcheckoutservice->checkout($buyer, array('shipping_address_id'=>$address->public_id,
+            'shipping_method'=>$app->__physical_checkout['method']->public_id, 'idempotency_key'=>'save-before-method-test'));
+        $this->assertTrue($purchase['ok'], $purchase['error'] ?? '');
+        $shipment = $app->Shop_order_shipment_model->for_order($purchase['orders'][0]->id);
+        $this->assertSame('7 Home Road', $shipment->destination->line1);
+    }
+
+    public function testDigitalOnlyCheckoutDoesNotNeedShippingMethodOrAddress()
+    {
+        list($app, $buyer) = $this->app();
+        $app->db->where('id', $app->__physical_checkout['method']->id)->update('shipping_methods', array('is_active'=>0));
+        $now = gmdate('Y-m-d H:i:s');
+        $app->db->insert('marketplace_listings', array('public_id'=>'DIG00000000000000000000001',
+            'category'=>'DIGITAL_GOODS','title'=>'Digital guide','description'=>'Digital item',
+            'product_type'=>'DIGITAL','price'=>'1000.00000000','currency'=>'NGN','promo_price'=>null,
+            'stock'=>5,'delivery_days'=>1,'status'=>'ACTIVE','created_at'=>$now,'updated_at'=>$now));
+        $this->assertTrue($app->cartservice->add($buyer->id, 'DIG00000000000000000000001', 1)['ok']);
+        $quote = $app->shopcheckoutservice->quote($buyer->id);
+        $this->assertTrue($quote['ok']);
+        $this->assertFalse($quote['view']['shipping_unavailable']);
+        $result = $app->shopcheckoutservice->checkout($buyer, array('idempotency_key'=>'digital-no-address-test'));
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $this->assertCount(0, $app->rows('shop_order_shipments'));
+    }
+
+    public function testCheckoutAddressSaveIsAnIndependentPostWithoutPayment()
+    {
+        $controller = file_get_contents(self::$root.'/application/controllers/Checkout.php');
+        $view = file_get_contents(self::$root.'/application/views/public/shop/checkout.php');
+        $this->assertStringContainsString('quote($user->id, array(), true)', $controller);
+        $this->assertStringContainsString('function save_address()', $controller);
+        $this->assertStringContainsString("input->method(true) !== 'POST'", $controller);
+        $this->assertStringContainsString("site_url('checkout/save-address')", $view);
+        $this->assertStringContainsString('empty($shipping_unavailable)', $view);
+        $this->assertStringContainsString('No payment will be started', $view);
+    }
+
     public function testOneTimeAddressIsNotAddedToAddressBook()
     {
         list($app, $buyer) = $this->app();

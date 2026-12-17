@@ -69,12 +69,13 @@ class ShopCheckoutService {
      * from the active server-side catalogue; a browser can never submit a
      * cheaper price.
      */
-    public function quote($user_id, array $input = array()) {
+    public function quote($user_id, array $input = array(), $allow_missing_shipping_method = false) {
         $check = $this->validate($user_id);
         if (empty($check['ok'])) return $check;
         $view = $check['view'];
         $shipping_method = null;
         $shipping_cost = '0.00000000';
+        $shipping_unavailable = false;
 
         if (!empty($view['has_physical'])) {
             $selected_method = $input['shipping_method'] ?? null;
@@ -92,10 +93,11 @@ class ShopCheckoutService {
                 $methods = $this->ci->Shipping_method_model->active_for_currency(marvy_base_currency());
                 $shipping_method = $methods ? $methods[0] : null;
                 if (!$shipping_method) {
-                    return $this->err('NO_SHIPPING_METHOD', 'No shipping methods are available for physical items yet.');
+                    if (!$allow_missing_shipping_method) return $this->err('NO_SHIPPING_METHOD', 'No shipping methods are available for physical items yet. No payment was started.');
+                    $shipping_unavailable = true;
                 }
             }
-            if (strtoupper((string)$shipping_method->currency) !== strtoupper((string)marvy_base_currency())) {
+            if ($shipping_method && strtoupper((string)$shipping_method->currency) !== strtoupper((string)marvy_base_currency())) {
                 return $this->err('SHIPPING_CURRENCY_MISMATCH', 'The selected shipping method is not available in the panel currency.');
             }
             // A checkout has one destination and one selected carrier quote.
@@ -104,12 +106,13 @@ class ShopCheckoutService {
             // fulfilment but carry a zero allocation. This prevents a cart
             // with three physical lines from charging the same carrier fee
             // three times.
-            $shipping_cost = $this->money($shipping_method->price);
+            if ($shipping_method) $shipping_cost = $this->money($shipping_method->price);
             if (bccomp($shipping_cost, '0', 8) < 0) {
                 return $this->err('BAD_SHIPPING_METHOD', 'The selected shipping method has an invalid price.');
             }
         }
 
+        $view['shipping_unavailable'] = $shipping_unavailable;
         $view['shipping_method'] = $shipping_method;
         $view['shipping_cost'] = $shipping_cost;
         $view['total'] = bcadd($view['total'], $shipping_cost, 8);

@@ -44,6 +44,7 @@ $route['cart/remove'] = 'cart/remove';
 $route['cart/coupon'] = 'cart/coupon';
 $route['checkout'] = 'checkout/index';
 $route['checkout/place'] = 'checkout/place';
+$route['checkout/save-address'] = 'checkout/save_address';
 $route['dashboard/addresses'] = 'addresses/index';
 $route['dashboard/addresses/new'] = 'addresses/add';
 $route['dashboard/addresses/save'] = 'addresses/save';
