@@ -81,6 +81,51 @@ class CartRemovalTest extends TestCase
 
     /* --------------------------- the customer path --------------------------- */
 
+    public function testAddingRepeatedlyChecksTheTotalAgainstStockAndReprices() {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app, 'Limited');
+        $this->add($app, $buyer, $listing, 6);
+        $this->assertFalse($app->cartservice->add($buyer->id, $listing->public_id, 5)['ok']);
+        $this->assertSame(6, (int)$this->lines($app, $buyer)[0]['item']->quantity);
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 4)['ok']);
+        $this->assertSame(10, (int)$this->lines($app, $buyer)[0]['item']->quantity);
+        $app->db->where('id', $listing->id)->update('marketplace_listings', array('price' => '1200.00000000'));
+        $view = $app->cartservice->view($buyer->id);
+        $this->assertSame('12000.00000000', $view['subtotal']);
+        $other = $app->register('other_cart', 'other-cart@x.test');
+        $this->assertCount(0, $app->cartservice->staff_view($other->id)['lines']);
+    }
+
+    public function testManipulatedQuantitiesAndListingsAreRejected() {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        foreach (array('-1', '0', '101', '1.5', 'abc', array(1)) as $bad) {
+            $this->assertFalse($app->cartservice->add($buyer->id, $listing->public_id, $bad)['ok']);
+        }
+        $this->assertFalse($app->cartservice->add($buyer->id, array('wrong'), 1)['ok']);
+        $this->add($app, $buyer, $listing, 1);
+        foreach (array('-1', '101', '1.5', 'abc', array(1)) as $bad) {
+            $this->assertFalse($app->cartservice->set_quantity($buyer->id, $listing->public_id, $bad)['ok']);
+        }
+        $this->assertSame(1, (int)$this->lines($app, $buyer)[0]['item']->quantity);
+        $this->assertTrue($app->cartservice->set_quantity($buyer->id, $listing->public_id, 0)['ok']);
+        $this->assertCount(0, $this->lines($app, $buyer));
+    }
+
+    public function testCartNavigationUsesTheExistingAccountCartAndCheckoutRoutes() {
+        $root = self::$root.'/application/views/';
+        $mini = file_get_contents($root.'partials/mini_cart.php');
+        $this->assertStringContainsString("staff_view((int)".'$mini_user->id)', $mini);
+        $this->assertStringContainsString("site_url('cart')", $mini);
+        $this->assertStringContainsString("site_url('checkout')", $mini);
+        $this->assertStringContainsString("site_url('cart/remove')", $mini);
+        $this->assertStringContainsString('Your cart is empty', $mini);
+        $this->assertStringContainsString('data-mini-cart', $mini);
+        $this->assertStringContainsString("'partials/mini_cart'", file_get_contents($root.'partials/navbar.php'));
+        $this->assertStringContainsString("'partials/mini_cart'", file_get_contents($root.'partials/theme/dashboard_header.php'));
+        $this->assertStringContainsString("'partials/mini_cart'", file_get_contents($root.'layouts/app.php'));
+    }
+
     public function testACustomerCanRemoveALineTheyAdded()
     {
         list($app, $buyer) = $this->app();

@@ -39,6 +39,7 @@ $__links = ($is_admin ?? false)
   </nav>
 
   <div class="ws-topbar-right">
+    <?php if (!function_exists('marvy_feature_enabled') || marvy_feature_enabled('marketplace', true)) $this->load->view('partials/mini_cart', array('current_user' => $__user)); ?>
     <button type="button" class="btn btn-ghost btn-sm" data-theme-toggle
             aria-label="Toggle light or dark theme" title="Toggle theme">
       <span data-theme-toggle-label>Dark</span>

@@ -35,6 +35,7 @@ $active = function ($href) use ($path) {
     </div>
 
     <div class="ws-nav-actions">
+      <?php if (!function_exists('marvy_feature_enabled') || marvy_feature_enabled('marketplace', true)) $this->load->view('partials/mini_cart', array('current_user' => $cu)); ?>
       <button type="button" class="btn btn-ghost btn-sm ws-nav-desktop" data-theme-toggle
               aria-label="Toggle light or dark theme" title="Toggle theme">
         <span data-theme-toggle-label>Dark</span>

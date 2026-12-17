@@ -29,7 +29,7 @@ if (!class_exists('SiteOperatorKnowledge', false)) {
 <body class="min-h-screen bg-surface text-slate-900 antialiased ws-public-shell">
 <?php $this->load->view('partials/facebook_pixel', array('position' => 'noscript')); ?>
 <a class="ws-skip" href="#main">Skip to content</a>
-<?php $this->load->view('partials/header'); ?>
+<?php $this->load->view('partials/header', array('current_user' => $page_data['current_user'] ?? ($current_user ?? null))); ?>
 <main id="main" class="ws-main" tabindex="-1">
   <?php if ($content !== ''): ?>
     <?php $this->load->view($content, $page_data); ?>
