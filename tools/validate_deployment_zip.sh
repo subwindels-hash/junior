@@ -126,6 +126,8 @@ required = [
     "database/upgrade-050-marketplace-listing-images.sql",
     "database/upgrade-051-marketplace-listing-description-mediumtext.sql",
     "database/upgrade-052-user-payout-bank-details.sql",
+    "database/upgrade-053-email-verification-tokens.sql",
+    "database/upgrade-054-marketplace-order-po-number.sql",
     "database/upgrade-branding-windels-social-panel.sql",
     "docs/module-herosms-provider.md",
 ]

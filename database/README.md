@@ -12,6 +12,7 @@
 | **`upgrade-051-marketplace-listing-description-mediumtext.sql`** | Existing installs at 050 → 051 (longer marketplace listing descriptions). No-op at any other version; safe to rerun. |
 | **`upgrade-052-user-payout-bank-details.sql`** | Existing installs at 051 → 052 (customer-saved payout bank details). No-op at any other version; safe to rerun. |
 | **`upgrade-053-email-verification-tokens.sql`** | Existing installs at 052 → 053 (email-verification token columns, the sweep index, and the unverified-account deadline backfill). Until it runs, every emailed verification link fails with HTTP 500. No-op at any other version; safe to rerun. |
+| **`upgrade-054-marketplace-order-po-number.sql`** | Existing installs at 053 → 054 (the purchase-order number column, its unique index, and the backfill for pre-existing orders). Until it runs, every marketplace order page fails with HTTP 500. No-op at any other version; safe to rerun. |
 | **`schema_verification.php`** | Read-only comparison of a live database with `marvysocials.sql`: every table, column/type, index, and foreign key. The same checks run in the browser at `/deploy-verify.php`. |
 | `README.md` | This file. |
 
@@ -26,14 +27,15 @@ Create the first administrator through `/setup` over HTTPS with a private,
 high-entropy `VP_SETUP_TOKEN`; remove the token after setup. See
 `docs/cpanel-deployment.md` for the steps and proxy-security requirements.
 
-## Existing installations: upgrade to migration 053
+## Existing installations: upgrade to migration 054
 
 Back up first and pause requests and workers on all nodes. Do not import the
 new-install SQL over live data. Prefer `php index.php migrate latest`. For a
 phpMyAdmin-only upgrade at version 044 or later, import 046 (from 044/045),
 047 (from 046), 048 (from 047), 049 (from 048), 050 (from 049), 051 (from
-050), 052 (from 051) and `upgrade-053-email-verification-tokens.sql` (from
-052) in order as needed. Check the resulting migration version after each
+050), 052 (from 051), `upgrade-053-email-verification-tokens.sql` (from
+052) and `upgrade-054-marketplace-order-po-number.sql` (from 053) in order
+as needed. Check the resulting migration version after each
 import; out-of-order scripts deliberately do nothing. Older databases must
 apply every missing migration through 044 first. Update all application
 nodes before resuming purchases or workers. Rehearse the upgrade against a

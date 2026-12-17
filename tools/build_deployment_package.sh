@@ -174,6 +174,7 @@ copy database/upgrade-050-marketplace-listing-images.sql
 copy database/upgrade-051-marketplace-listing-description-mediumtext.sql
 copy database/upgrade-052-user-payout-bank-details.sql
 copy database/upgrade-053-email-verification-tokens.sql
+copy database/upgrade-054-marketplace-order-po-number.sql
 copy database/upgrade-branding-windels-social-panel.sql
 copy database/schema_verification.php
 copy database/README.md
@@ -380,6 +381,8 @@ EXISTING INSTALLATION UPDATE
          049     -> database/upgrade-050-marketplace-listing-images.sql -> 050
          050     -> database/upgrade-051-marketplace-listing-description-mediumtext.sql -> 051
          051     -> database/upgrade-052-user-payout-bank-details.sql -> 052
+         052     -> database/upgrade-053-email-verification-tokens.sql -> 053
+         053     -> database/upgrade-054-marketplace-order-po-number.sql -> 054
       Check the result after each step; out-of-sequence scripts do nothing.
       Older versions need every missing migration through 044 first. The 042
       repair does not replace intervening migrations. Optionally apply
