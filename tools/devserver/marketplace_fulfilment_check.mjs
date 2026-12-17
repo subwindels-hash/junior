@@ -17,6 +17,14 @@
  *     MarketplaceFulfilmentTest against the same service method; here it is
  *     proved through the sweep, which is the path no human triggers.)
  *
+ *  3. **An external-link product is visible after purchase.** A link-only
+ *     digital product (migration 049: download_url, no stored bytes) grants a
+ *     delivery the same way a file does, but the buyer landing on the order
+ *     confirmation page used to see nothing — no host, no click target — so
+ *     the external link "was not shown to the user". The order page must show
+ *     the delivery card, and its button must resolve through the signed-token
+ *     endpoint to a 302 straight at the vendor URL.
+ *
  * DEV TOOLING ONLY.
  *
  *   node tools/devserver/marketplace_fulfilment_check.mjs --admin-password '…'
@@ -148,6 +156,8 @@ check('the download was granted', !!delivery() && Number(delivery().revoked) ===
 
 const downloads = await cust.get('/dashboard/downloads');
 check('and it appears in My Downloads', downloads.text.includes('ebook.pdf'));
+check('the order page the checkout lands on offers the download too',
+  /Your digital purchase/.test(bought.text.replace(/\s+/g, ' ')));
 
 // Capture a live download link the way an attacker (or a customer's browser
 // history, or a forwarded email) would: issue it while the purchase is good,
@@ -314,6 +324,98 @@ withDb((db) => {
     db.prepare(`DELETE FROM service_transactions WHERE id = ?`).run(o.service_transaction_id);
   }
   db.prepare(`DELETE FROM marketplace_listings WHERE id = ?`).run(px.listing.id);
+});
+
+/* ============ 4 · an external link is visible after purchase =========== */
+
+console.log('\n── A link-only product shows its external link after purchase');
+
+const extStamp = Date.now();
+const ex = withDb((db) => {
+  const publicId = ('MLSEXT' + extStamp).slice(0, 26).padEnd(26, '0');
+  db.prepare(`INSERT INTO marketplace_listings
+      (public_id, category, title, description, product_type, price, currency,
+       stock, delivery_days, status, is_featured, created_at, updated_at)
+     VALUES (?, 'DIGITAL_GOODS', ?, 'A link-only course.', 'DIGITAL', '500.00000000',
+             'NGN', 1, 0, 'ACTIVE', 0, datetime('now'), datetime('now'))`)
+    .run(publicId, 'E2E link course ' + extStamp);
+  const listing = db.prepare(`SELECT * FROM marketplace_listings WHERE public_id = ?`).get(publicId);
+  // Link-only: nothing is stored, the product points at the vendor's URL.
+  // The devdb still carries the pre-049 NOT NULL constraints (SQLite cannot
+  // run the MODIFY COLUMN relaxation), so the file columns take empty
+  // stand-ins — every code path keys off download_url, exactly as it does on
+  // MySQL where those columns are NULL.
+  db.prepare(`INSERT INTO digital_products
+      (public_id, listing_id, storage_key, original_filename, mime_type, size_bytes,
+       download_limit, link_ttl_hours, download_url, created_at, updated_at)
+     VALUES (?, ?, '', '', '', 0, NULL, 24, ?, datetime('now'), datetime('now'))`)
+    .run(('DGPX' + extStamp).slice(0, 26).padEnd(26, '0'), listing.id, BASE + '/health');
+  return { publicId, listing };
+});
+
+const extOrder = () => withDb((db) => db.prepare(
+  `SELECT * FROM marketplace_orders WHERE listing_id = ? ORDER BY id DESC LIMIT 1`).get(ex.listing.id));
+
+const extListingPage = await cust.get('/dashboard/marketplace/' + ex.publicId);
+const extBought = await cust.postForm('/dashboard/marketplace/' + ex.publicId + '/buy',
+  { quantity: '1', form_token: 'e2e-ext-' + extStamp }, { fromHtml: extListingPage.text });
+check('the link-only product was bought', !!extOrder() && extOrder().status !== 'CANCELLED',
+  extOrder() ? extOrder().status : ((/alert[^>]*>([\s\S]{0,140}?)</.exec(extBought.text) || [, ''])[1]
+    .replace(/<[^>]+>/g, ' ').trim() || String(extBought.status)));
+
+const extDelivery = () => withDb((db) => db.prepare(
+  `SELECT d.* FROM digital_deliveries d
+     JOIN marketplace_orders o ON o.id = d.marketplace_order_id
+    WHERE o.listing_id = ? ORDER BY d.id DESC LIMIT 1`).get(ex.listing.id));
+check('payment grants the delivery the same way a file does',
+  !!extDelivery() && Number(extDelivery().revoked) === 0, JSON.stringify(extDelivery()));
+
+if (extOrder()) {
+  // The page the checkout redirects to — this is where the link used to be
+  // invisible.
+  const extPage = await cust.get('/dashboard/marketplace/orders/' + extOrder().public_id);
+  const extText = extPage.text.replace(/\s+/g, ' ');
+  check('the order page shows the digital delivery card', /Your digital purchase/.test(extText));
+  check('with the external host and what it is',
+    /127\.0\.0\.1/.test(extText) && /External download link/.test(extText),
+    extText.slice(extText.indexOf('Your digital purchase'), extText.indexOf('Your digital purchase') + 240));
+  const extForm = /action="([^"]*\/dashboard\/downloads\/[^"]*\/link)"/.exec(extPage.text);
+  check('and a click target for it', !!extForm, extForm ? extForm[1] : 'no form');
+
+  if (extForm) {
+    const extIssued = await cust.postForm(extForm[1], {},
+      { fromHtml: extPage.text, follow: false });
+    const extToken = extIssued.headers.get('location') || '';
+    check('clicking it issues a signed link', /\/downloads\/file\?token=/.test(extToken),
+      `${extIssued.status} ${extToken}`);
+    const extResolved = await cust.raw(extToken);
+    const extLocation = extResolved.headers.get('location') || '';
+    check('which redirects straight to the vendor URL',
+      extResolved.status === 302 && extLocation === BASE + '/health',
+      `${extResolved.status} ${extLocation}`);
+  }
+
+  const extDownloads = await cust.get('/dashboard/downloads');
+  check('My Downloads shows the same external link',
+    /External download link/.test(extDownloads.text.replace(/\s+/g, ' ')) &&
+    /127\.0\.0\.1/.test(extDownloads.text));
+}
+
+// The link-only fixture leaves nothing behind: orders, delivery, product,
+// listing — same discipline as the partial-refund fixture above.
+withDb((db) => {
+  const orders = db.prepare(`SELECT id, service_transaction_id FROM marketplace_orders WHERE listing_id = ?`)
+    .all(ex.listing.id);
+  for (const o of orders) {
+    db.prepare(`DELETE FROM digital_deliveries WHERE marketplace_order_id = ?`).run(o.id);
+    db.prepare(`DELETE FROM marketplace_order_events WHERE order_id = ?`).run(o.id);
+    db.prepare(`DELETE FROM marketplace_orders WHERE id = ?`).run(o.id);
+    db.prepare(`DELETE FROM service_transaction_status_history WHERE service_transaction_id = ?`)
+      .run(o.service_transaction_id);
+    db.prepare(`DELETE FROM service_transactions WHERE id = ?`).run(o.service_transaction_id);
+  }
+  db.prepare(`DELETE FROM digital_products WHERE listing_id = ?`).run(ex.listing.id);
+  db.prepare(`DELETE FROM marketplace_listings WHERE id = ?`).run(ex.listing.id);
 });
 
 /* -------------------------------- cleanup -------------------------------- */

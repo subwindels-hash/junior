@@ -8,6 +8,37 @@ $csrf = '<input type="hidden" name="'.htmlspecialchars($this->security->get_csrf
     <h2 class="card-title"><?=htmlspecialchars((string)$order->listing_title)?></h2>
     <dl class="text-sm" style="display:grid;grid-template-columns:10rem 1fr;gap:.6rem"><dt class="muted">Order</dt><dd class="mono"><?=htmlspecialchars($order->public_id)?></dd><dt class="muted">Buyer</dt><dd><?=htmlspecialchars((string)$order->buyer_username)?></dd><dt class="muted">Quantity</dt><dd><?=(int)$order->quantity?></dd><dt class="muted">Unit price</dt><dd><?=marvy_money($order->unit_price, $order->currency ?? marvy_base_currency())?></dd><?php if (bccomp((string)($order->shipping_cost ?? '0'), '0', 8) > 0): ?><dt class="muted">Shipping</dt><dd><?=marvy_money($order->shipping_cost, $order->currency ?? marvy_base_currency())?></dd><?php endif; ?><dt class="muted">Gross</dt><dd><?=marvy_money($order->gross_amount, $order->currency ?? marvy_base_currency())?></dd><dt class="muted">Ordered</dt><dd><?=htmlspecialchars($order->created_at)?></dd><?php if ($order->delivered_at): ?><dt class="muted">Delivered</dt><dd><?=htmlspecialchars($order->delivered_at)?></dd><?php endif; ?><?php if ($order->release_due_at): ?><dt class="muted">Auto-release</dt><dd><?=htmlspecialchars($order->release_due_at)?> UTC</dd><?php endif; ?></dl>
   </div>
+  <?php if (!empty($digital)): ?>
+  <div class="card mb-4">
+    <h3 class="card-title">Your digital purchase</h3>
+    <?php foreach ($digital as $d): $is_external = !empty($d->download_url); ?>
+    <div class="mb-3">
+      <div class="text-sm"><strong><?=htmlspecialchars((string)$order->listing_title)?></strong></div>
+      <?php if (!empty($d->revoked)): ?>
+      <p class="muted text-sm mb-0">This download was revoked<?=!empty($d->revoked_reason) ? ': '.htmlspecialchars((string)$d->revoked_reason) : '.'?></p>
+      <?php else: ?>
+      <div class="muted text-sm mb-2">
+        <?php if ($is_external): ?>
+        <span class="mono"><?=htmlspecialchars(parse_url((string)$d->download_url, PHP_URL_HOST) ?: 'external')?></span> · External download link
+        <?php else: ?>
+        <?= (int)$d->download_count ?> download(s) · Available
+        <?php endif; ?>
+      </div>
+      <form method="post" action="<?=site_url('dashboard/downloads/'.$d->public_id.'/link')?>" class="mb-0">
+        <?=$csrf?>
+        <button class="btn btn-primary btn-sm" type="submit"><?=$is_external ? 'Open download' : 'Download'?></button>
+      </form>
+      <?php endif; ?>
+    </div>
+    <?php endforeach; ?>
+    <p class="text-xs muted mb-0">Also available any time under <a href="<?=site_url('dashboard/downloads')?>">My Downloads</a>.</p>
+  </div>
+  <?php elseif (((string)$order->product_type) === 'DIGITAL'): ?>
+  <div class="card mb-4">
+    <h3 class="card-title">Your digital purchase</h3>
+    <p class="muted text-sm mb-0">Your digital delivery is being prepared. It will appear here and under <a href="<?=site_url('dashboard/downloads')?>">My Downloads</a> as soon as it is ready.</p>
+  </div>
+  <?php endif; ?>
   <?php if ($order->delivery_encrypted): ?>
   <div class="card mb-4"><h3 class="card-title">Secure delivery</h3>
     <?php if ($plain !== null): ?><pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;padding:1rem;border-radius:.5rem"><?=htmlspecialchars($plain)?></pre><p class="text-xs muted">This access was recorded. Copy what you need before leaving this page.</p>
