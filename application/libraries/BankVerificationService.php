@@ -123,6 +123,33 @@ class BankVerificationService {
         }
     }
 
+    /**
+     * Reveal the current reviewed candidate to an authorized reviewer only.
+     * The audit must succeed before returning the number; never log the number.
+     */
+    public function reveal_for_review($user_id, $source, $account_id, $fingerprint, $history_id, $request_id = null) {
+        try {
+            $actor = $this->review_actor($user_id);
+            if (!$actor || ($actor->role ?? '') !== 'SUPER_ADMIN' || !is_string($fingerprint) || !preg_match('/^[0-9a-f]{64}$/D', $fingerprint)
+                || !preg_match('/^[0-9]+$/D', (string)$history_id)) return null;
+            $preview = $this->review_preview($user_id, $source, $account_id);
+            $snapshot = $this->snapshot((int)$user_id, (string)$source, (int)$account_id);
+            if (!$preview || !$snapshot || (int)$preview['history_id'] !== (int)$history_id
+                || !hash_equals($fingerprint, $preview['fingerprint'])
+                || !hash_equals($fingerprint, $snapshot['fingerprint'])) return null;
+            $this->ci->load->model('Audit_log_model');
+            if (!$this->ci->Audit_log_model->record((int)$actor->id, 'payout.bank_account.revealed', 'users',
+                (string)(int)$user_id, null, array('source' => (string)$source, 'account_id' => (int)$account_id ?: null),
+                null, null, $request_id === null ? null : mb_substr((string)$request_id, 0, 128))) return null;
+            return array('source' => (string)$source, 'account_id' => (int)$account_id,
+                'bank_name' => $snapshot['bank_name'], 'account_name' => $snapshot['account_name'],
+                'number' => $snapshot['number'], 'fingerprint' => $fingerprint, 'history_id' => (int)$history_id);
+        } catch (Throwable $e) {
+            log_message('error', 'Bank account reveal unavailable.');
+            return null;
+        }
+    }
+
     /** Authorize the actual signed-in reviewer, not a caller-provided role or id. */
     private function review_actor($owner_id) {
         $this->ci->load->library('AuthService');

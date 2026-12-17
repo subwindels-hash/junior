@@ -61,6 +61,23 @@ class ShopDeliveryService {
         return 200 * 1024 * 1024; // 200 MB
     }
 
+    /** Only display/redirect well-formed HTTP(S) URLs with no embedded credentials. */
+    public static function valid_external_url($url) {
+        if (!is_string($url) || $url === '' || strlen($url) > 2048
+            || preg_match('/[\x00-\x20\x7f\\\\]/', $url) || !filter_var($url, FILTER_VALIDATE_URL)) return false;
+        $parts = parse_url($url);
+        return is_array($parts) && in_array(strtolower((string)($parts['scheme'] ?? '')), array('http', 'https'), true)
+            && !empty($parts['host']) && !isset($parts['user']) && !isset($parts['pass']);
+    }
+
+    /** Only the delivery owner with available access may see a direct URL. */
+    public function external_url_for_display($delivery, $user_id) {
+        if (!$delivery || (int)$user_id <= 0 || (int)$delivery->user_id !== (int)$user_id || (int)$delivery->revoked === 1
+            || ($delivery->download_limit !== null && (int)$delivery->download_count >= (int)$delivery->download_limit)) return null;
+        $url = (string)($delivery->download_url ?? '');
+        return self::valid_external_url($url) ? $url : null;
+    }
+
     /**
      * Attach an external download URL (e.g. a Google Drive share link) to a
      * DIGITAL listing. The link stays saved on the product so the vendor can
@@ -83,10 +100,9 @@ class ShopDeliveryService {
             return array('ok' => true, 'digital_product_id' => $existing ? $existing->id : null, 'cleared' => true);
         }
 
-        if (!preg_match('#^https?://#i', $url) || preg_match('/[\r\n]/', $url)) {
-            return array('ok' => false, 'error' => 'Enter a valid download link (must start with http:// or https://).');
+        if (!self::valid_external_url($url)) {
+            return array('ok' => false, 'error' => 'Enter a valid http or https download link without embedded credentials.');
         }
-        $url = mb_substr($url, 0, 2048);
 
         $payload = array(
             'download_url' => $url,
@@ -323,9 +339,7 @@ class ShopDeliveryService {
         // the access, then hand the URL back for a redirect. The signed token,
         // revocation and download-limit checks above still gate access.
         $download_url = isset($delivery->download_url) ? trim((string)$delivery->download_url) : '';
-        $download_url_ok = ($download_url !== ''
-            && preg_match('#^https?://#i', $download_url)
-            && !preg_match('/[\r\n]/', $download_url));
+        $download_url_ok = self::valid_external_url($download_url);
 
         // External link takes precedence when set (vendor-managed, editable anytime).
         if ($download_url_ok) {

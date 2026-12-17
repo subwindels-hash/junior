@@ -49,14 +49,23 @@ class PrestmitPayoutTest extends TestCase {
     private function sale($id) { return $this->app->Giftcard_sale_model->private_row($id); }
     private function audits($action) { return $this->app->db->where('action', $action)->get('audit_logs')->result(); }
 
-    private function saveAccount($user = null, $number = '0123456789') {
+    private function saveAccount($user = null, $number = '0123456789', $approve = true) {
         $this->http->queue[] = $this->response(array('data' => array(array('id' => 66, 'name' => 'GTBANK', 'available' => true),
             array('id' => 152, 'name' => 'ZENITH', 'available' => false))));
         $this->http->queue[] = $this->response(array('success' => true, 'data' => array('id' => 501, 'bank' => 'GTBANK',
             'accountNumber' => $number, 'accountName' => 'ADA SELLER', 'status' => 'ACTIVE')), 201);
         $res = $this->svc()->save_account($user ?: $this->user, '66', $number);
         $this->assertTrue($res['ok'], $res['error'] ?? '');
+        if ($approve) $this->approveAccount($user ?: $this->user, $res['account']);
         return $res['account'];
+    }
+    private function approveAccount($owner, $account) {
+        $this->app->authservice = new PrestmitReviewTestAuth($this->staff);
+        $this->app->library('BankVerificationService');
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($owner->id, 'PROVIDER', $account->id);
+        $this->assertNotNull($preview);
+        $this->assertTrue($svc->review($owner->id, 'PROVIDER', $account->id, $preview['fingerprint'], 'VERIFY', '', null, $preview['history_id'])['ok']);
     }
     /**
      * Quote → submit → dispatch → COMPLETED. The legacy $method input is
@@ -98,7 +107,7 @@ class PrestmitPayoutTest extends TestCase {
 
     public function testSavedAccountIsVerifiedEncryptedAndNeverProjectsTheFullNumber() {
         $super = $this->app->register('bank_admin', 'bank-admin@x.test', 'Str0ng!pass1', 'SUPER_ADMIN');
-        $account = $this->saveAccount();
+        $account = $this->saveAccount(null, '0123456789', false);
         $alerts = $this->app->db->where('type', 'bank_account.review_needed')->get('notifications')->result();
         $this->assertCount(1, $alerts);
         $this->assertSame((int)$super->id, (int)$alerts[0]->user_id);
@@ -152,6 +161,37 @@ class PrestmitPayoutTest extends TestCase {
         // Settling again never queues a second payout or credits the wallet.
         $this->assertTrue($this->app->giftcardsellservice->reconcile($sale->id)['duplicate']);
         $this->assertCount(1, $this->app->db->get('prestmit_payouts')->result());
+    }
+    public function testProviderResolutionAloneHoldsSettlementUntilAdminApproval() {
+        $account = $this->saveAccount(null, '0123456789', false);
+        $sale = $this->settledBankSale();
+        $row = $this->app->Prestmit_payout_model->for_sale($sale->id);
+        $this->assertSame('HELD', $row->status);
+        $this->assertSame((int)$account->id, (int)$row->bank_account_id);
+        $this->assertFalse($this->svc()->resolve_hold($row->id, $this->staff->id, array('bank_account_id' => $account->id))['ok']);
+        $this->approveAccount($this->user, $account);
+        $this->assertTrue($this->svc()->resolve_hold($row->id, $this->staff->id, array('bank_account_id' => $account->id))['ok']);
+        $this->assertSame('DUE', $this->payout($row->id)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+    }
+    public function testRevokedAccountIsHeldAndCannotRelease() {
+        $account = $this->saveAccount();
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($this->user->id, 'PROVIDER', $account->id);
+        $this->assertTrue($svc->review($this->user->id, 'PROVIDER', $account->id, $preview['fingerprint'], 'REVOKE', 'Account requires review', null, $preview['history_id'])['ok']);
+        $sale = $this->settledBankSale();
+        $row = $this->app->Prestmit_payout_model->for_sale($sale->id);
+        $this->assertSame('HELD', $row->status);
+        $this->assertFalse($this->svc()->resolve_hold($row->id, $this->staff->id, array('bank_account_id' => $account->id))['ok']);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+    }
+    public function testChangedReviewedAccountIsHeldAtSettlement() {
+        $account = $this->saveAccount();
+        $this->app->db->where('id', $account->id)->update('payout_bank_accounts', array('verified_name' => 'CHANGED NAME'));
+        $sale = $this->settledBankSale();
+        $row = $this->app->Prestmit_payout_model->for_sale($sale->id);
+        $this->assertSame('HELD', $row->status);
+        $this->assertSame((int)$account->id, (int)$row->bank_account_id);
     }
     public function testQuoteIsAlwaysBankAndNeedsNoAccountOrFlag() {
         $this->app->config->set_item('prestmit_bank_payouts_enabled', false);
@@ -692,3 +732,10 @@ class PrestmitPayoutHttp {
     }
 }
 class PrestmitPayoutAuditFailure { public function record(...$args) { return false; } }
+
+class PrestmitReviewTestAuth {
+    private $actor;
+    public function __construct($actor) { $this->actor = $actor; }
+    public function user() { return $this->actor; }
+    public function can($permission) { return $permission === 'users.verify_bank'; }
+}

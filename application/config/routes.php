@@ -398,6 +398,7 @@ $route['admin/customers/(:any)/pin-unlock'] = 'admin/users/pin_unlock/$1';
 $route['admin/customers/(:any)/mfa-disable'] = 'admin/users/mfa_disable/$1';
 $route['admin/customers/(:any)/email-verify'] = 'admin/users/email_verify/$1';
 $route['admin/customers/(:any)/bank-review'] = 'admin/users/bank_review/$1';
+$route['admin/customers/(:any)/bank-reveal'] = 'admin/users/bank_reveal/$1';
 $route['admin/customers/(:any)/password-reset'] = 'admin/users/password_reset/$1';
 // Direct set for the at-the-counter case: POST-only, users.edit, customer
 // targets only, audited against the staff member, customer notified.

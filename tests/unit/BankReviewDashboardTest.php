@@ -23,6 +23,17 @@ class BankReviewDashboardTest extends TestCase {
             $this->assertStringContainsString('value="'.$action.'"', $view);
         }
     }
+    public function testAccountRevealIsPostOnlyPermissionedAuditedAndNotCached() {
+        $routes = $this->source('application/config/routes.php');
+        $controller = $this->source('application/controllers/admin/Users.php');
+        $service = $this->source('application/libraries/BankVerificationService.php');
+        $this->assertStringContainsString("'admin/customers/(:any)/bank-reveal'", $routes);
+        $this->assertStringContainsString("public function bank_reveal", $controller);
+        $this->assertStringContainsString("\$this->require_perm('users.verify_bank')", $controller);
+        $this->assertStringContainsString('Cache-Control: private, no-store', $controller);
+        $this->assertStringContainsString("'payout.bank_account.revealed'", $service);
+        $this->assertStringContainsString('View full bank account', $this->source('application/views/admin/users/detail.php'));
+    }
     public function testThePermissionIsNotGrantedToOrdinaryRoles() {
         if (!defined('BASEPATH')) define('BASEPATH', dirname(__DIR__, 2).'/system/');
         require_once dirname(__DIR__, 2).'/application/libraries/Seeder.php';

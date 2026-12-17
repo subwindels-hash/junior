@@ -91,6 +91,16 @@ $nonce = bin2hex(random_bytes(8));
       <div class="mb-4" style="border-top:1px solid var(--border);padding-top:.75rem">
         <p class="text-sm"><strong><?=htmlspecialchars($account['bank_name'])?></strong> · •••• <?=htmlspecialchars($account['last4'])?>
         · <?=htmlspecialchars($account['account_name'])?> · <?=htmlspecialchars($account['source'])?></p>
+        <?php if (($current_user->role ?? '') === 'SUPER_ADMIN'): ?>
+        <form method="post" action="<?=site_url('admin/customers/'.$user->public_id.'/bank-reveal')?>" class="mb-2">
+          <?=$csrf()?>
+          <input type="hidden" name="source" value="<?=htmlspecialchars($account['source'])?>">
+          <input type="hidden" name="account_id" value="<?=(int)$account['account_id']?>">
+          <input type="hidden" name="fingerprint" value="<?=htmlspecialchars($account['fingerprint'])?>">
+          <input type="hidden" name="history_id" value="<?=(int)$account['history_id']?>">
+          <button class="btn btn-secondary btn-sm" type="submit">View full bank account</button>
+        </form>
+        <?php endif; ?>
         <form method="post" action="<?=site_url('admin/customers/'.$user->public_id.'/bank-review')?>" class="row" style="gap:.5rem;align-items:end;flex-wrap:wrap">
           <?=$csrf()?>
           <input type="hidden" name="source" value="<?=htmlspecialchars($account['source'])?>">
