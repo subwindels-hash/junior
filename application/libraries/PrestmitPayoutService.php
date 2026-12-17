@@ -182,6 +182,11 @@ class PrestmitPayoutService {
         // Whole naira; kobo stays with the business. No ₦1,000 floor here —
         // smaller payouts become HELD instead of disappearing into a wallet.
         $amount = bcadd((string)$net, '0', 0);
+        // Account saves and administrator reviews take this same owner lock.
+        // The caller owns the settlement transaction and holds it to commit.
+        if (!$this->ci->db->query('SELECT * FROM users WHERE id = ? FOR UPDATE', array((int)$sale->user_id))->row()) {
+            throw new RuntimeException('Payout account owner is unavailable.');
+        }
         $account = !empty($sale->payout_bank_account_id)
             ? $this->ci->Payout_bank_account_model->find((int)$sale->payout_bank_account_id) : null;
         $usable = $this->usable_account($account, $sale);
@@ -226,8 +231,12 @@ class PrestmitPayoutService {
     }
 
     private function usable_account($account, $sale) {
-        return $account && $account->status === 'VERIFIED' && (int)$account->user_id === (int)$sale->user_id
-            && (int)$account->provider_id === (int)$sale->provider_id && (string)$account->provider_bank_account_id !== '';
+        if (!$account || $account->status !== 'VERIFIED' || (int)$account->user_id !== (int)$sale->user_id
+            || (int)$account->provider_id !== (int)$sale->provider_id || (string)$account->provider_bank_account_id === '') return false;
+        $this->ci->load->library('BankVerificationService');
+        // Provider resolution is not administrator approval. Require the
+        // current, exact destination and its latest VERIFY history event.
+        return $this->ci->bankverificationservice->verified_binding((int)$sale->user_id, (int)$account->id) !== null;
     }
 
     /* ================================================================== */
@@ -510,6 +519,14 @@ class PrestmitPayoutService {
         }
         $label = mb_substr($account->bank_name.' •••• '.$account->account_last4, 0, 160);
         $ok = $this->transact(function () use ($row, $sale, $account, $label, $explicit, $actor_id) {
+            // Repeat under the owner lock: approval or account details may
+            // have changed between the form submission and this transaction.
+            if (!$this->ci->db->query('SELECT * FROM users WHERE id = ? FOR UPDATE', array((int)$sale->user_id))->row()) return false;
+            $current = $this->ci->Payout_bank_account_model->find((int)$account->id);
+            if (!$this->usable_account($current, $sale)
+                || (string)$current->provider_bank_account_id !== (string)$account->provider_bank_account_id
+                || (string)$current->bank_name !== (string)$account->bank_name
+                || (string)$current->account_last4 !== (string)$account->account_last4) return false;
             if (!$this->ci->Prestmit_payout_model->change($row->id, 'HELD', array(
                     'status' => 'DUE',
                     'bank_account_id' => (int)$account->id,
