@@ -34,33 +34,28 @@ class Marketplace_order_model extends MY_Model {
     }
 
     /**
-     * Payment status, kept strictly separate from the order status: the money
-     * side is answered by the escrow transaction plus what has already gone
-     * back, never by the fulfilment state of the goods. Order status PENDING
-     * means the charge has not landed — UNPAID — whatever the transaction row
-     * claims mid-flight.
+     * Report the linked wallet purchase, not the order's workflow state.
+     * A paid label requires a settled/open service transaction and a linked
+     * wallet debit (or an explicitly zero-value transaction). Missing or
+     * contradictory evidence remains UNKNOWN for staff investigation.
      */
     public static function payment_status($order) {
-        if (!$order) return 'UNPAID';
-        $gross    = isset($order->gross_amount) ? (string) $order->gross_amount : '0';
-        $refunded = (isset($order->refunded_amount) && $order->refunded_amount !== null)
-            ? (string) $order->refunded_amount : '0';
+        if (!$order) return 'UNKNOWN';
+        $gross = isset($order->gross_amount) ? (string)$order->gross_amount : '0';
+        $refunded = isset($order->refunded_amount) ? (string)$order->refunded_amount : '0';
         if (bccomp($refunded, '0', 8) > 0) {
             return bccomp($refunded, $gross, 8) >= 0 ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
         }
-        // Order status PENDING means the charge never landed — UNPAID —
-        // whatever the transaction row claims mid-flight.
-        if (strtoupper((string) $order->status) === 'PENDING') return 'UNPAID';
-        $stx = strtoupper((string) (isset($order->payment_status) ? $order->payment_status : ''));
-        if (in_array($stx, array('FAILED', 'CANCELLED'), true)) return 'FAILED';
-        if ($stx === 'REFUNDED') return 'REFUNDED';
-        if (property_exists($order, 'payment_status') && $stx === '') return 'UNKNOWN';
-        if ($stx === 'PENDING') return 'PENDING';
-        // SUCCESSFUL settles the escrow; PROCESSING is a wallet purchase
-        // sitting IN escrow — the money is already secured, which is exactly
-        // what "PAID" means to the buyer. Both, and a missing legacy row,
-        // read PAID once the order itself is past PENDING.
-        return 'PAID';
+        $status = strtoupper((string)($order->payment_status ?? ''));
+        if ($status === 'REFUNDED') return 'REFUNDED';
+        if (in_array($status, array('FAILED', 'CANCELLED'), true)) return 'FAILED';
+        if ($status === 'PENDING') return 'PENDING';
+        if (in_array($status, array('SUCCESSFUL', 'PROCESSING'), true)
+            && ((int)($order->payment_wallet_transaction_id ?? 0) > 0
+                || (isset($order->payment_amount) && bccomp((string)$order->payment_amount, '0', 8) === 0))) {
+            return 'PAID';
+        }
+        return 'UNKNOWN';
     }
 
     /**
@@ -110,7 +105,7 @@ class Marketplace_order_model extends MY_Model {
 
     public function detail_public($public_id) {
         return $this->db
-            ->select('marketplace_orders.*, marketplace_listings.title AS listing_title, marketplace_listings.public_id AS listing_public_id, marketplace_listings.product_type AS product_type, users.username AS buyer_username, users.email AS buyer_email, stx.status AS payment_status, stx.public_id AS payment_transaction_public_id, stx.provider_reference AS service_provider_reference', false)
+            ->select('marketplace_orders.*, marketplace_listings.title AS listing_title, marketplace_listings.public_id AS listing_public_id, marketplace_listings.product_type AS product_type, users.username AS buyer_username, users.email AS buyer_email, stx.status AS payment_status, stx.wallet_transaction_id AS payment_wallet_transaction_id, stx.amount AS payment_amount, stx.public_id AS payment_transaction_public_id, stx.provider_reference AS service_provider_reference', false)
             ->from($this->table)
             ->join('marketplace_listings', 'marketplace_listings.id = marketplace_orders.listing_id', 'left')
             ->join('users', 'users.id = marketplace_orders.buyer_id', 'left')
@@ -121,7 +116,7 @@ class Marketplace_order_model extends MY_Model {
     /** Buyers only ever see orders they bought, optionally one status of them. */
     public function for_user($user_id, $limit = 25, $offset = 0, $status = null) {
         $query = $this->db
-            ->select($this->list_projection().', marketplace_listings.title AS listing_title, stx.status AS payment_status', false)
+            ->select($this->list_projection().', marketplace_listings.title AS listing_title, stx.status AS payment_status, stx.wallet_transaction_id AS payment_wallet_transaction_id, stx.amount AS payment_amount', false)
             ->from($this->table)
             ->join('marketplace_listings', 'marketplace_listings.id = marketplace_orders.listing_id', 'left')
             ->join('service_transactions stx', 'stx.id = marketplace_orders.service_transaction_id', 'left')
@@ -178,7 +173,7 @@ class Marketplace_order_model extends MY_Model {
     public function admin_search(array $filters = array(), $limit = 25, $offset = 0) {
         $this->admin_filters($filters);
         return $this->db
-            ->select($this->list_projection().', marketplace_listings.title AS listing_title, marketplace_listings.product_type, users.username AS buyer_username, users.email AS buyer_email, stx.status AS payment_status', false)
+            ->select($this->list_projection().', marketplace_listings.title AS listing_title, marketplace_listings.product_type, users.username AS buyer_username, users.email AS buyer_email, stx.status AS payment_status, stx.wallet_transaction_id AS payment_wallet_transaction_id, stx.amount AS payment_amount', false)
             ->order_by('marketplace_orders.created_at', 'DESC')
             ->order_by('marketplace_orders.id', 'DESC')
             ->limit($limit, $offset)->get()->result();
@@ -245,41 +240,44 @@ class Marketplace_order_model extends MY_Model {
         }
     }
 
-    /** The payment axis of the queue filter — see payment_status(). */
+    /** Keep queue filters aligned with payment_status(), including missing evidence. */
     private function payment_filter($payment) {
+        $positive_refund = array('REFUNDED', 'PARTIALLY_REFUNDED');
+        if (!in_array($payment, $positive_refund, true)) {
+            $this->db->group_start()->where('marketplace_orders.refunded_amount', null)
+                ->or_where('marketplace_orders.refunded_amount <=', '0')->group_end();
+        }
         switch ($payment) {
-            case 'UNPAID':
-                $this->db->where('marketplace_orders.status', 'PENDING');
-                break;
             case 'PENDING':
-                // A charge still in flight: the transaction is open and the
-                // order has not been marked paid yet.
-                $this->db->where('marketplace_orders.status', 'PENDING');
-                $this->db->where_in('stx.status', array('PENDING', 'PROCESSING'));
+                $this->db->where('stx.status', 'PENDING');
                 break;
             case 'PAID':
-                // Money secured and not returned: the order is past PENDING,
-                // the transaction is open or settled (PROCESSING is escrow,
-                // SUCCESSFUL is settled), and nothing has gone back.
-                $this->db->where('marketplace_orders.status !=', 'PENDING');
-                $this->db->group_start()
-                    ->where('stx.status', 'SUCCESSFUL')
-                    ->or_where('stx.status', 'PROCESSING')
-                    ->group_end();
-                $this->db->group_start()
-                    ->where('marketplace_orders.refunded_amount', null)
-                    ->or_where('marketplace_orders.refunded_amount <=', '0')
-                    ->group_end();
+                $this->db->where_in('stx.status', array('SUCCESSFUL', 'PROCESSING'));
+                $this->db->group_start()->where('stx.wallet_transaction_id >', 0)
+                    ->or_where('stx.amount', '0')->group_end();
                 break;
             case 'FAILED':
                 $this->db->where_in('stx.status', array('FAILED', 'CANCELLED'));
                 break;
             case 'REFUNDED':
-                $this->db->where('marketplace_orders.refunded_amount >= marketplace_orders.gross_amount', null, false);
+                $this->db->group_start()
+                    ->where('marketplace_orders.refunded_amount >', '0')
+                    ->where('marketplace_orders.refunded_amount >= marketplace_orders.gross_amount', null, false)
+                    ->or_group_start()->group_start()->where('marketplace_orders.refunded_amount', null)
+                        ->or_where('marketplace_orders.refunded_amount <=', '0')->group_end()
+                        ->where('stx.status', 'REFUNDED')->group_end()->group_end();
                 break;
             case 'PARTIALLY_REFUNDED':
                 $this->db->where('marketplace_orders.refunded_amount >', '0');
                 $this->db->where('marketplace_orders.refunded_amount < marketplace_orders.gross_amount', null, false);
+                break;
+            case 'UNKNOWN':
+                $this->db->group_start()->where('stx.id', null)
+                    ->or_where_not_in('stx.status', array('PENDING', 'SUCCESSFUL', 'PROCESSING', 'FAILED', 'CANCELLED', 'REFUNDED'))
+                    ->or_group_start()->where_in('stx.status', array('SUCCESSFUL', 'PROCESSING'))
+                        ->group_start()->where('stx.wallet_transaction_id', null)->or_where('stx.wallet_transaction_id <=', 0)->group_end()
+                        ->where('stx.amount !=', '0')->group_end()
+                    ->group_end();
                 break;
         }
     }

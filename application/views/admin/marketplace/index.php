@@ -20,7 +20,7 @@ $can_moderate_listings = in_array('*', $permissions ?? array(), true)
       <input class="input" name="status" value="<?=htmlspecialchars((string)$filters['status'])?>" placeholder="Order status">
       <?php if ($tab === 'orders'): ?><select class="select" name="payment">
         <option value="">Any payment</option>
-        <?php foreach (array('UNPAID','PENDING','PAID','FAILED','REFUNDED','PARTIALLY_REFUNDED') as $pay_option): ?>
+        <?php foreach (array('PENDING','PAID','FAILED','REFUNDED','PARTIALLY_REFUNDED','UNKNOWN') as $pay_option): ?>
         <option value="<?=$pay_option?>" <?=((string)($filters['payment'] ?? '') === $pay_option) ? 'selected' : ''?>><?=$pay_option?></option>
         <?php endforeach; ?>
       </select>

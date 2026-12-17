@@ -350,8 +350,8 @@ class MarketplaceTest extends TestCase
         );
 
         // Payment axis — answered by the money, never by the goods.
-        $this->assertSame('PAID', Marketplace_order_model::payment_status($stored));
-        $this->assertSame('UNPAID', Marketplace_order_model::payment_status(
+        $this->assertSame('UNKNOWN', Marketplace_order_model::payment_status($stored)); // no joined transaction evidence
+        $this->assertSame('UNKNOWN', Marketplace_order_model::payment_status(
             (object) array('status' => 'PENDING', 'gross_amount' => '100', 'refunded_amount' => null)));
         $this->assertSame('FAILED', Marketplace_order_model::payment_status(
             (object) array('status' => 'CANCELLED', 'gross_amount' => '100',
@@ -707,6 +707,23 @@ class MarketplaceTest extends TestCase
         $this->assertStringContainsString("->or_like('stx.provider_reference'", $source);
         $this->assertStringNotContainsString("->or_like('service_transactions.provider_reference'", $source);
     }
+    public function testOrderStateDoesNotDeterminePaymentStatusInJoinedViews() {
+        list($app, $buyer) = $this->app();
+        $bought = $this->purchase($app, $buyer, array('quantity' => 1));
+        $this->assertTrue($bought['ok']);
+        $order = $bought['order'];
+        $model = $app->Marketplace_order_model;
+        $model->update_fields($order->id, array('status' => 'PENDING'));
+        $detail = $model->detail_public($order->public_id);
+        $this->assertNotEmpty($detail->payment_wallet_transaction_id);
+        $this->assertSame('PAID', Marketplace_order_model::payment_status($detail));
+        $this->assertSame('PAID', Marketplace_order_model::payment_status($model->for_user($buyer->id)[0]));
+        $this->assertSame('PAID', Marketplace_order_model::payment_status($model->admin_search()[0]));
+        $app->Service_transaction_model->update_fields($order->service_transaction_id, array('status' => 'PENDING'));
+        $model->update_fields($order->id, array('status' => 'COMPLETED'));
+        $this->assertSame('PENDING', Marketplace_order_model::payment_status($model->detail_public($order->public_id)));
+    }
+
     public function testMissingFulfilmentAndPaymentEvidenceAreNotDeclaredSuccessful() {
         foreach (array('DIGITAL', 'PHYSICAL') as $type) {
             $order = (object)array('product_type' => $type, 'status' => 'COMPLETED');
@@ -716,6 +733,21 @@ class MarketplaceTest extends TestCase
         $this->assertSame('UNKNOWN', Marketplace_order_model::payment_status($order));
         $order->payment_status = 'PENDING';
         $this->assertSame('PENDING', Marketplace_order_model::payment_status($order));
+        $order->status = 'COMPLETED';
+        $this->assertSame('PENDING', Marketplace_order_model::payment_status($order));
+        $order->status = 'PENDING';
+        $order->payment_status = 'PROCESSING';
+        $order->payment_amount = '100';
+        $this->assertSame('UNKNOWN', Marketplace_order_model::payment_status($order));
+        $order->payment_wallet_transaction_id = 123;
+        $this->assertSame('PAID', Marketplace_order_model::payment_status($order));
+        $order->status = 'FAILED';
+        $this->assertSame('PAID', Marketplace_order_model::payment_status($order));
+        $order->payment_wallet_transaction_id = null;
+        $order->payment_amount = '0';
+        $this->assertSame('PAID', Marketplace_order_model::payment_status($order));
+        $order->payment_status = 'SOMETHING_UNRECOGNISED';
+        $this->assertSame('UNKNOWN', Marketplace_order_model::payment_status($order));
     }
     public function testAdminDashboardShowsShopOrdersSeparatelyAndRequiresPermission() {
         $dashboard = file_get_contents(self::$root.'/application/controllers/admin/Dashboard.php');

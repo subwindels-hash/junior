@@ -35,6 +35,9 @@ class Marketplace extends Admin_Controller {
             'date_from' => $this->valid_order_date($this->input->get('date_from', true)),
             'date_to' => $this->valid_order_date($this->input->get('date_to', true)),
         );
+        if (!in_array($filters['payment'], array('', 'PENDING', 'PAID', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'UNKNOWN'), true)) {
+            $filters['payment'] = '';
+        }
         $offset = ($page - 1) * self::PER_PAGE;
         $rows = array(); $total = 0; $analytics = null;
         if ($tab === 'listings') {
