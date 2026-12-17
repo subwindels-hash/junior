@@ -61,7 +61,16 @@ $healthy = (int)($health['HEALTHY'] ?? 0);
   <div class="card"><div class="muted text-sm">Active users</div><div class="text-2xl font-bold"><?=number_format((int)($ov['users_active'] ?? 0))?></div></div>
   <div class="card"><div class="muted text-sm">Orders today</div><div class="text-2xl font-bold"><?=number_format((int)($ov['orders_today'] ?? 0))?></div>
     <div class="hint"><?=number_format((int)($ov['orders_pending'] ?? 0))?> pending · <?=number_format((int)($ov['orders_failed'] ?? 0))?> failed</div></div>
-  <div class="card"><div class="muted text-sm">Wallet float</div><div class="text-2xl font-bold"><?=marvy_money($ov['wallet_float'] ?? '0')?></div>
+  <div class="card"><div class="muted text-sm">Wallet float</div>
+    <?php // The standard wallet block, once per wallet currency: the float is
+          // a sum of customer wallets, which may not be the base currency.
+          // See partials/wallet_balance.php — no page invents its own. ?>
+    <?php foreach (($ov['wallet_floats'] ?? array()) as $wf): ?>
+      <?=$this->load->view('partials/wallet_balance', array(
+        'wallet' => (object) array('currency' => $wf['currency'], 'balance' => $wf['total']),
+        'size' => 'sm', 'badge' => true,
+      ), TRUE)?>
+    <?php endforeach; ?>
     <div class="hint"><?=number_format((int)($ov['payouts_pending'] ?? 0))?> pending payouts</div></div>
 </div>
 <div class="ws-stat-grid">
