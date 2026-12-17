@@ -104,6 +104,20 @@ class BankVerificationEligibilityTest extends TestCase {
         $this->app->authservice->actor = $this->reviewer;
         $this->app->authservice->allowed = true;
     }
+    public function testReviewValidationExplainsMissingReasonAndNeverInfersApproval() {
+        $this->reviewableTypedAccount();
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($this->owner->id, 'TYPED');
+        $missing = $svc->review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], '', '');
+        $this->assertFalse($missing['ok']);
+        $this->assertStringContainsString('valid bank review action', $missing['error']);
+        foreach (array('REJECT', 'REQUEST_CORRECTION', 'REVOKE') as $action) {
+            $result = $svc->review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], $action, ' ');
+            $this->assertFalse($result['ok']);
+            $this->assertStringContainsString('Enter a reason', $result['error']);
+        }
+        $this->assertTrue($svc->review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], 'VERIFY', '', null, $preview['history_id'])['ok']);
+    }
     public function testReviewRequiresPermissionAndCannotReviewOwnAccount() {
         $this->reviewableTypedAccount();
         $svc = $this->app->bankverificationservice;
