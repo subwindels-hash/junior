@@ -65,9 +65,14 @@ class NotificationService {
         // bank payout is announced again when the money actually moves.
         'giftcard.sale_credited'    => array('Gift card sale paid to wallet',     'giftcard.sale_credited'),
         'giftcard.sale_bank_queued' => array('Gift card sale approved for bank transfer', 'giftcard.sale_bank_queued'),
+        'giftcard.sale_held'        => array('Gift card sale held — payout pending', 'giftcard.sale_held'),
         'giftcard.sale_rejected'    => array('Gift card sale not accepted',      'giftcard.sale_rejected'),
         'giftcard.payout_paid'      => array('Gift card bank transfer sent',     'giftcard.payout_paid'),
         'giftcard.payout_returned'  => array('Gift card bank transfer returned', 'giftcard.payout_returned'),
+        'bank_account.verified' => array('Payout account verified', null),
+        'bank_account.rejected' => array('Payout account rejected', null),
+        'bank_account.review_required' => array('Payout account needs attention', null),
+        'bank_account.revoked' => array('Payout account verification revoked', null),
         'ticket.replied'   => array('Support replied',        'ticket.replied'),
     );
 

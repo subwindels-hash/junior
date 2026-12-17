@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 54), roles,
+-- foreign keys, migration bookkeeping (version 55), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -2527,6 +2527,46 @@ ADD COLUMN po_number VARCHAR(24) NULL COMMENT 'human-facing purchase order numbe
 CREATE UNIQUE INDEX uq_mporder_po_number
 ON marketplace_orders (po_number);
 
+-- ---------------------------------------------------------------------
+-- migration 055_Payout_bank_verification
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS payout_bank_verifications (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  account_source VARCHAR(16) NOT NULL COMMENT 'PROVIDER or TYPED',
+  bank_account_id BIGINT UNSIGNED NULL COMMENT 'provider account id; NULL for typed details',
+  status VARCHAR(24) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING|VERIFIED|REJECTED|REQUIRES_REVIEW|REVOKED',
+  reviewed_fingerprint CHAR(64) NULL COMMENT 'keyed fingerprint of the exact reviewed details',
+  reviewed_by_id BIGINT UNSIGNED NULL,
+  reviewed_at DATETIME NULL,
+  reason TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_pbv_user FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT fk_pbv_account FOREIGN KEY (bank_account_id) REFERENCES payout_bank_accounts(id),
+  CONSTRAINT fk_pbv_reviewer FOREIGN KEY (reviewed_by_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS payout_bank_verification_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  account_source VARCHAR(16) NOT NULL,
+  bank_account_id BIGINT UNSIGNED NULL,
+  action VARCHAR(32) NOT NULL,
+  previous_status VARCHAR(24) NULL,
+  new_status VARCHAR(24) NOT NULL,
+  actor_id BIGINT UNSIGNED NULL,
+  reason TEXT NULL,
+  reviewed_fingerprint CHAR(64) NULL,
+  request_id VARCHAR(128) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_pbvh_user (user_id, created_at),
+  CONSTRAINT fk_pbvh_user FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT fk_pbvh_account FOREIGN KEY (bank_account_id) REFERENCES payout_bank_accounts(id),
+  CONSTRAINT fk_pbvh_actor FOREIGN KEY (actor_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2541,7 +2581,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (54);
+INSERT INTO migrations (version) VALUES (55);
 
 -- ======================================================================
 -- CORE DATA
@@ -3395,13 +3435,16 @@ INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `bo
 VALUES (12, 'giftcard.sale_bank_queued', 'Your gift card sale is approved: {{amount}} to your bank', '<p>Hi {{username}},</p><p>Your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete. <strong>{{amount}}</strong> will be sent to your bank account <strong>{{bank}}</strong>.</p><p>Our team sends bank transfers after a final check — we will email you again when it has been sent.</p><p><a href="{{sales_url}}">Track your payout</a></p>', 'Hi {{username}},\nYour gift card sale {{sale_id}} ({{card}}) is complete. {{amount}} will be sent to your bank account {{bank}}.\nOur team sends bank transfers after a final check — we will email you again when it has been sent.\nTrack your payout ({{sales_url}})', '["username","card","sale_id","amount","sales_url","bank"]', 1);
 
 INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `body_text`, `variables`, `is_active`)
-VALUES (13, 'giftcard.sale_rejected', 'Your gift card sale was not accepted', '<p>Hi {{username}},</p><p>Unfortunately your gift card sale <strong>{{sale_id}}</strong> ({{card}}) was not accepted, so no payment was made.</p><p>Cards are usually rejected when the code is invalid, already used, or does not match the card type and value you chose. If you think this is a mistake, open a support ticket and quote <strong>{{sale_id}}</strong>.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\nUnfortunately your gift card sale {{sale_id}} ({{card}}) was not accepted, so no payment was made.\nCards are usually rejected when the code is invalid, already used, or does not match the card type and value you chose. If you think this is a mistake, open a support ticket and quote {{sale_id}}.\nView your gift card sales ({{sales_url}})', '["username","card","sale_id","sales_url"]', 1);
+VALUES (13, 'giftcard.sale_held', 'Your gift card sale is on hold: {{sale_id}}', '<p>Hi {{username}},</p><p>Your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete — <strong>{{amount}}</strong> — but its bank payout is on hold.</p><p>{{reason}}</p><p>Your money is safe and is never paid into your wallet: our team finishes held payouts by bank transfer and will notify you. Quote <strong>{{sale_id}}</strong> in a support ticket if you need help.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\nYour gift card sale {{sale_id}} ({{card}}) is complete — {{amount}} — but its bank payout is on hold.\n{{reason}}\nYour money is safe and is never paid into your wallet: our team finishes held payouts by bank transfer and will notify you. Quote {{sale_id}} in a support ticket if you need help.\nView your gift card sales ({{sales_url}})', '["username","card","sale_id","amount","sales_url","bank","reason"]', 1);
 
 INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `body_text`, `variables`, `is_active`)
-VALUES (14, 'giftcard.payout_paid', 'Bank transfer sent: {{amount}}', '<p>Hi {{username}},</p><p><strong>{{amount}}</strong> from your gift card sale <strong>{{sale_id}}</strong> has been sent to your bank account <strong>{{bank}}</strong>.</p><p>Most banks show the credit within minutes. If it has not arrived within 24 hours, open a support ticket and quote <strong>{{sale_id}}</strong>.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\n{{amount}} from your gift card sale {{sale_id}} has been sent to your bank account {{bank}}.\nMost banks show the credit within minutes. If it has not arrived within 24 hours, open a support ticket and quote {{sale_id}}.\nView your gift card sales ({{sales_url}})', '["username","sale_id","amount","bank","sales_url"]', 1);
+VALUES (14, 'giftcard.sale_rejected', 'Your gift card sale was not accepted', '<p>Hi {{username}},</p><p>Unfortunately your gift card sale <strong>{{sale_id}}</strong> ({{card}}) was not accepted, so no payment was made.</p><p>Cards are usually rejected when the code is invalid, already used, or does not match the card type and value you chose. If you think this is a mistake, open a support ticket and quote <strong>{{sale_id}}</strong>.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\nUnfortunately your gift card sale {{sale_id}} ({{card}}) was not accepted, so no payment was made.\nCards are usually rejected when the code is invalid, already used, or does not match the card type and value you chose. If you think this is a mistake, open a support ticket and quote {{sale_id}}.\nView your gift card sales ({{sales_url}})', '["username","card","sale_id","sales_url"]', 1);
 
 INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `body_text`, `variables`, `is_active`)
-VALUES (15, 'giftcard.payout_returned', 'Your bank transfer was returned', '<p>Hi {{username}},</p><p>The bank transfer of <strong>{{amount}}</strong> for your gift card sale <strong>{{sale_id}}</strong> to <strong>{{bank}}</strong> was returned by the payment partner. Your money is safe.</p><p>Our team is reviewing it and will send it again or pay it as wallet credit. Please check that your payout bank account is correct.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\nThe bank transfer of {{amount}} for your gift card sale {{sale_id}} to {{bank}} was returned by the payment partner. Your money is safe.\nOur team is reviewing it and will send it again or pay it as wallet credit. Please check that your payout bank account is correct.\nView your gift card sales ({{sales_url}})', '["username","sale_id","amount","bank","sales_url"]', 1);
+VALUES (15, 'giftcard.payout_paid', 'Bank transfer sent: {{amount}}', '<p>Hi {{username}},</p><p><strong>{{amount}}</strong> from your gift card sale <strong>{{sale_id}}</strong> has been sent to your bank account <strong>{{bank}}</strong>.</p><p>Most banks show the credit within minutes. If it has not arrived within 24 hours, open a support ticket and quote <strong>{{sale_id}}</strong>.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\n{{amount}} from your gift card sale {{sale_id}} has been sent to your bank account {{bank}}.\nMost banks show the credit within minutes. If it has not arrived within 24 hours, open a support ticket and quote {{sale_id}}.\nView your gift card sales ({{sales_url}})', '["username","sale_id","amount","bank","sales_url"]', 1);
+
+INSERT INTO `email_templates` (`id`, `template_key`, `subject`, `body_html`, `body_text`, `variables`, `is_active`)
+VALUES (16, 'giftcard.payout_returned', 'Your bank transfer was returned', '<p>Hi {{username}},</p><p>The bank transfer of <strong>{{amount}}</strong> for your gift card sale <strong>{{sale_id}}</strong> to <strong>{{bank}}</strong> was returned by the payment partner. Your money is safe.</p><p>Our team is reviewing it and will send it again or pay it as wallet credit. Please check that your payout bank account is correct.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>', 'Hi {{username}},\nThe bank transfer of {{amount}} for your gift card sale {{sale_id}} to {{bank}} was returned by the payment partner. Your money is safe.\nOur team is reviewing it and will send it again or pay it as wallet credit. Please check that your payout bank account is correct.\nView your gift card sales ({{sales_url}})', '["username","sale_id","amount","bank","sales_url"]', 1);
 
 -- faqs
 INSERT INTO `faqs` (`id`, `question`, `answer`, `category`, `sorting`, `is_active`)

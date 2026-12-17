@@ -839,6 +839,11 @@ class MailService {
                 '<p>Hi {{username}},</p><p>Your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete. <strong>{{amount}}</strong> will be sent to your bank account <strong>{{bank}}</strong>.</p>'
                 .'<p>Our team sends bank transfers after a final check — we will email you again when it has been sent.</p><p><a href="{{sales_url}}">Track your payout</a></p>',
                 array_merge($sale_vars, array('bank'))),
+            'giftcard.sale_held' => array('Your gift card sale is on hold: {{sale_id}}',
+                '<p>Hi {{username}},</p><p>Your gift card sale <strong>{{sale_id}}</strong> ({{card}}) is complete — <strong>{{amount}}</strong> — but its bank payout is on hold.</p>'
+                .'<p>{{reason}}</p><p>Your money is safe and is never paid into your wallet: our team finishes held payouts by bank transfer and will notify you. Quote <strong>{{sale_id}}</strong> in a support ticket if you need help.</p>'
+                .'<p><a href="{{sales_url}}">View your gift card sales</a></p>',
+                array_merge($sale_vars, array('bank', 'reason'))),
             'giftcard.sale_rejected' => array('Your gift card sale was not accepted',
                 '<p>Hi {{username}},</p><p>Unfortunately your gift card sale <strong>{{sale_id}}</strong> ({{card}}) was not accepted, so no payment was made.</p>'
                 .'<p>Cards are usually rejected when the code is invalid, already used, or does not match the card type and value you chose. If you think this is a mistake, open a support ticket and quote <strong>{{sale_id}}</strong>.</p><p><a href="{{sales_url}}">View your gift card sales</a></p>',

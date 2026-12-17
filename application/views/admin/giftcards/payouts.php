@@ -10,10 +10,12 @@ $rows = $listing['rows']; $users = $listing['users']; $sales = $listing['sales']
   <div class="row justify-between"><h2 class="card-title">Gift-card bank payouts</h2>
     <a class="btn btn-ghost btn-sm" href="<?=site_url('admin/giftcards/sales')?>">Customer sales</a></div>
   <?php $this->load->view('dashboard/giftcards/_flash'); ?>
-  <p class="text-sm">Sellers who chose <strong>bank transfer</strong> are paid from your Prestmit partner NAIRA wallet.
+  <p class="text-sm">Gift-card sale proceeds are paid by <strong>bank transfer</strong> from your Prestmit partner NAIRA wallet — never as wallet credit.
     <strong>Sending moves real money.</strong> Check that the Prestmit-verified account name matches the customer before sending.
     You type the Prestmit account PIN (and 2FA code, if enabled) for every transfer; it is never stored.</p>
-  <p class="text-sm muted">SENDING means Prestmit's answer was unclear: do not pay it any other way until it is reconciled.
+  <p class="text-sm muted">HELD means the trade settled but is not payable yet: below the ₦1,000 minimum, or without a usable captured account.
+    Release a hold only to a verified account of that same customer, or record the bank transfer manually.
+    SENDING means Prestmit's answer was unclear: do not pay it any other way until it is reconciled.
     RETURNED means Prestmit rejected the transfer and the money is back in the partner wallet.
     Amounts are whole naira; kobo from the sale stays with the business.</p>
   <?php if (empty($schema_ready)): ?><p role="alert"><strong>Database upgrade needed.</strong> Bank payouts need the database upgrade (migration 047). Run <code>php index.php migrate latest</code>, or import <code>database/upgrade-047-prestmit-payouts.sql</code> in phpMyAdmin after a backup.</p>
@@ -53,11 +55,24 @@ $rows = $listing['rows']; $users = $listing['users']; $sales = $listing['sales']
         <?php if ($row->status === 'RETURNED' && $can_send): ?>
           <form method="post" action="<?=site_url($base.'/requeue')?>"><?=$csrf?><button class="btn btn-ghost btn-sm" type="submit">Queue again</button></form>
         <?php endif; ?>
-        <?php if (in_array($row->status, array('DUE', 'RETURNED'), true) && $can_check): ?>
-          <form method="post" action="<?=site_url($base.'/wallet')?>" data-confirm="Pay this customer as wallet credit instead of a bank transfer?">
-            <?=$csrf?><button class="btn btn-ghost btn-sm" type="submit">Pay as wallet credit</button></form>
+        <?php if ($row->status === 'HELD' && $can_send): ?>
+          <form method="post" action="<?=site_url($base.'/release-hold')?>" class="stack" autocomplete="off"
+                data-confirm="Release this hold to the selected verified account? This queues the payout for a real bank transfer to THAT account only.">
+            <?=$csrf?>
+            <?php $choices = $listing['user_accounts'][(int)$row->user_id] ?? array(); ?>
+            <?php if (count($choices) > 0): ?>
+              <label class="text-sm">Pay to
+                <select class="select" name="bank_account_id" required>
+                  <?php foreach ($choices as $candidate): ?>
+                    <option value="<?=$esc($candidate->id)?>"<?=(int)$candidate->id === (int)$row->bank_account_id ? ' selected' : ''?>>
+                      <?=$esc($candidate->bank_name.' •••• '.$candidate->account_last4.' — '.$candidate->verified_name)?></option>
+                  <?php endforeach; ?>
+                </select></label>
+            <?php endif; ?>
+            <button class="btn btn-secondary btn-sm" type="submit" data-loading-text="Releasing…">Release hold</button>
+          </form>
         <?php endif; ?>
-        <?php if (in_array($row->status, array('DUE', 'SENDING', 'PROCESSING', 'RETURNED'), true) && $can_send): ?>
+        <?php if (in_array($row->status, array('DUE', 'SENDING', 'PROCESSING', 'RETURNED', 'HELD'), true) && $can_send): ?>
           <details class="text-sm"><summary>Paid another way</summary>
             <form method="post" action="<?=site_url($base.'/manual')?>" class="stack" data-confirm="Record this payout as paid outside Prestmit? No money is sent.">
               <?=$csrf?><input class="input" name="reference" maxlength="128" placeholder="Bank transfer reference" required>

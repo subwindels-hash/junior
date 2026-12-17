@@ -42,10 +42,12 @@ class Giftcard_payouts extends Admin_Controller {
         $this->result($this->prestmitpayoutservice->mark_manual($payout->id, $this->current_user->id,
             $this->input->post('reference', true)), 'Payout recorded as paid manually.');
     }
-    public function wallet($public_id) {
-        $payout = $this->guard($public_id, array('giftcards.refund'));
-        $this->result($this->prestmitpayoutservice->credit_wallet($payout->id, $this->current_user->id),
-            'The customer was paid as wallet credit instead.');
+    /** Release a HELD payout to one named verified account of the same customer. */
+    public function release_hold($public_id) {
+        $payout = $this->guard($public_id, array('giftcards.refund', 'payouts.review'));
+        $this->result($this->prestmitpayoutservice->resolve_hold($payout->id, $this->current_user->id,
+            array('bank_account_id' => $this->input->post('bank_account_id', true))),
+            'Hold released — the payout is queued for bank transfer.');
     }
     public function requeue($public_id) {
         $payout = $this->guard($public_id, array('giftcards.refund', 'payouts.review'));

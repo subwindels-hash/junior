@@ -14,8 +14,9 @@
  *      withdrawal uses. Saved by PayoutService::save_bank_details().
  *
  * Copy rule: an automatic bank transfer is only described when the rail is on.
- * With the rail off, what is promised is exactly what happens — wallet credit
- * for gift-card trades and a staff-reviewed withdrawal for earnings.
+ * With the rail off, what is promised is exactly what happens — gift-card
+ * trades settle to a held bank payout (never wallet credit) and a
+ * staff-reviewed withdrawal covers earnings.
  */
 $esc = function ($v) { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); };
 $bank_rail         = !empty($bank_rail);
@@ -42,7 +43,7 @@ $show_manual_form   = $details_supported && !$bank_rail;
       <?php else: ?>
         Save the bank account you want to be paid into. Affiliate/earnings withdrawals
         are paid by staff, who confirm the holder name with your bank first. Gift-card
-        trades are paid as wallet credit on this installation.
+        trades settle to a held bank payout on this installation — never wallet credit.
       <?php endif; ?>
     </p>
 
@@ -99,18 +100,13 @@ $show_manual_form   = $details_supported && !$bank_rail;
     <h3 class="card-title">What this account is used for</h3>
     <ul class="stack text-sm" style="gap:.5rem;padding-left:1.25rem;margin:0">
       <?php if ($bank_rail): ?>
-        <li><strong>Gift-card trades</strong> — when you choose bank transfer for a sale, the proceeds are queued to this account.</li>
+        <li><strong>Gift-card trades</strong> — every settled sale is queued as a bank transfer to this account; it never enters your wallet.</li>
       <?php else: ?>
-        <li><strong>Gift-card trades</strong> — paid as <strong>NGN wallet credit</strong> the moment the trade settles; bank transfers are switched off on this installation.</li>
+        <li><strong>Gift-card trades</strong> — settled trades are paid by bank transfer to this account. Bank payouts are switched off on this installation right now, so trades wait in a held state until they are re-enabled.</li>
       <?php endif; ?>
       <li><strong>Affiliate earnings</strong> — commissions collect in <a href="<?=site_url('dashboard/earnings')?>">Earnings</a><?=$earnings_payouts ? ', and a withdrawal request pays to this account' : ''?>.</li>
       <li>The account must be in your own name — a payout is only made to you.</li>
     </ul>
-    <?php if (!$bank_rail): ?>
-      <p class="text-xs muted" style="margin:.75rem 0 0">
-        Wallet credit from a trade spends on any service on the panel — it is not limited to the product you sold.
-      </p>
-    <?php endif; ?>
   </div>
 
   <?php if ($show_verified_form): ?>

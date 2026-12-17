@@ -69,7 +69,9 @@ and ensure nobody triggers an admin reconciliation while investigating.
 
 ## States and money policy
 
-`QUOTED → REVIEW → SUBMITTING → PENDING → CREDITED / REJECTED`
+`QUOTED → REVIEW → SUBMITTING → PENDING → BANK_PAYOUT → PAID`, with
+`PENDING → HELD` when the payout is not payable, and `REJECTED` possible
+from REVIEW/PENDING (`CREDITED` remains only for pre-bank-settlement history)
 
 - QUOTED contains no bearer code. Twenty quotes per customer per UTC day and a
   face-value limit of 10,000 bound this initial flow. This is a product limit,
@@ -93,18 +95,22 @@ and ensure nobody triggers an admin reconciliation while investigating.
   gift-card variant, the expected reference, and valid positive NGN proceeds.
   A mismatched payoutMethod, if returned, is refused. The documented NGN
   `totalAmount` settlement semantics must be confirmed with Prestmit in sandbox.
-- Final credit is `min(quoted maximum, actual NGN proceeds × (1 − frozen margin))`.
-  Customers explicitly accept that a lower accepted value can reduce the payout;
-  a provider response can never credit more than the accepted quote. Example:
-  face value 100 × rate ₦900 = ₦90,000; a 5% margin yields a maximum ₦85,500.
-  If confirmed proceeds fall to ₦80,000, credit is ₦76,000. Changing the site
-  margin later does not reprice an already accepted sale.
-- Settlement locks the sale row (`SELECT ... FOR UPDATE`) and its wallet,
-  verifies ownership/currency, calls LedgerService with the stable unique key
-  `giftcard-sale:<public_id>`, then updates the sale and audit inside the same
-  transaction. Error paths roll back ledger, balance, audit and state together.
-- Already CREDITED/REJECTED rows are terminal no-ops. Provider REJECTED never
-  credits money. No customer debit, advance payment or bank transfer is made.
+- Final payout is `min(quoted maximum, actual NGN proceeds × (1 − frozen margin))`,
+  truncated to whole naira when queued. Customers explicitly accept that a
+  lower accepted value can reduce the payout; a provider response can never
+  credit more than the accepted quote. Example: face value 100 × rate ₦900 =
+  ₦90,000; a 5% margin yields a maximum ₦85,500. If confirmed proceeds fall to
+  ₦80,000, the payout is ₦76,000. Changing the site margin later does not
+  reprice an already accepted sale.
+- Settlement locks the sale row (`SELECT ... FOR UPDATE`), verifies identity
+  and amount, and creates **one bank obligation** (`prestmit_payouts`, unique
+  `giftcard_sale_id`) with the account captured at quote: `DUE` when payable,
+  `HELD` with a reason otherwise. Sale state, obligation, audit and notification
+  commit in the same transaction; error paths roll them back together. **No
+  wallet money ever moves** — there is no wallet-credit branch.
+- Already PAID/BANK_PAYOUT/HELD/CREDITED/REJECTED rows are terminal no-ops.
+  Provider REJECTED never pays money. No customer debit or advance payment is
+  made, and a completed payout (`PAID`/`MANUAL_PAID`) moves its sale to `PAID`.
 
 ## Operational safeguards and limitations
 
@@ -123,7 +129,7 @@ and ensure nobody triggers an admin reconciliation while investigating.
   business/compliance procedures and obtain Prestmit's approval before launch.
 - Customer disputes and provider rejection proofs should go through your secure
   support process using sale references; do not paste bearer codes into tickets.
-  Codes/images remain encrypted for dispute retention. The sell cron purges their sensitive payloads 30 days after CREDITED/REJECTED; unresolved trades are retained for reconciliation. Financial history and keyed fingerprints are retained. Approve this policy before launch.
+  Codes/images remain encrypted for dispute retention. The sell cron purges their sensitive payloads 30 days after PAID/BANK_PAYOUT/HELD/CREDITED/REJECTED; unresolved trades are retained for reconciliation. Financial history and keyed fingerprints are retained. Approve this policy before launch.
 - An abandoned SUBMITTING row may mean the process died before the HTTP call,
   or that the provider accepted and history is not visible yet. These cannot
   safely be distinguished locally. Obtain provider confirmation before any
@@ -144,8 +150,10 @@ and ensure nobody triggers an admin reconciliation while investigating.
   uniqueIdentifier; verify that filter guarantee before activation.
 - Pending/completed/rejected, partial accepted card value, malformed response,
   invalid credentials, delayed history, API outage and timeout after acceptance.
-- Exactly one local wallet credit, correct two-legged ledger, rollback on DB
-  failures and concurrent admin/cron reconciliation on **native MySQL/MariaDB**.
+- Exactly one obligation per settled sale, held-vs-queued correctness, rollback
+  on DB failures and concurrent admin/cron reconciliation on **native
+  MySQL/MariaDB**. (Pre-bank-settlement: exactly one local wallet credit and a
+  correct two-legged ledger.)
 - Provider rotation, disabled-new-sales behaviour, support/rejection procedure,
   customer ownership and rate-limit/anti-fraud controls.
 - Verify the actual deployed web routes, permissions, CSRF handling and mobile
@@ -153,12 +161,13 @@ and ensure nobody triggers an admin reconciliation while investigating.
 
 ## Validation completed in this workspace
 
-- `GiftcardSellTest`: **54 tests, 447 assertions passed**.
+- `GiftcardSellTest`: **54 tests, 478 assertions passed** (bank-settlement slice: held obligations, no wallet paths).
+- `PrestmitPayoutTest`: **34 tests, 375 assertions passed** (hold release, captured-account binding, PAID transitions).
 - `PrestmitAdapterTest`: **31 tests, 179 assertions passed**.
-- Full PHP suite: **1,987 tests, 21,763 assertions, zero failures, one WASM file-locking skip**. Provider deletion and cron control/scheduling regressions pass.
-- PHP parser and JS tests passed; schema checks are rerun against the regenerated version-46 schema.
-  Generated production SQL passes both its replay validator and the static
-  table/column/foreign-key/index audit.
+- Full PHP suite: **2,214 tests, 24,842 assertions, zero failures, one WASM file-locking skip**. Provider deletion and cron control/scheduling regressions pass.
+- `npm test`: 13 JS checks passed; PHP parser check: 568 files passed.
+- Schema gates: generated production SQL passes both its replay validator and
+  the static table/column/foreign-key/index audit.
 - The schema-only Python linter's three baseline false positives are repaired:
   it now registers ALTER ADD COLUMN actions before checking later foreign keys,
   and validates house rules on those columns. Four new Python regression tests
@@ -236,15 +245,16 @@ lookup/history and outside the settlement transaction. Thus repeatedly failing
 rows rotate behind other open sales in bounded cron batches; a rolled-back
 settlement does not erase its place in the attempt queue. This is fair queue
 progress, not an exclusive distributed polling claim or a provider retry limit.
-Concurrent polls remain safe only through the existing sale lock/idempotent
-ledger settlement. A failed attempt-marker write stops that reconciliation.
+Concurrent polls remain safe only through the existing sale lock/one-obligation
+settlement. A failed attempt-marker write stops that reconciliation.
 
 Settlement now checks transaction start and commit return values. It cannot
 report success when either boundary fails. Offline fault-injection tests prove
-that a refused start issues no credit and a refused, uncommitted transaction is
-rolled back and can be retried once. A real network loss during COMMIT can have
-an uncertain outcome: inspect the sale and idempotent ledger reference after
-reconnecting, never manually reset state or issue a second credit.
+that a refused start issues no obligation and a refused, uncommitted
+transaction is rolled back and can be retried once. A real network loss during
+COMMIT can have an uncertain outcome: inspect the sale and its payout row
+(`prestmit_payouts.public_id`) after reconnecting, never manually reset state
+or queue a second obligation.
 
 A filesystem deletion cannot be rolled back with SQL. A partial physical-image
 purge therefore keeps its encrypted manifest when cleanup fails. A regression
@@ -267,8 +277,9 @@ operations:
   together **before** sending any code or attachment upstream. This event is an
   audited dispatch intent, not proof that Prestmit received or accepted it. A
   refused audit rolls the claim back to REVIEW, allowing a safe later attempt.
-- False or thrown credit-audit failures roll settlement back with its ledger
-  and sale state. Image access returns no bytes unless its access audit succeeds.
+- False or thrown settlement-audit failures roll settlement back with its
+  obligation and sale state. Image access returns no bytes unless its access
+  audit succeeds.
 - Purge writes its audit inside the sale-row transaction before deleting files.
   If the audit is refused, the physical files are untouched. If a later deletion
   fails, SQL rolls back the audit/manifest update; the existing partial-delete
@@ -292,7 +303,12 @@ migration, expose card codes in logs, or enable any bank transfer feature.
 
 ## Bank payouts (migration 047)
 
-When `PRESTMIT_BANK_PAYOUTS_ENABLED=true`, sellers with a verified payout
-account may choose **Bank transfer** instead of wallet credit when quoting.
-The sale then settles as `BANK_PAYOUT` and is paid from the partner wallet by
-staff. See `docs/module-prestmit-payouts.md`.
+Bank transfer is the **only** settlement path: quoting captures the seller's
+active verified payout account (or none), and settlement always creates one
+`prestmit_payouts` row — `DUE` (sale `BANK_PAYOUT`) when the captured account
+is usable and the amount is at least ₦1,000, otherwise `HELD` (sale `HELD`)
+with the reason recorded. Staff release holds explicitly to a verified account
+of the same customer, and a payout that actually pays (`PAID`/`MANUAL_PAID`)
+moves its sale to `PAID`. There is no wallet option and no wallet fallback;
+`PRESTMIT_BANK_PAYOUTS_ENABLED` only gates *sending*. See
+`docs/module-prestmit-payouts.md`.

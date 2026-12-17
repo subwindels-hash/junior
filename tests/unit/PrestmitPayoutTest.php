@@ -58,7 +58,11 @@ class PrestmitPayoutTest extends TestCase {
         $this->assertTrue($res['ok'], $res['error'] ?? '');
         return $res['account'];
     }
-    /** Quote → submit → dispatch → COMPLETED, for a seller who chose BANK. */
+    /**
+     * Quote → submit → dispatch → COMPLETED. The legacy $method input is
+     * ignored by the service (there is only one settlement path now) but is
+     * still posted so tests prove old WALLET form posts cannot wallet-pay.
+     */
     private function settledBankSale($proceeds = '90000', $method = 'BANK') {
         $this->http->queue[] = $this->response(array('sellGiftcardPayoutMethods' => array(array('name' => 'NAIRA', 'available' => true)),
             'sellableGiftcards' => array(array('id' => 12, 'name' => 'Apple US eCode', 'form' => 'Ecode', 'rate' => 900, 'minimum' => 10))));
@@ -141,29 +145,97 @@ class PrestmitPayoutTest extends TestCase {
         $this->assertTrue($this->app->giftcardsellservice->reconcile($sale->id)['duplicate']);
         $this->assertCount(1, $this->app->db->get('prestmit_payouts')->result());
     }
-    public function testBankChoiceNeedsVerifiedAccountAndFeatureFlag() {
-        $this->http->queue[] = $this->response(array('sellGiftcardPayoutMethods' => array(array('name' => 'NAIRA', 'available' => true)),
-            'sellableGiftcards' => array(array('id' => 12, 'name' => 'Apple', 'form' => 'Ecode', 'rate' => 900, 'minimum' => 10))));
-        $res = $this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '100', 'payout_method' => 'BANK'));
-        $this->assertFalse($res['ok']);
+    public function testQuoteIsAlwaysBankAndNeedsNoAccountOrFlag() {
         $this->app->config->set_item('prestmit_bank_payouts_enabled', false);
         $this->assertFalse($this->svc()->customer_enabled());
-        $res = $this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '100', 'payout_method' => 'BANK'));
-        $this->assertFalse($res['ok']);
-        $this->assertFalse($this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '100', 'payout_method' => 'CRYPTO'))['ok']);
+        $this->http->queue[] = $this->response(array('sellGiftcardPayoutMethods' => array(array('name' => 'NAIRA', 'available' => true)),
+            'sellableGiftcards' => array(array('id' => 12, 'name' => 'Apple', 'form' => 'Ecode', 'rate' => 900, 'minimum' => 10))));
+        // Legacy WALLET posts are ignored: selling never depends on the bank
+        // flag, a saved account, or a wallet choice.
+        $res = $this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '100', 'payout_method' => 'WALLET'));
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+        $this->assertSame('BANK', $res['sale']->payout_method);
+        $this->assertEmpty($res['sale']->payout_bank_account_id, 'nothing captured yet — settlement will hold');
+        $this->http->queue[] = $this->response(array('sellGiftcardPayoutMethods' => array(array('name' => 'NAIRA', 'available' => true)),
+            'sellableGiftcards' => array(array('id' => 12, 'name' => 'Apple', 'form' => 'Ecode', 'rate' => 900, 'minimum' => 10))));
+        $res = $this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '100', 'payout_method' => 'CRYPTO'));
+        $this->assertTrue($res['ok']);
+        $this->assertSame('BANK', $res['sale']->payout_method);
     }
-    public function testBankSaleBelowMinimumAfterReductionFallsBackToWalletCredit() {
+    public function testBankSaleBelowMinimumIsHeldAndCannotBeAutoQueued() {
         $this->saveAccount();
-        $sale = $this->settledBankSale('1000');
-        $this->assertSame('CREDITED', $sale->status);
-        $this->assertSame('950.00000000', $this->app->balance($this->user));
-        $this->assertNull($this->app->Prestmit_payout_model->for_sale($sale->id));
+        $sale = $this->settledBankSale('1000'); // net ₦950 after margin
+        $this->assertSame('HELD', $sale->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user), 'held money never becomes wallet credit');
+        $row = $this->app->Prestmit_payout_model->for_sale($sale->id);
+        $this->assertNotNull($row);
+        $this->assertSame('HELD', $row->status);
+        $this->assertSame('950.00000000', $row->amount);
+        $this->assertNotNull($row->bank_account_id, 'the captured account stays recorded on the hold');
+        // Held money is still owed to the customer: treasury cannot spend it.
+        $this->assertSame('950.00000000', $this->app->Prestmit_payout_model->owed_total($this->provider->id));
+        // It can never enter the automatic queue, and it cannot be sent:
+        $this->assertFalse($this->svc()->resolve_hold($row->id, $this->staff->id, array())['ok']);
+        $this->assertSame('HELD', $this->payout($row->id)->status);
+        $this->assertFalse($this->svc()->send($row->id, $this->staff->id, '4321', '', '1')['ok']);
+        // Staff record the actual bank transfer by hand — that ends it, and
+        // the sale itself becomes PAID (never CREDITED).
+        $this->assertTrue($this->svc()->mark_manual($row->id, $this->staff->id, 'NIP-LOW-950')['ok']);
+        $this->assertSame('MANUAL_PAID', $this->payout($row->id)->status);
+        $this->assertSame('PAID', $this->sale($row->giftcard_sale_id)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
     }
-    public function testWalletSaleStillCreditsTheWallet() {
+    public function testWalletSettlementNoLongerExists() {
+        // Whatever legacy form data is posted, the sale settles as a bank
+        // obligation (HELD here — no account was captured) and no wallet
+        // path exists to fall back to.
         $sale = $this->settledBankSale('90000', 'WALLET');
-        $this->assertSame('CREDITED', $sale->status);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
-        $this->assertCount(0, $this->app->db->get('prestmit_payouts')->result());
+        $this->assertSame('BANK', $sale->payout_method);
+        $this->assertSame('HELD', $sale->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertCount(1, $this->app->db->get('prestmit_payouts')->result());
+        $this->assertCount(0, $this->app->db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
+        $this->assertFalse(method_exists($this->svc(), 'credit_wallet'), 'the wallet-credit fallback is gone');
+    }
+    public function testSettlementNeverSubstitutesAReplacementAccount() {
+        $this->saveAccount(); // captured at quote
+        $this->http->queue[] = $this->response(array('sellGiftcardPayoutMethods' => array(array('name' => 'NAIRA', 'available' => true)),
+            'sellableGiftcards' => array(array('id' => 12, 'name' => 'Apple US eCode', 'form' => 'Ecode', 'rate' => 900, 'minimum' => 10))));
+        $q = $this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '100'));
+        $this->assertTrue($q['ok'], $q['error'] ?? '');
+        $sale = $q['sale'];
+        $captured_id = (int)$sale->payout_bank_account_id;
+        $this->assertGreaterThan(0, $captured_id);
+        // The customer replaces their account after quoting: the captured
+        // row is retired by the new one.
+        $replacement = $this->saveAccount($this->user, '5555555555');
+        $this->assertNotSame($captured_id, (int)$replacement->id);
+        $this->assertTrue($this->app->giftcardsellservice->submit($this->user, $sale->public_id, 'PRIVATE-CARD-CODE-123', '1')['ok']);
+        $this->http->queue[] = $this->response(array('success' => true, 'trade' => array('reference' => 'SGC-123')));
+        $this->assertTrue($this->app->giftcardsellservice->dispatch($sale->id, $this->staff->id)['ok']);
+        $this->http->queue[] = $this->response(array('data' => array(array('reference' => 'SGC-123', 'status' => 'COMPLETED',
+            'totalAmount' => '90000', 'giftcard' => array('id' => 12), 'payoutMethod' => 'NAIRA'))));
+        $this->assertTrue($this->app->giftcardsellservice->reconcile($sale->id)['ok']);
+        $row = $this->app->Prestmit_payout_model->for_sale($sale->id);
+        // The captured (now retired) account stays bound; the replacement is
+        // NEVER silently substituted, and nothing is wallet-paid.
+        $this->assertSame('HELD', $row->status, 'unusable captured account → hold');
+        $this->assertSame($captured_id, (int)$row->bank_account_id);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertSame('HELD', $this->sale($sale->id)->status);
+        // Releasing names the replacement explicitly — the audited decision.
+        $this->assertTrue($this->svc()->resolve_hold($row->id, $this->staff->id,
+            array('bank_account_id' => $replacement->id))['ok']);
+        $row = $this->payout($row->id);
+        $this->assertSame('DUE', $row->status);
+        $this->assertSame((int)$replacement->id, (int)$row->bank_account_id);
+        $this->assertSame('GTBANK •••• 5555', $row->bank_label);
+        $this->assertSame('BANK_PAYOUT', $this->sale($sale->id)->status, 'the sale returns to the queue');
+        $this->assertCount(1, $this->audits('prestmit.payout.hold_released'));
+        $this->assertCount(1, $this->notes('giftcard.sale_bank_queued'), 'the seller is told it is queued');
+        // Releasing again is refused — it is not HELD any more.
+        $this->assertFalse($this->svc()->resolve_hold($row->id, $this->staff->id, array())['ok']);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
     }
 
     /* ------------------------------ sending ----------------------------- */
@@ -273,18 +345,46 @@ class PrestmitPayoutTest extends TestCase {
 
     /* ---------------------------- resolutions --------------------------- */
 
-    public function testWalletCreditFallbackPaysOnceAndOnlyWhenNoMoneyLeft() {
-        $row = $this->queuedPayout();
-        $this->assertTrue($this->svc()->credit_wallet($row->id, $this->staff->id)['ok']);
-        $this->assertSame('WALLET_CREDITED', $this->payout($row->id)->status);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
-        $this->assertFalse($this->svc()->credit_wallet($row->id, $this->staff->id)['ok']);
-        $this->assertSame('85500.00000000', $this->app->balance($this->user));
+    public function testHoldReleaseQueuesTheExplicitAccountExactlyOnce() {
+        // No account was captured at quote → the settled trade is HELD.
+        $sale = $this->settledBankSale();
+        $row = $this->app->Prestmit_payout_model->for_sale($sale->id);
+        $this->assertSame('HELD', $row->status);
+        $this->assertNull($row->bank_account_id);
+        // Releasing with no named account never guesses a destination.
+        $this->assertFalse($this->svc()->resolve_hold($row->id, $this->staff->id, array())['ok']);
+        $this->assertSame('HELD', $this->payout($row->id)->status);
+        // Another customer's account can never be chosen for this hold.
+        $other = $this->app->register('other_holder', 'other-holder@x.test');
+        $foreign = $this->saveAccount($other, '0999999999');
+        $this->assertFalse($this->svc()->resolve_hold($row->id, $this->staff->id,
+            array('bank_account_id' => $foreign->id))['ok']);
+        $this->assertSame('HELD', $this->payout($row->id)->status);
+        // The customer saved an account meanwhile; staff release to it explicitly.
+        $account = $this->saveAccount();
+        $this->assertTrue($this->svc()->resolve_hold($row->id, $this->staff->id,
+            array('bank_account_id' => $account->id))['ok']);
+        $row = $this->payout($row->id);
+        $this->assertSame('DUE', $row->status);
+        $this->assertSame((int)$account->id, (int)$row->bank_account_id);
+        $this->assertSame('GTBANK •••• 6789', $row->bank_label);
+        $this->assertNull($row->last_error);
+        $this->assertSame('BANK_PAYOUT', $this->sale($sale->id)->status);
         list($debits, $credits) = $this->app->ledger_is_balanced(); $this->assertSame($debits, $credits);
+        $this->assertSame('0.00000000', $this->app->balance($this->user), 'a hold release moves no wallet money');
+        // Releasing the same payout again is refused (compare-and-set).
+        $this->assertFalse($this->svc()->resolve_hold($row->id, $this->staff->id,
+            array('bank_account_id' => $account->id))['ok']);
     }
-    public function testInFlightPayoutCannotBeConvertedToWalletCredit() {
-        $row = $this->queuedPayout(); $this->sendAccepted($row);
-        $this->assertFalse($this->svc()->credit_wallet($row->id, $this->staff->id)['ok']);
+    public function testHeldPayoutIsNeverSendable() {
+        $sale = $this->settledBankSale(); // no account → HELD
+        $row = $this->app->Prestmit_payout_model->for_sale($sale->id);
+        $this->assertSame('HELD', $row->status);
+        $before = count($this->http->calls);
+        $this->assertFalse($this->svc()->send($row->id, $this->staff->id, '4321', '', '1')['ok']);
+        $this->assertSame('HELD', $this->payout($row->id)->status);
+        $this->assertNull($this->payout($row->id)->provider_payout_id);
+        $this->assertCount($before, $this->http->calls, 'no provider request was made');
         $this->assertSame('0.00000000', $this->app->balance($this->user));
     }
     public function testManualPaymentNeedsReferenceAndIsTerminal() {
@@ -292,8 +392,10 @@ class PrestmitPayoutTest extends TestCase {
         $this->assertFalse($this->svc()->mark_manual($row->id, $this->staff->id, '')['ok']);
         $this->assertTrue($this->svc()->mark_manual($row->id, $this->staff->id, 'NIP-000123')['ok']);
         $this->assertSame('MANUAL_PAID', $this->payout($row->id)->status);
+        // The money left the business: the sale itself ends as PAID.
+        $this->assertSame('PAID', $this->sale($row->giftcard_sale_id)->status);
         $this->assertFalse($this->svc()->mark_manual($row->id, $this->staff->id, 'NIP-000124')['ok']);
-        $this->assertFalse($this->svc()->credit_wallet($row->id, $this->staff->id)['ok']);
+        $this->assertCount(1, $this->audits('giftcard.sale.paid'));
     }
 
     /* --------------------------- notifications -------------------------- */
@@ -303,25 +405,28 @@ class PrestmitPayoutTest extends TestCase {
         if ($type) $q->where('type', $type);
         return $q->get('notifications')->result();
     }
-    public function testSellerIsToldWhenAWalletSaleIsPaid() {
-        $sale = $this->settledBankSale('90000', 'WALLET');
-        $notes = $this->notes('giftcard.sale_credited');
+    public function testSellerIsToldWhenASaleIsHeld() {
+        $sale = $this->settledBankSale('90000', 'WALLET'); // legacy input, no account → HELD
+        $notes = $this->notes('giftcard.sale_held');
         $this->assertCount(1, $notes);
         $this->assertStringContainsString($sale->public_id, $notes[0]->body);
         $this->assertStringContainsString('85,500.00', $notes[0]->body);
         $this->assertStringContainsString('dashboard/giftcards/sell', $notes[0]->data);
+        // There is no wallet message — a held payout is never wallet money.
+        $this->assertCount(0, $this->notes('giftcard.sale_credited'));
         // Reconciling a settled sale again must not repeat the message.
         $this->assertTrue($this->app->giftcardsellservice->reconcile($sale->id)['ok']);
-        $this->assertCount(1, $this->notes('giftcard.sale_credited'));
+        $this->assertCount(1, $this->notes('giftcard.sale_held'));
         // And the matching email is queued (MailService falls back to the
         // shipped wording on installs seeded before the template existed).
         $mail = array_values(array_filter($this->app->sent_mail, function ($m) {
-            return ($m['template'] ?? '') === 'giftcard.sale_credited';
+            return ($m['template'] ?? '') === 'giftcard.sale_held';
         }));
         $this->assertCount(1, $mail);
         $this->assertSame('payout-seller@x.test', $mail[0]['to']);
         $this->assertStringContainsString('85,500.00', $mail[0]['vars']['amount']);
         $this->assertStringContainsString('dashboard/giftcards/sell', $mail[0]['vars']['sales_url']);
+        $this->assertNotEmpty($mail[0]['vars']['reason']);
     }
     public function testSellerIsToldWhenABankSaleIsApprovedThenSent() {
         $row = $this->queuedPayout();
@@ -334,28 +439,36 @@ class PrestmitPayoutTest extends TestCase {
         $this->sendAccepted($row);
         $this->history(7001, 'COMPLETED');
         $this->assertSame('PAID', $this->svc()->reconcile($row->id)['status']);
+        // A confirmed transfer ends the SALE as PAID too — never a wallet credit.
+        $this->assertSame('PAID', $this->sale($row->giftcard_sale_id)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
         $paid = $this->notes('giftcard.payout_paid');
         $this->assertCount(1, $paid);
         $this->assertStringContainsString('85,500.00', $paid[0]->body);
         $this->svc()->reconcile($row->id);
         $this->assertCount(1, $this->notes('giftcard.payout_paid'));
+        $this->assertCount(1, $this->audits('giftcard.sale.paid'));
     }
-    public function testSellerIsToldAboutAReturnedTransferAndTheWalletFallback() {
+    public function testSellerIsToldAboutAReturnedTransfer() {
         $row = $this->queuedPayout(); $this->sendAccepted($row);
         $this->history(7001, 'REJECTED');
         $this->assertSame('RETURNED', $this->svc()->reconcile($row->id)['status']);
         $this->assertCount(1, $this->notes('giftcard.payout_returned'));
-        $this->assertTrue($this->svc()->credit_wallet($row->id, $this->staff->id)['ok']);
-        $this->assertCount(1, $this->notes('giftcard.sale_credited'));
+        // Staff can queue it again — still never as wallet credit.
+        $this->assertTrue($this->svc()->requeue($row->id, $this->staff->id)['ok']);
+        $this->assertSame('DUE', $this->payout($row->id)->status);
+        $this->assertSame('0.00000000', $this->app->balance($this->user));
+        $this->assertCount(0, $this->app->db->where('type', 'GIFTCARD_SALE')->get('wallet_transactions')->result());
     }
     public function testManualPaymentAndDeclinedSalesNotifyTheSeller() {
         $row = $this->queuedPayout();
         $this->assertTrue($this->svc()->mark_manual($row->id, $this->staff->id, 'NIP-000123')['ok']);
         $this->assertCount(1, $this->notes('giftcard.payout_paid'));
+        $this->assertSame('PAID', $this->sale($row->giftcard_sale_id)->status);
 
         $this->http->queue[] = $this->response(array('sellGiftcardPayoutMethods' => array(array('name' => 'NAIRA', 'available' => true)),
             'sellableGiftcards' => array(array('id' => 12, 'name' => 'Apple US eCode', 'form' => 'Ecode', 'rate' => 900, 'minimum' => 10))));
-        $q = $this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '50', 'payout_method' => 'WALLET'));
+        $q = $this->app->giftcardsellservice->quote($this->user, array('giftcard_id' => '12', 'amount' => '50'));
         $this->assertTrue($this->app->giftcardsellservice->submit($this->user, $q['sale']->public_id, 'USED-CODE-999', '1')['ok']);
         $this->assertTrue($this->app->giftcardsellservice->reject($q['sale']->id, $this->staff->id)['ok']);
         $rejected = $this->notes('giftcard.sale_rejected');
@@ -547,12 +660,17 @@ class PrestmitPayoutTest extends TestCase {
         $http->queue[] = $this->response($catalogue);
         $quote = $app->giftcardsellservice->quote($user, array('giftcard_id' => '12', 'amount' => '100'));
         $this->assertTrue($quote['ok'], $quote['error'] ?? '');
+        // A bank quote also saves pre-047: there are no account/flag gates to
+        // fail on — the payout columns are simply skipped, and settlement
+        // (not the quote) refuses until migration 047 runs.
         $http->queue[] = $this->response($catalogue);
-        $this->assertFalse($app->giftcardsellservice->quote($user, array('giftcard_id' => '12', 'amount' => '100', 'payout_method' => 'BANK'))['ok']);
+        $bank = $app->giftcardsellservice->quote($user, array('giftcard_id' => '12', 'amount' => '100', 'payout_method' => 'BANK'));
+        $this->assertTrue($bank['ok'], $bank['error'] ?? '');
+        $this->assertFalse(property_exists($bank['sale'], 'payout_method'));
 
         // The sell page's queries: listing and payout lookups return, not crash.
         $sales = $app->Giftcard_sale_model->listing($user->id, 1);
-        $this->assertCount(1, $sales);
+        $this->assertCount(2, $sales, 'the plain quote and the legacy BANK-input quote both saved');
         $this->assertFalse(property_exists($sales[0], 'payout_method'));
         $this->assertSame(array(), $app->Prestmit_payout_model->for_sales(array($sales[0]->id)));
     }

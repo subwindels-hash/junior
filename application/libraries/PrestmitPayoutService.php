@@ -6,19 +6,25 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  *
  * Two kinds of payout share one state machine (table prestmit_payouts):
  *
- *   CUSTOMER  A gift-card sale the seller chose to be paid by bank transfer.
- *             It is queued when the sale settles, INSTEAD of a wallet credit,
- *             so the deposit wallet is never debited and stays
- *             non-withdrawable (migration 018 / EarningsPayoutIsolationTest).
+ *   CUSTOMER  A gift-card sale settled as a bank obligation. It is queued
+ *             when the sale settles — DUE when payable, HELD when not — and
+ *             money is NEVER credited to a wallet, so the deposit wallet is
+ *             never debited and stays non-withdrawable (migration 018 /
+ *             EarningsPayoutIsolationTest).
  *   TREASURY  The business moving its own partner NAIRA balance (fees and
  *             margin) to one of its bank accounts registered on Prestmit.
  *
  *   DUE ──send──▶ SENDING ──accepted──▶ PROCESSING ──COMPLETED──▶ PAID
  *    ▲               │ refused (4xx)        └──REJECTED──▶ RETURNED (customer) / FAILED (treasury)
  *    └───────────────┘ (customer; treasury → FAILED)
- *   DUE/RETURNED ──▶ WALLET_CREDITED (customer only)    any open ──▶ MANUAL_PAID
+ *   HELD ──release_hold (one named verified account)──▶ DUE
+ *   HELD/DUE/RETURNED ──▶ MANUAL_PAID (staff records a bank transfer)   any open ──▶ MANUAL_PAID
+ *   PAID/MANUAL_PAID also move the sale itself to PAID (never a wallet).
  *
  * Rules that make this safe:
+ *  - A payout pays only the bank account captured for it. When that account
+ *    is gone the payout is HELD; releasing the hold names a verified account
+ *    of the SAME customer explicitly — never a silent substitution.
  *  - The Prestmit account PIN and 2FA code are typed by a staff member for
  *    every send. They are never stored, logged, audited or returned.
  *  - DUE → SENDING is an audited compare-and-set COMMITTED before the single
@@ -32,7 +38,8 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  */
 class PrestmitPayoutService {
     const MINIMUM = '1000';
-    const OWED = array('DUE', 'SENDING', 'PROCESSING', 'RETURNED');
+    /** States in which a customer is still owed money (HELD included: treasury must not spend it). */
+    const OWED = array('DUE', 'SENDING', 'PROCESSING', 'RETURNED', 'HELD');
 
     private $ci;
 
@@ -145,37 +152,65 @@ class PrestmitPayoutService {
     /* ================================================================== */
 
     /**
-     * Queue a bank payout for a settled BANK sale. Returns queued=false when
-     * the sale must fall back to wallet credit (below ₦1,000 after the final
-     * amount, or no usable verified account). Throws if the queue write fails
-     * so the caller's settlement rolls back as a whole.
+     * Create the ONE bank obligation for a settled gift-card sale — always a
+     * row: DUE when it is payable (captured account usable, at least
+     * ₦1,000), HELD otherwise with the reason recorded. The account captured
+     * at quote is bound as given; a later account is NEVER substituted and a
+     * wallet is NEVER credited. Throws if the queue write fails so the
+     * caller's settlement rolls back as a whole.
      */
     public function queue_for_sale($sale, $net) {
-        if (($sale->payout_method ?? 'WALLET') !== 'BANK' || !$this->sell_provider_for($sale)) return array('queued' => false);
-        $amount = self::whole_naira($net);
-        if ($amount === null) return array('queued' => false);
-        $existing = $this->ci->Prestmit_payout_model->for_sale($sale->id);
-        if ($existing) return array('queued' => true, 'amount' => $existing->amount, 'payout' => $existing);
-
-        $account = $sale->payout_bank_account_id ? $this->ci->Payout_bank_account_model->find($sale->payout_bank_account_id) : null;
-        if (!$this->usable_account($account, $sale)) {
-            // The customer replaced their account after quoting: pay the current one.
-            $account = $this->ci->Payout_bank_account_model->active_for_user($sale->user_id);
+        if (($sale->payout_method ?? 'BANK') !== 'BANK' || !$this->sell_provider_for($sale)) {
+            throw new RuntimeException('Settled sale is not bound to this provider as a bank payout.');
         }
-        if (!$this->usable_account($account, $sale)) return array('queued' => false);
+        $existing = $this->ci->Prestmit_payout_model->for_sale($sale->id);
+        if ($existing) return array('queued' => true, 'status' => $existing->status,
+            'amount' => $existing->amount, 'payout' => $existing, 'reason' => $existing->last_error);
+
+        // Whole naira; kobo stays with the business. No ₦1,000 floor here —
+        // smaller payouts become HELD instead of disappearing into a wallet.
+        $amount = bcadd((string)$net, '0', 0);
+        $account = !empty($sale->payout_bank_account_id)
+            ? $this->ci->Payout_bank_account_model->find((int)$sale->payout_bank_account_id) : null;
+        $usable = $this->usable_account($account, $sale);
+        $reason = null;
+        if (!$usable) $reason = $account ? 'account_unusable' : 'account_missing';
+        elseif (bccomp($amount, self::MINIMUM, 0) < 0) $reason = 'below_minimum';
 
         $now = gmdate('Y-m-d H:i:s');
+        // The captured account is bound to the obligation even when it is no
+        // longer usable: it stays the account of record (never substituted),
+        // while last_error explains why the payout is held.
+        $captured = $account !== null;
         $row = $this->ci->Prestmit_payout_model->create(array(
             'public_id' => marvy_public_id(), 'kind' => 'CUSTOMER',
             'provider_id' => (int)$sale->provider_id, 'provider_url' => $sale->provider_url,
             'user_id' => (int)$sale->user_id, 'giftcard_sale_id' => (int)$sale->id,
-            'bank_account_id' => (int)$account->id, 'provider_bank_account_id' => (string)$account->provider_bank_account_id,
-            'bank_label' => mb_substr($account->bank_name.' •••• '.$account->account_last4, 0, 160),
-            'amount' => $amount, 'currency' => $sale->currency, 'status' => 'DUE', 'attempts' => 0,
+            'bank_account_id' => $captured ? (int)$account->id : null,
+            'provider_bank_account_id' => $captured ? (string)$account->provider_bank_account_id : '',
+            'bank_label' => $captured
+                ? mb_substr($account->bank_name.' •••• '.$account->account_last4, 0, 160)
+                : 'Pending a verified payout account',
+            'amount' => bcadd($amount, '0', 8), 'currency' => $sale->currency,
+            'status' => $reason ? 'HELD' : 'DUE', 'attempts' => 0,
+            'last_error' => $reason ? self::hold_reason_text($reason) : null,
             'created_at' => $now, 'updated_at' => $now,
         ));
         if (!$row) throw new RuntimeException('Bank payout could not be queued.');
-        return array('queued' => true, 'amount' => $row->amount, 'payout' => $row);
+        return array('queued' => true, 'status' => $row->status, 'amount' => $row->amount,
+            'payout' => $row, 'reason' => $reason);
+    }
+
+    /** Human wording for a hold reason code — shown to staff on the payout row. */
+    public static function hold_reason_text($reason) {
+        switch ($reason) {
+            case 'below_minimum':
+                return 'Below the ₦1,000 minimum for an automatic transfer. Record the bank transfer manually, or release the hold once the payout qualifies.';
+            case 'account_unusable':
+                return 'The payout account captured for this sale is no longer usable. Release the hold to a verified account of this customer.';
+            default:
+                return 'No usable payout account was captured for this sale. Release the hold to a verified account of this customer.';
+        }
     }
 
     private function usable_account($account, $sale) {
@@ -382,9 +417,12 @@ class PrestmitPayoutService {
             $fields['last_error'] = 'Prestmit rejected this payout; the funds return to the partner wallet.';
         }
         $ok = $this->transact(function () use ($row, $fields, $actor_id) {
-            return $this->ci->Prestmit_payout_model->change($row->id, Prestmit_payout_model::IN_FLIGHT, $fields)
-                && $this->audit($actor_id, 'prestmit.payout.reconciled', $row->id,
-                    array('status' => $fields['status'], 'provider_status' => $fields['provider_status']));
+            if (!$this->ci->Prestmit_payout_model->change($row->id, Prestmit_payout_model::IN_FLIGHT, $fields)) return false;
+            if (!$this->audit($actor_id, 'prestmit.payout.reconciled', $row->id,
+                    array('status' => $fields['status'], 'provider_status' => $fields['provider_status']))) return false;
+            // Confirmed transfer: the sale itself ends as PAID (never a wallet).
+            if (($fields['status'] ?? '') === 'PAID') return $this->mark_sale_paid($row, $actor_id);
+            return true;
         });
         if (!$ok) return $this->err('The payout status could not be saved. Please retry.');
         if (in_array($fields['status'], array('PAID', 'RETURNED'), true)) $this->notify_customer($row->id, $fields['status']);
@@ -415,40 +453,91 @@ class PrestmitPayoutService {
         $row = $this->ci->Prestmit_payout_model->find($id);
         if (!$row) return $this->err('Payout not found.');
         $ok = $this->transact(function () use ($row, $reference, $actor_id) {
-            return $this->ci->Prestmit_payout_model->change($row->id, self::OWED, array('status' => 'MANUAL_PAID',
-                    'manual_reference' => $reference, 'completed_at' => gmdate('Y-m-d H:i:s')))
-                && $this->audit($actor_id, 'prestmit.payout.manual_paid', $row->id, array('from' => $row->status));
+            if (!$this->ci->Prestmit_payout_model->change($row->id, self::OWED, array('status' => 'MANUAL_PAID',
+                    'manual_reference' => $reference, 'completed_at' => gmdate('Y-m-d H:i:s'),
+                    'last_error' => null))) return false;
+            if (!$this->audit($actor_id, 'prestmit.payout.manual_paid', $row->id, array('from' => $row->status))) return false;
+            // The money left the business: the sale ends as PAID, never as a
+            // wallet credit. Legacy rows (pre-047 / WALLET_CREDITED) are
+            // untouched because their sale is no longer BANK_PAYOUT/HELD.
+            return $this->mark_sale_paid($row, $actor_id);
         });
         if (!$ok) return $this->err('Only an open payout can be marked paid.');
         $this->notify_customer($row->id, 'PAID');
         return array('ok' => true);
     }
 
-    /** Give the customer wallet credit instead. Only where no money can have left. */
-    public function credit_wallet($id, $actor_id) {
+    /**
+     * Release a HELD customer payout into the transfer queue — explicitly, to
+     * one named verified account of the SAME customer. When the captured
+     * account is unusable the staff choice is the audited decision of record:
+     * never a silent substitution and never a wallet credit. The sale returns
+     * to BANK_PAYOUT inside the same transaction.
+     */
+    public function resolve_hold($id, $actor_id, array $input) {
+        if (!$this->schema_ready()) return $this->err('Bank payouts need the database upgrade (migration 047).');
         $row = $this->ci->Prestmit_payout_model->find($id);
         if (!$row || $row->kind !== 'CUSTOMER') return $this->err('Payout not found.');
-        if (!$this->ci->db->trans_begin()) return $this->err('Could not start the wallet credit.');
-        try {
-            $locked = $this->ci->Prestmit_payout_model->lock_for_update($row->id);
-            if (!$locked || !in_array($locked->status, array('DUE', 'RETURNED'), true)) throw new RuntimeException('state');
-            $sale = $this->ci->Giftcard_sale_model->private_row($locked->giftcard_sale_id);
-            if (!$sale || (int)$sale->user_id !== (int)$locked->user_id) throw new RuntimeException('sale');
-            $wallet = $this->ci->db->query('SELECT * FROM wallets WHERE id=? FOR UPDATE', array($sale->wallet_id))->row();
-            if (!$wallet || (int)$wallet->user_id !== (int)$locked->user_id || $wallet->currency !== $locked->currency) throw new RuntimeException('wallet');
-            $credit = $this->ci->ledgerservice->credit($wallet->id, $locked->amount, 'GIFTCARD_SALE', 'GiftcardSale',
-                (string)$sale->id, 'giftcard-sale:'.$sale->public_id, array('sale' => $sale->public_id, 'payout' => $locked->public_id));
-            if (empty($credit['ok'])) throw new RuntimeException('credit');
-            if (!$this->ci->Prestmit_payout_model->change($locked->id, array('DUE', 'RETURNED'),
-                array('status' => 'WALLET_CREDITED', 'completed_at' => gmdate('Y-m-d H:i:s')))) throw new RuntimeException('update');
-            $this->audit($actor_id, 'prestmit.payout.wallet_credited', $locked->id, array('amount' => $locked->amount));
-            if (!$this->ci->db->trans_status() || !$this->ci->db->trans_commit()) throw new RuntimeException('commit');
-            $this->notify_customer($locked->id, 'WALLET_CREDITED');
-            return array('ok' => true);
-        } catch (Throwable $e) {
-            $this->ci->db->trans_rollback();
-            return $this->err('Only a DUE or RETURNED payout can be converted to wallet credit.');
+        if ($row->status !== 'HELD') return $this->err('Only a HELD payout can be released.');
+        $sale = !empty($row->giftcard_sale_id) ? $this->ci->Giftcard_sale_model->private_row((int)$row->giftcard_sale_id) : null;
+        if (!$sale || (int)$sale->user_id !== (int)$row->user_id) return $this->err('The sale for this payout is missing; resolve it manually.');
+        if (bccomp((string)$row->amount, self::MINIMUM, 0) < 0) {
+            return $this->err('This payout is below the ₦1,000 minimum for an automatic transfer. Record the bank transfer manually instead.');
         }
+        $account = !empty($row->bank_account_id) ? $this->ci->Payout_bank_account_model->find((int)$row->bank_account_id) : null;
+        $explicit = false;
+        if (!$this->usable_account($account, $sale)) {
+            // The captured account cannot be paid: staff must name a verified
+            // account of this same customer. Never guess a replacement.
+            $account = !empty($input['bank_account_id'])
+                ? $this->ci->Payout_bank_account_model->find((int)$input['bank_account_id']) : null;
+            $explicit = true;
+            if (!$this->usable_account($account, $sale)) {
+                return $this->err('Choose the verified payout bank account of this customer to release the hold.');
+            }
+        }
+        $label = mb_substr($account->bank_name.' •••• '.$account->account_last4, 0, 160);
+        $ok = $this->transact(function () use ($row, $sale, $account, $label, $explicit, $actor_id) {
+            if (!$this->ci->Prestmit_payout_model->change($row->id, 'HELD', array(
+                    'status' => 'DUE',
+                    'bank_account_id' => (int)$account->id,
+                    'provider_bank_account_id' => (string)$account->provider_bank_account_id,
+                    'bank_label' => $label, 'last_error' => null))) return false;
+            if (!$this->audit($actor_id, 'prestmit.payout.hold_released', $row->id,
+                    array('amount' => $row->amount, 'bank_account_id' => (int)$account->id,
+                        'explicit_choice' => $explicit))) return false;
+            if ($sale->status === 'HELD') {
+                if (!$this->ci->Giftcard_sale_model->change($sale->id, 'HELD', array('status' => 'BANK_PAYOUT'))) return false;
+                if (!$this->audit($actor_id, 'giftcard.sale.hold_released', $sale->id,
+                        array('payout' => $row->public_id))) return false;
+            }
+            return true;
+        });
+        if (!$ok) return $this->err('The hold could not be released; check its status and try again.');
+        // The seller is told their payout is queued (same wording as settlement).
+        try {
+            if (!class_exists('GiftcardNotifier', false)) require_once __DIR__.'/GiftcardNotifier.php';
+            (new GiftcardNotifier())->sale($this->ci->Giftcard_sale_model->private_row($sale->id),
+                'BANK_PAYOUT', $row->amount, $label);
+        } catch (Throwable $e) {
+            log_message('error', 'gift-card hold release notification failed: '.(int)$row->id);
+        }
+        return array('ok' => true);
+    }
+
+    /**
+     * A customer payout whose money actually left ends its sale as PAID —
+     * never as a wallet credit. Runs INSIDE the caller's transaction.
+     * Returns false when the sale write fails (caller rolls back).
+     */
+    private function mark_sale_paid($row, $actor_id) {
+        if (($row->kind ?? '') !== 'CUSTOMER' || empty($row->giftcard_sale_id)) return true;
+        $sale = $this->ci->Giftcard_sale_model->private_row((int)$row->giftcard_sale_id);
+        if (!$sale || (int)$sale->user_id !== (int)$row->user_id) return true;
+        if (!in_array($sale->status, array('BANK_PAYOUT', 'HELD'), true)) return true;
+        if (!$this->ci->Giftcard_sale_model->change($sale->id, $sale->status, array('status' => 'PAID'))) return false;
+        return $this->audit($actor_id, 'giftcard.sale.paid', $sale->id,
+            array('payout' => $row->public_id, 'amount' => $row->amount));
     }
 
     /** RETURNED → DUE after staff checked why Prestmit rejected it. */
@@ -490,15 +579,28 @@ class PrestmitPayoutService {
 
     /** Customer payout rows with their customer, sale and account for staff. */
     public function customer_listing($page = 1) {
-        if (!$this->schema_ready()) return array('rows' => array(), 'users' => array(), 'sales' => array(), 'accounts' => array(), 'total' => 0);
+        if (!$this->schema_ready()) return array('rows' => array(), 'users' => array(), 'sales' => array(),
+            'accounts' => array(), 'user_accounts' => array(), 'total' => 0);
         $rows = $this->ci->Prestmit_payout_model->listing('CUSTOMER', $page);
         $user_ids = array(); $sale_ids = array(); $account_ids = array();
         foreach ($rows as $r) { $user_ids[] = (int)$r->user_id; $sale_ids[] = (int)$r->giftcard_sale_id; $account_ids[] = (int)$r->bank_account_id; }
         $users = array(); $sales = array();
         if ($user_ids) foreach ($this->ci->db->select('id, username, email, first_name, last_name')->where_in('id', array_unique($user_ids))->get('users')->result() as $u) $users[(int)$u->id] = $u;
         if ($sale_ids) foreach ($this->ci->db->select('id, public_id, card_name, face_value')->where_in('id', array_unique($sale_ids))->get('giftcard_sales')->result() as $s) $sales[(int)$s->id] = $s;
+        // HELD rows need the customer's verified accounts on screen so staff
+        // can release the hold to one named account (public fields only).
+        $held_user_ids = array();
+        foreach ($rows as $r) if ($r->status === 'HELD') $held_user_ids[] = (int)$r->user_id;
+        $held_accounts = array();
+        if ($held_user_ids) {
+            $query = $this->ci->Payout_bank_account_model->db->select(Payout_bank_account_model::PUBLIC_FIELDS)
+                ->where_in('user_id', array_unique($held_user_ids))->where('status', 'VERIFIED')
+                ->order_by('id', 'ASC')->get('payout_bank_accounts');
+            foreach ($query ? $query->result() : array() as $a) $held_accounts[(int)$a->user_id][] = $a;
+        }
         return array('rows' => $rows, 'users' => $users, 'sales' => $sales,
             'accounts' => $this->ci->Payout_bank_account_model->find_many($account_ids),
+            'user_accounts' => $held_accounts,
             'total' => $this->ci->Prestmit_payout_model->count_listing('CUSTOMER'));
     }
 

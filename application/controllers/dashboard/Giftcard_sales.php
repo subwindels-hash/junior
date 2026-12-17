@@ -12,6 +12,7 @@ class Giftcard_sales extends Auth_Controller {
         $catalogue = $this->giftcardsellservice->catalogue();
         $page = max(1, (int)$this->input->get('page'));
         $quote = $this->input->get('quote', true);
+        $quote_row = $quote ? $this->Giftcard_sale_model->public_row($quote, $this->current_user->id) : null;
         $sales = $this->Giftcard_sale_model->listing($this->current_user->id, $page);
         $bank_payouts = $this->prestmitpayoutservice->customer_enabled();
         $account = $bank_payouts ? $this->prestmitpayoutservice->active_account($this->current_user->id) : null;
@@ -26,15 +27,20 @@ class Giftcard_sales extends Auth_Controller {
             'payouts' => $this->Prestmit_payout_model->for_sales(array_map(function ($row) { return $row->id; }, $sales)),
             'bank_payouts' => $bank_payouts, 'payout_account' => $account, 'banks' => $banks,
             'total' => $this->Giftcard_sale_model->count_listing($this->current_user->id), 'page' => $page,
-            'quote' => $quote ? $this->Giftcard_sale_model->public_row($quote, $this->current_user->id) : null,
+            'quote' => $quote_row,
+            // The account CAPTURED for this quote — what the payout will
+            // actually use — not whichever account is active today.
+            'quote_account' => $quote_row && !empty($quote_row->payout_bank_account_id)
+                ? $this->Payout_bank_account_model->find((int)$quote_row->payout_bank_account_id) : null,
         ));
     }
     public function quote() {
         $this->post_only();
+        // One settlement path: the service captures the payout account at
+        // quote time. There is no wallet/bank choice any more.
         $res = $this->giftcardsellservice->quote($this->current_user, array(
             'giftcard_id' => $this->input->post('giftcard_id', true),
-            'amount' => $this->input->post('amount', true),
-            'payout_method' => $this->input->post('payout_method', true)));
+            'amount' => $this->input->post('amount', true)));
         if (empty($res['ok'])) {
             $this->session->set_flashdata('error', $res['error']);
             return redirect('dashboard/giftcards/sell');
