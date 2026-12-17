@@ -912,6 +912,49 @@ class MarketplaceTest extends TestCase
         $this->assertStringNotContainsString('DELETE FROM marketplace_orders', $src);
     }
 
+    public function testDeletingListingKeepsOrdersAndPreventsRepublishingOrNewSales()
+    {
+        list($app, $buyer, $admin) = $this->app();
+        $purchase = $this->purchase($app, $buyer);
+        $this->assertTrue($purchase['ok'], $purchase['error'] ?? '');
+        $order = $purchase['order'];
+        $balance = $app->balance($buyer);
+        $listing_id = $order->listing_id;
+        $deleted = $app->marketplaceservice->delete_listing('MPL00000000000000000000001', $admin->id);
+        $this->assertTrue($deleted['ok']);
+        $this->assertSame($balance, $app->balance($buyer));
+        $stored = $app->Marketplace_listing_model->find_id($listing_id);
+        $this->assertSame('ARCHIVED', $stored->status);
+        $this->assertNotEmpty($stored->deleted_at);
+        $this->assertCount(0, $app->Marketplace_listing_model->admin_search());
+        $this->assertNull($app->Marketplace_listing_model->find_public($stored->public_id, true));
+        $this->assertSame('NOT_FOUND', $app->marketplaceservice->moderate_listing($stored->public_id, 'ACTIVE', $admin->id)['code']);
+        $this->assertFalse($this->purchase($app, $buyer, array('idempotency_key'=>'after-delete'))['ok']);
+        $this->assertNotNull($app->Marketplace_order_model->find_public($order->public_id));
+        $delivery = $this->deliver($app, $admin, $order->public_id, 'Existing order fulfilment');
+        $this->assertTrue($delivery['ok'], $delivery['error'] ?? '');
+        $this->assertTrue($app->marketplaceservice->accept($buyer, $order->public_id)['ok']);
+        $this->assertCount(1, $app->rows('marketplace_orders'));
+        $this->assertSame('NOT_FOUND', $app->marketplaceservice->delete_listing($stored->public_id, $admin->id)['code']);
+        $events = $app->rows('audit_logs');
+        $found = false;
+        foreach ($events as $event) if (($event['action'] ?? '') === 'marketplace.listing.deleted') $found = true;
+        $this->assertTrue($found);
+    }
+
+    public function testListingDeletionEndpointRequiresManagePermissionAndPost()
+    {
+        $source = file_get_contents(self::$root.'/application/controllers/admin/Marketplace.php');
+        $start = strpos($source, 'public function delete_listing(');
+        $end = strpos($source, 'public function listing_feature(', $start);
+        $method = substr($source, $start, $end - $start);
+        $this->assertStringContainsString('$this->post_only();', $method);
+        $this->assertStringContainsString("require_perm('marketplace.manage')", $method);
+        $view = file_get_contents(self::$root.'/application/views/admin/marketplace/index.php');
+        $this->assertStringContainsString('Delete this listing?', $view);
+        $this->assertStringContainsString('Existing orders and deliveries will be kept.', $view);
+    }
+
     public function testMigration019RehearsesAgainstLegacyAndFreshShapes()
     {
         if (!class_exists('CI_Migration')) eval('class CI_Migration { public $db; }');

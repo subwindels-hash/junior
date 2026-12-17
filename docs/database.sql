@@ -2634,4 +2634,10 @@ ALTER TABLE shop_order_shipments MODIFY COLUMN status VARCHAR(24) NOT NULL DEFAU
 
 ALTER TABLE shop_order_shipments ADD COLUMN estimated_delivery_date DATE NULL;
 
+-- ---------------------------------------------------------------------
+-- migration 064_listing_soft_deletion
+-- ---------------------------------------------------------------------
+
+ALTER TABLE marketplace_listings ADD COLUMN deleted_at DATETIME NULL;
+
 SET FOREIGN_KEY_CHECKS = 1;

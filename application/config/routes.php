@@ -299,6 +299,7 @@ $route['admin/marketplace/listings/bulk'] = 'admin/marketplace/listings_bulk';
 $route['admin/marketplace/listings/(:any)/edit'] = 'admin/marketplace/listing_form/$1';
 $route['admin/marketplace/listings/(:any)/save'] = 'admin/marketplace/save_listing/$1';
 $route['admin/marketplace/listings/(:any)/status'] = 'admin/marketplace/listing_status/$1';
+$route['admin/marketplace/listings/(:any)/delete'] = 'admin/marketplace/delete_listing/$1';
 $route['admin/marketplace/listings/(:any)/feature'] = 'admin/marketplace/listing_feature/$1';
 $route['admin/marketplace/listings/(:any)/moderate'] = 'admin/marketplace/moderate_listing/$1';
 $route['admin/marketplace/listings/(:any)/digital-file'] = 'admin/marketplace/digital_file/$1';

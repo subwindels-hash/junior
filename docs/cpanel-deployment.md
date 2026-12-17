@@ -49,6 +49,7 @@ updates use the included release-specific upgrade files described below.
    - 060 → `database/upgrade-061-shipment-address-snapshot.sql` → 061
    - 061 → `database/upgrade-062-customer-saved-addresses.sql` → 062
    - 062 → `database/upgrade-063-shipment-progress.sql` → 063
+   - 063 → `database/upgrade-064-listing-soft-deletion.sql` → 064
      (adds durable claims for eligible checkout execution; it moves no money during migration)
 
    Read each file's result and confirm the resulting migration version before

@@ -370,6 +370,15 @@ class Marketplace extends Admin_Controller {
         redirect('admin/marketplace?tab=listings');
     }
 
+    /** POST-only soft deletion retains historical orders and deliveries. */
+    public function delete_listing($public_id) {
+        $this->post_only();
+        $this->require_perm('marketplace.manage');
+        $res = $this->marketplaceservice->delete_listing($public_id, $this->current_user->id);
+        $this->flash_result($res, 'Listing deleted. Existing orders are retained.');
+        redirect('admin/marketplace?tab=listings');
+    }
+
     /** POST /admin/marketplace/listings/:id/feature — toggle the featured shelf. */
     public function listing_feature($public_id) {
         $this->post_only();
