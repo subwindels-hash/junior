@@ -18,6 +18,7 @@
 | **`upgrade-057-payout-review-binding.sql`** | Existing installs at 056 → 057: nullable payout review-event bindings. |
 | **`upgrade-058-shop-checkout-intents.sql`** | Existing installs at 057 → 058: encrypted checkout evidence; no orders or payments created. |
 | **`upgrade-059-shop-order-manual-status.sql`** | Existing installs at 058 → 059: audited manual order classifications, separate from payment and fulfilment. |
+| **`upgrade-060-shop-checkout-execution.sql`** | Existing installs at 059 → 060: durable checkout execution claims; the SQL itself moves no money. |
 | **`schema_verification.php`** | Read-only comparison of a live database with `marvysocials.sql`: every table, column/type, index, and foreign key. The same checks run in the browser at `/deploy-verify.php`. |
 | `README.md` | This file. |
 
@@ -32,7 +33,7 @@ Create the first administrator through `/setup` over HTTPS with a private,
 high-entropy `VP_SETUP_TOKEN`; remove the token after setup. See
 `docs/cpanel-deployment.md` for the steps and proxy-security requirements.
 
-## Existing installations: upgrade to migration 059
+## Existing installations: upgrade to migration 060
 
 Back up first and pause requests and workers on all nodes. Do not import the
 new-install SQL over live data. Prefer `php index.php migrate latest`. For a
@@ -44,7 +45,8 @@ phpMyAdmin-only upgrade at version 044 or later, import 046 (from 044/045),
 `upgrade-056-bank-review-permission.sql` (from 055), and
 `upgrade-057-payout-review-binding.sql` (from 056), and
 `upgrade-058-shop-checkout-intents.sql` (from 057), and
-`upgrade-059-shop-order-manual-status.sql` (from 058) in order
+`upgrade-059-shop-order-manual-status.sql` (from 058), and
+`upgrade-060-shop-checkout-execution.sql` (from 059) in order
 as needed. Check the resulting migration version after each
 import; out-of-order scripts deliberately do nothing. Older databases must
 apply every missing migration through 044 first. Update all application

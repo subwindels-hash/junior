@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 59), roles,
+-- foreign keys, migration bookkeeping (version 60), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -2618,6 +2618,25 @@ CREATE TABLE IF NOT EXISTS shop_order_status_overrides (
   CONSTRAINT fk_shop_override_actor FOREIGN KEY (actor_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------
+-- migration 060_shop_checkout_execution
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS shop_checkout_executions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  intent_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  payment_transaction_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  status VARCHAR(24) NOT NULL,
+  order_id BIGINT UNSIGNED NULL,
+  reason_code VARCHAR(64) NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  INDEX idx_shop_execution_status (status, updated_at),
+  CONSTRAINT fk_shop_execution_intent FOREIGN KEY (intent_id) REFERENCES shop_checkout_intents(id),
+  CONSTRAINT fk_shop_execution_payment FOREIGN KEY (payment_transaction_id) REFERENCES payment_transactions(id),
+  CONSTRAINT fk_shop_execution_order FOREIGN KEY (order_id) REFERENCES marketplace_orders(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2632,7 +2651,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (59);
+INSERT INTO migrations (version) VALUES (60);
 
 -- ======================================================================
 -- CORE DATA

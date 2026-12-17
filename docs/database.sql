@@ -2595,4 +2595,23 @@ CREATE TABLE IF NOT EXISTS shop_order_status_overrides (
   CONSTRAINT fk_shop_override_actor FOREIGN KEY (actor_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------
+-- migration 060_shop_checkout_execution
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS shop_checkout_executions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  intent_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  payment_transaction_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  status VARCHAR(24) NOT NULL,
+  order_id BIGINT UNSIGNED NULL,
+  reason_code VARCHAR(64) NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  INDEX idx_shop_execution_status (status, updated_at),
+  CONSTRAINT fk_shop_execution_intent FOREIGN KEY (intent_id) REFERENCES shop_checkout_intents(id),
+  CONSTRAINT fk_shop_execution_payment FOREIGN KEY (payment_transaction_id) REFERENCES payment_transactions(id),
+  CONSTRAINT fk_shop_execution_order FOREIGN KEY (order_id) REFERENCES marketplace_orders(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;
