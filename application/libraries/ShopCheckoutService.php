@@ -1,5 +1,7 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
+require_once __DIR__.'/ShippingAddressValidation.php';
+require_once __DIR__.'/ShopShippingDestinationExpectation.php';
 require_once __DIR__.'/ShopShippingAllocation.php';
 
 /**
@@ -167,6 +169,7 @@ class ShopCheckoutService {
         }
 
         $shipping_address_id = null;
+        $destination_expectation = null;
         $shipping_method = $view['shipping_method'] ?? null;
         if (!empty($view['has_physical'])) {
             $addr = $this->resolve_shipping_address($user_id, $input);
@@ -176,6 +179,7 @@ class ShopCheckoutService {
                 return $this->err('ADDRESS_CHANGED', 'The delivery address changed after payment was started. Your funds remain in your wallet; review checkout before placing an order.');
             }
             $shipping_address_id = $addr['address']->id;
+            $destination_expectation = new ShopShippingDestinationExpectation($addr['address']);
         }
 
         $orders = array();
@@ -230,6 +234,7 @@ class ShopCheckoutService {
                 'quantity' => (int)$item->quantity,
                 'discount' => $line_discount,
                 'shipping_address_id' => $needs_shipping ? $shipping_address_id : null,
+                'shipping_destination_expectation' => $needs_shipping ? $destination_expectation : null,
                 'shipping_method_id' => $needs_shipping && $shipping_method ? $shipping_method->id : null,
                 // This object can only be created by server-side PHP; a
                 // scalar posted by a browser cannot waive the carrier fee.
@@ -351,7 +356,7 @@ class ShopCheckoutService {
         $selected = trim((string)$raw_selected);
         if ($selected !== '') {
             $addr = $this->ci->Shipping_address_model->find_public_for_user($selected, $user_id);
-            if ($addr) return array('ok' => true, 'address' => $addr);
+            if ($addr && ShippingAddressValidation::valid($addr)) return array('ok' => true, 'address' => $addr);
             return $this->err('BAD_ADDRESS', 'Choose one of your saved shipping addresses.');
         }
         // A new address was submitted inline on the checkout form.
@@ -361,9 +366,12 @@ class ShopCheckoutService {
         $city = trim($this->input_string($input, 'city'));
         $country = strtoupper(trim($this->input_string($input, 'country_code')));
 
-        if ($full_name === '' || $phone === '' || $line1 === '' || $city === ''
-            || !preg_match('/^[A-Z]{2}$/', $country)) {
-            return $this->err('NO_ADDRESS', 'A shipping address is required for the physical item(s) in your cart.');
+        if (!ShippingAddressValidation::valid(array(
+            'full_name' => $full_name, 'phone' => $phone, 'line1' => $line1,
+            'line2' => $this->input_string($input, 'line2'), 'city' => $city,
+            'state' => $this->input_string($input, 'state'), 'postal_code' => $this->input_string($input, 'postal_code'),
+            'country_code' => $country))) {
+            return $this->err('NO_ADDRESS', 'A complete shipping address and valid phone number are required for physical items.');
         }
 
         $id = $this->ci->Shipping_address_model->create(array(

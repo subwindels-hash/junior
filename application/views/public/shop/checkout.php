@@ -26,22 +26,22 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
 
           <?php if ($has_physical): ?>
           <div class="card">
-            <h3 class="card-title">Shipping address</h3>
+            <h3 class="card-title">Shipping information</h3><p class="text-sm muted">Review the recipient, phone and complete delivery address before placing your order.</p>
             <?php if (!empty($addresses)): ?>
               <label class="field"><span class="label">Use a saved address</span>
                 <select class="select" name="shipping_address_id" id="ws-addr-select">
                   <option value="">Enter a new address below</option>
                   <?php foreach ($addresses as $a): ?>
-                    <option value="<?=htmlspecialchars($a->public_id)?>"><?=htmlspecialchars($a->full_name)?> — <?=htmlspecialchars($a->line1)?>, <?=htmlspecialchars($a->city)?></option>
+                    <option value="<?=htmlspecialchars($a->public_id)?>"><?=htmlspecialchars($a->full_name)?> · <?=htmlspecialchars($a->phone)?> — <?=htmlspecialchars($a->line1)?><?=!empty($a->line2) ? ', '.htmlspecialchars($a->line2) : ''?>, <?=htmlspecialchars($a->city)?>, <?=htmlspecialchars((string)$a->state)?> <?=htmlspecialchars((string)$a->postal_code)?>, <?=htmlspecialchars($a->country_code)?></option>
                   <?php endforeach; ?>
                 </select>
               </label>
             <?php endif; ?>
             <div id="ws-new-address" class="grid gap-3 sm:grid-cols-2">
               <label class="field mb-0"><span class="label">Full name</span><input class="input" name="full_name" maxlength="160"></label>
-              <label class="field mb-0"><span class="label">Phone</span><input class="input" name="phone" maxlength="32"></label>
-              <label class="field mb-0" style="grid-column:1/-1"><span class="label">Address line 1</span><input class="input" name="line1" maxlength="255"></label>
-              <label class="field mb-0" style="grid-column:1/-1"><span class="label">Address line 2 (optional)</span><input class="input" name="line2" maxlength="255"></label>
+              <label class="field mb-0"><span class="label">Recipient phone</span><input class="input" type="tel" name="phone" maxlength="32"></label>
+              <label class="field mb-0" style="grid-column:1/-1"><span class="label">Street address and house number</span><input class="input" name="line1" maxlength="255"></label>
+              <label class="field mb-0" style="grid-column:1/-1"><span class="label">Building details (optional)</span><input class="input" name="line2" maxlength="255"></label>
               <label class="field mb-0"><span class="label">City</span><input class="input" name="city" maxlength="120"></label>
               <label class="field mb-0"><span class="label">State/region</span><input class="input" name="state" maxlength="120"></label>
               <label class="field mb-0"><span class="label">Postal code</span><input class="input" name="postal_code" maxlength="32"></label>

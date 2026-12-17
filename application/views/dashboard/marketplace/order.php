@@ -53,6 +53,10 @@ $csrf = '<input type="hidden" name="'.htmlspecialchars($this->security->get_csrf
   <?php if ($shipment): ?>
   <div class="card mb-4">
     <h3 class="card-title">Shipment</h3>
+    <?php if ($shipment->destination_invalid || !$shipment->destination): ?><p class="alert alert-danger">The recorded shipping address is unavailable. Please contact support.</p>
+    <?php else: $address = $shipment->destination; ?>
+    <?php if ($shipment->destination_legacy): ?><p class="alert alert-warning">This older shipment shows the currently saved address, which may differ from the address originally submitted. Contact support to confirm.</p><?php endif; ?>
+    <p class="text-sm"><strong>Delivery address</strong><br><?=htmlspecialchars((string)$address->full_name)?><br><?=htmlspecialchars((string)$address->phone)?><br><?=htmlspecialchars((string)$address->line1)?><?php if (!empty($address->line2)): ?>, <?=htmlspecialchars((string)$address->line2)?><?php endif; ?><br><?=htmlspecialchars((string)$address->city)?><?php if (!empty($address->state)): ?>, <?=htmlspecialchars((string)$address->state)?><?php endif; ?> <?=htmlspecialchars((string)($address->postal_code ?? ''))?><br><?=htmlspecialchars((string)$address->country_code)?></p><?php endif; ?>
     <dl class="text-sm" style="display:grid;grid-template-columns:10rem 1fr;gap:.6rem">
       <dt class="muted">Status</dt><dd><strong><?=htmlspecialchars($shipment->status)?></strong></dd>
       <?php if ($shipment->carrier): ?><dt class="muted">Carrier</dt><dd><?=htmlspecialchars($shipment->carrier)?></dd><?php endif; ?>

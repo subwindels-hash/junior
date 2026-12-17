@@ -181,6 +181,7 @@ copy database/upgrade-057-payout-review-binding.sql
 copy database/upgrade-058-shop-checkout-intents.sql
 copy database/upgrade-059-shop-order-manual-status.sql
 copy database/upgrade-060-shop-checkout-execution.sql
+copy database/upgrade-061-shipment-address-snapshot.sql
 copy database/upgrade-branding-windels-social-panel.sql
 copy database/schema_verification.php
 copy database/README.md
@@ -395,6 +396,7 @@ EXISTING INSTALLATION UPDATE
          057     -> database/upgrade-058-shop-checkout-intents.sql -> 058
          058     -> database/upgrade-059-shop-order-manual-status.sql -> 059
          059     -> database/upgrade-060-shop-checkout-execution.sql -> 060
+         060     -> database/upgrade-061-shipment-address-snapshot.sql -> 061
       Check the result after each step; out-of-sequence scripts do nothing.
       Older versions need every missing migration through 044 first. The 042
       repair does not replace intervening migrations. Optionally apply

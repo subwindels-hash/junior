@@ -131,6 +131,53 @@ class PhysicalShippingTest extends TestCase
         $this->assertSame('1250.00000000', (string)$posted_false['order']->gross_amount);
     }
 
+    public function testShippingSnapshotSurvivesSavedAddressChangesAndFailsClosedWhenCorrupt()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $result = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $order = $this->order($app, $result);
+        $stored = $app->rows('shop_order_shipments')[0];
+        $this->assertStringNotContainsString('1 Test Street', $stored['address_snapshot_encrypted']);
+        $app->db->where('id', $app->__physical_checkout['address']->id)->update('shipping_addresses', array(
+            'line1'=>'Different destination', 'phone'=>'08011111111'));
+        $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+        $this->assertSame('1 Test Street', $shipment->destination->line1);
+        $this->assertSame('08000000000', $shipment->destination->phone);
+        $this->assertFalse($shipment->destination_legacy);
+        $app->db->where('id', $stored['id'])->update('shop_order_shipments', array('address_snapshot_encrypted'=>'corrupted'));
+        $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+        $this->assertTrue($shipment->destination_invalid);
+        $this->assertNull($shipment->destination);
+        $app->db->where('id', $stored['id'])->update('shop_order_shipments', array('address_snapshot_encrypted'=>null));
+        $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+        $this->assertTrue($shipment->destination_legacy);
+        $this->assertSame('Different destination', $shipment->destination->line1);
+    }
+
+    public function testInvalidPhoneFailsBeforeAnyPhysicalChargeOrGatewayReservation()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $app->db->where('id', $app->__physical_checkout['address']->id)->update('shipping_addresses', array('phone'=>'not-a-phone'));
+        $before = $app->balance($buyer);
+        $result = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertFalse($result['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 1)['ok']);
+        $input = array('shipping_method'=>$app->__physical_checkout['method']->public_id,
+            'shipping_address_id'=>$app->__physical_checkout['address']->public_id, 'idempotency_key'=>'invalid-phone-token-123456');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        require_once self::$root.'/application/libraries/PaymentService.php';
+        $app->library('ShopCheckoutIntentService');
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack')['ok']);
+        $this->assertCount(0, $app->rows('shop_checkout_intents'));
+        $this->assertFalse($app->shopcheckoutservice->checkout($buyer, $input)['ok']);
+        $this->assertSame($before, $app->balance($buyer));
+    }
+
     public function testPhysicalPurchaseChargesTheActiveMethodAndCreatesShipment()
     {
         list($app, $buyer) = $this->app();
@@ -198,7 +245,7 @@ class PhysicalShippingTest extends TestCase
         $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
         $input = array('shipping_method' => $app->__physical_checkout['method']->public_id,
             'full_name' => 'Private Name', 'phone' => '08012345678', 'line1' => 'Private Street',
-            'city' => 'Abuja', 'country_code' => 'NG', 'idempotency_key' => 'intent-test-1234567890');
+            'city' => 'Abuja', 'state' => 'FCT', 'country_code' => 'NG', 'idempotency_key' => 'intent-test-1234567890');
         $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
         $this->assertTrue($quote['ok']);
         require_once self::$root.'/application/libraries/PaymentService.php';

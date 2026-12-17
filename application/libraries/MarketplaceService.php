@@ -1,5 +1,7 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
+require_once __DIR__.'/ShippingAddressValidation.php';
+require_once __DIR__.'/ShopShippingDestinationExpectation.php';
 require_once __DIR__.'/ShopShippingAllocation.php';
 require_once __DIR__.'/ShopPurchaseExpectation.php';
 
@@ -293,6 +295,7 @@ class MarketplaceService {
                         $shipment_id = $this->ci->Shop_order_shipment_model->create(array(
                             'marketplace_order_id' => $order->id,
                             'shipping_address_id' => $shipping['address_id'],
+                            'address_snapshot_encrypted' => $shipping['address_snapshot_encrypted'],
                             'shipping_method_id' => $shipping['method_id'],
                             'shipping_cost' => $shipping_cost,
                             'status' => 'PENDING',
@@ -1081,6 +1084,27 @@ class MarketplaceService {
 
         $address = $this->ci->Shipping_address_model->find_for_user($address_id, $buyer_id);
         if (!$address) return $this->err('Choose one of your saved shipping addresses', 'BAD_ADDRESS');
+        if (!ShippingAddressValidation::valid($address)) return $this->err('Enter a complete shipping address and valid phone number.', 'BAD_ADDRESS');
+        $expected_destination = $input['shipping_destination_expectation'] ?? null;
+        if ($expected_destination instanceof ShopShippingDestinationExpectation && !$expected_destination->matches($address)) {
+            return $this->err('The delivery address changed during checkout. Review it before placing an order.', 'ADDRESS_CHANGED');
+        }
+        // Capture the destination now, before any payment is taken. Do not
+        // read the mutable saved address again when presenting the order.
+        $destination = array();
+        foreach (array('full_name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country_code') as $field) {
+            $destination[$field] = (string)($address->$field ?? '');
+        }
+        try {
+            $this->ci->load->library('EncryptionService');
+            $json = json_encode($destination, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            if ($json === false) throw new RuntimeException('encoding failed');
+            $encrypted = $this->ci->encryptionservice->encrypt($json);
+            if (!is_string($encrypted) || $this->ci->encryptionservice->open($encrypted) !== $json) throw new RuntimeException('encryption failed');
+        } catch (Throwable $e) {
+            log_message('error', 'Could not securely record shipment destination.');
+            return $this->err('The shipping address could not be securely recorded. Please try again.', 'ADDRESS_FAILED');
+        }
         $method = $this->ci->Shipping_method_model->find_active($method_id);
         if (!$method) return $this->err('That shipping method is no longer available', 'BAD_SHIPPING_METHOD');
         if (strtoupper((string)$method->currency) !== strtoupper((string)marvy_base_currency())) {
@@ -1104,6 +1128,7 @@ class MarketplaceService {
         return array(
             'ok' => true, 'required' => true,
             'address_id' => (int)$address->id,
+            'address_snapshot_encrypted' => $encrypted,
             'method_id' => (int)$method->id,
             'cost' => $cost,
         );

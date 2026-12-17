@@ -1,5 +1,6 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
+require_once __DIR__.'/ShippingAddressValidation.php';
 
 /** Records immutable, encrypted gateway checkout evidence before initiating payment.
  * Recording an intent does not place an order or authorize a wallet debit. */
@@ -57,9 +58,8 @@ class ShopCheckoutIntentService {
                     $address[$key] = trim((string)($checkout[$key] ?? ''));
                 }
             }
-            if ($address['full_name'] === '' || $address['phone'] === '' || $address['line1'] === ''
-                || $address['city'] === '' || !preg_match('/^[A-Z]{2}$/D', strtoupper($address['country_code']))) {
-                return array('ok' => false, 'error' => 'A valid shipping address is required. No payment was started.');
+            if (!ShippingAddressValidation::valid($address)) {
+                return array('ok' => false, 'error' => 'A complete shipping address and valid phone number are required. No payment was started.');
             }
             $address['country_code'] = strtoupper($address['country_code']);
         }

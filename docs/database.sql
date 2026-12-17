@@ -2614,4 +2614,10 @@ CREATE TABLE IF NOT EXISTS shop_checkout_executions (
   CONSTRAINT fk_shop_execution_order FOREIGN KEY (order_id) REFERENCES marketplace_orders(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------
+-- migration 061_shipment_address_snapshot
+-- ---------------------------------------------------------------------
+
+ALTER TABLE shop_order_shipments ADD COLUMN address_snapshot_encrypted MEDIUMTEXT NULL;
+
 SET FOREIGN_KEY_CHECKS = 1;
