@@ -31,6 +31,7 @@ class Marketplace extends Admin_Controller {
             'status' => strtoupper((string)$this->input->get('status', true)),
             'payment' => strtoupper((string)$this->input->get('payment', true)),
             'manual_status' => strtoupper((string)$this->input->get('manual_status', true)),
+            'execution' => strtoupper((string)$this->input->get('execution', true)),
             'search' => $this->input->get('q', true),
             'product_type' => strtoupper((string)$this->input->get('product_type', true)),
             'date_from' => $this->valid_order_date($this->input->get('date_from', true)),
@@ -39,6 +40,7 @@ class Marketplace extends Admin_Controller {
         if (!in_array($filters['payment'], array('', 'PENDING', 'PAID', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'UNKNOWN'), true)) {
             $filters['payment'] = '';
         }
+        if (!in_array($filters['execution'], array('', 'NOT_ATTEMPTED', 'PROCESSING', 'REVIEW', 'NOT_SUPPORTED', 'COMPLETED'), true)) $filters['execution'] = '';
         $offset = ($page - 1) * self::PER_PAGE;
         $rows = array(); $total = 0; $analytics = null;
         if ($tab === 'listings') {
@@ -75,7 +77,9 @@ class Marketplace extends Admin_Controller {
             log_message('error', 'Shop checkout intent evidence could not be decrypted or verified: '.$row->public_id);
             $snapshot = null;
         }
-        $this->view('checkout_intent', 'Checkout evidence', array('intent' => $row, 'snapshot' => $snapshot));
+        $this->view('checkout_intent', 'Checkout evidence', array('intent' => $row, 'snapshot' => $snapshot,
+            'evidence' => $this->Shop_checkout_intent_model->reconciliation_evidence($row),
+            'can_view_payments' => $this->auth->can('payments.view')));
     }
 
     /* ------------------------- listings (sell) -------------------------- */

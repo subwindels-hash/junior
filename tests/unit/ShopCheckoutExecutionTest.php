@@ -104,6 +104,46 @@ class ShopCheckoutExecutionTest extends TestCase {
         $this->assertCount(0, $app->rows('marketplace_orders'));
         $this->assertSame('1000.00000000', $app->balance($buyer));
     }
+    public function testReconciliationEvidenceIsReadOnlyAndScopedToBuyerAndDeposit() {
+        list($app, $buyer, $payment_id) = $this->fixture();
+        $intent = (object)$app->rows('shop_checkout_intents')[0];
+        $evidence = $app->Shop_checkout_intent_model->reconciliation_evidence($intent);
+        $this->assertSame((int)$payment_id, (int)$evidence['payment']->id);
+        $this->assertNull($evidence['execution']);
+        $this->assertFalse($evidence['mismatch']);
+        $result = $app->shopcheckoutexecutionservice->complete($payment_id);
+        $evidence = $app->Shop_checkout_intent_model->reconciliation_evidence($intent);
+        $this->assertSame('COMPLETED', $evidence['execution']->status);
+        $this->assertSame((int)$result['order_id'], (int)$evidence['order']->id);
+        $this->assertFalse($evidence['mismatch']);
+        $foreign = clone $intent;
+        $foreign->user_id = (int)$buyer->id + 100;
+        $evidence = $app->Shop_checkout_intent_model->reconciliation_evidence($foreign);
+        $this->assertNull($evidence['payment']);
+        $this->assertNull($evidence['order']);
+        $this->assertTrue($evidence['mismatch']);
+        $app->db->where('intent_id', $intent->id)->update('shop_checkout_executions', array('order_id'=>99999));
+        $evidence = $app->Shop_checkout_intent_model->reconciliation_evidence($intent);
+        $this->assertNull($evidence['order']);
+        $this->assertTrue($evidence['mismatch']);
+        $this->assertCount(1, $app->rows('marketplace_orders'));
+        $this->assertCount(2, $app->rows('wallet_transactions'));
+    }
+    public function testCheckoutEvidenceUiHasSafeReadOnlyTriageWiring() {
+        $controller = file_get_contents(self::$root.'/application/controllers/admin/Marketplace.php');
+        $view = file_get_contents(self::$root.'/application/views/admin/marketplace/checkout_intent.php');
+        $grid = file_get_contents(self::$root.'/application/views/admin/marketplace/index.php');
+        $model = file_get_contents(self::$root.'/application/models/Shop_checkout_intent_model.php');
+        $this->assertStringContainsString("require_perm('marketplace.view')", $controller);
+        $this->assertStringContainsString("can('payments.view')", $controller);
+        $this->assertStringContainsString('reconciliation_evidence($row)', $controller);
+        $this->assertStringContainsString('does not prove no order exists', $view);
+        $this->assertStringNotContainsString('<form', $view);
+        $this->assertStringContainsString('name="execution"', $grid);
+        $this->assertStringContainsString("where('sce.id', null)", $model);
+        $this->assertStringContainsString("or_like('pt.internal_reference'", $model);
+        $this->assertStringContainsString("or_like('so.po_number'", $model);
+    }
     public function testLegacySnapshotCanStillComplete() {
         list($app, $buyer, $id) = $this->fixture();
         $intent = $app->rows('shop_checkout_intents')[0];

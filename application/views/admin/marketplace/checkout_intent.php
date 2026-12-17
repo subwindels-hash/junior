@@ -8,6 +8,18 @@
   <dt>Quoted total</dt><dd><?=marvy_money($intent->total_base, $intent->base_currency)?></dd>
   <dt>Payment method</dt><dd><?=htmlspecialchars((string)$intent->payment_method_code)?></dd></dl>
 </div>
+<?php $payment = $evidence['payment']; $execution = $evidence['execution']; $linked_order = $evidence['order']; ?>
+<div class="card mb-4"><h3 class="card-title">Reconciliation evidence</h3>
+<?php if ($evidence['mismatch']): ?><div class="alert alert-danger">Execution evidence does not match this customer's deposit or order. Escalate for investigation; do not retry or charge again.</div><?php endif; ?>
+<dl>
+<dt>Deposit reference</dt><dd><?php if ($payment): ?><?php if ($can_view_payments): ?><a href="<?=site_url('admin/payments/'.rawurlencode((string)$payment->public_id))?>"><?=htmlspecialchars((string)$payment->public_id)?></a><?php else: ?><?=htmlspecialchars((string)$payment->public_id)?><?php endif; ?><?php else: ?>No matching deposit recorded<?php endif; ?></dd>
+<?php if ($payment): ?><dt>Deposit status</dt><dd><?=htmlspecialchars((string)$payment->status)?></dd><dt>Verified at (UTC)</dt><dd><?=htmlspecialchars((string)($payment->verified_at ?: 'Not recorded'))?></dd><dt>Wallet credit record</dt><dd><?=empty($payment->wallet_transaction_id) ? 'Not linked' : '#'.(int)$payment->wallet_transaction_id?></dd><?php endif; ?>
+<dt>Order processing</dt><dd><?=htmlspecialchars((string)($execution ? ($execution->status === 'COMPLETED' ? 'Order created' : $execution->status) : 'Not attempted'))?></dd>
+<?php if ($execution): ?><dt>Processing reason</dt><dd><?=htmlspecialchars((string)($execution->reason_code ?: 'None recorded'))?></dd><dt>Claim created (UTC)</dt><dd><?=htmlspecialchars((string)$execution->created_at)?></dd><dt>Last updated (UTC)</dt><dd><?=htmlspecialchars((string)$execution->updated_at)?></dd><?php endif; ?>
+<dt>Linked order</dt><dd><?php if ($linked_order): ?><a href="<?=site_url('admin/marketplace/orders/'.rawurlencode((string)$linked_order->public_id))?>"><?=htmlspecialchars((string)($linked_order->po_number ?: $linked_order->public_id))?></a><?php else: ?>Not linked; this does not prove no order exists<?php endif; ?></dd>
+</dl>
+<p class="muted text-sm">A recorded deposit status or wallet credit link is not independently verified by this page. Check the payment, ledger, customer and existing orders. Order creation does not prove delivery. PROCESSING can be active or interrupted; REVIEW and PROCESSING are never automatically retried. Do not reset a claim or ask the customer to pay again.</p>
+</div>
 <?php if (!$snapshot): ?>
 <div class="alert alert-danger">The recorded snapshot could not be verified. Do not use it for reconciliation.</div>
 <?php else: ?>
