@@ -43,7 +43,7 @@
   <?php if ($is_shop_deposit && $d->status === 'PENDING'): ?>
     <div class="alert alert-info mt-3 mb-0">
       <strong>Waiting for payment to complete your shop order.</strong>
-      <p class="mt-1 mb-0 text-sm">Once this payment is confirmed, your order will be placed automatically. If you leave this page, you can return to checkout after your wallet is credited.</p>
+      <p class="mt-1 mb-0 text-sm">When payment is confirmed, your wallet is credited. Return to this page in the same session to attempt your order; if the cart has changed or the session is lost, review checkout and use your wallet balance. Do not pay again.</p>
     </div>
   <?php elseif ($is_shop_deposit && $d->status === 'SUCCESS'): ?>
     <div class="alert alert-success mt-3 mb-0">

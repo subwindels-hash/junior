@@ -174,6 +174,122 @@ class PhysicalShippingTest extends TestCase
         $this->assertSame(bcadd($expected, '250.00000000', 8), $quote['view']['total']);
     }
 
+    public function testGatewayIntentStorageAndStaffVisibilityAreWiredBeforeProviderCall()
+    {
+        $checkout = file_get_contents(self::$root.'/application/controllers/Checkout.php');
+        $this->assertTrue(strpos($checkout, 'shopcheckoutintentservice->reserve(') < strpos($checkout, 'paymentservice->deposit('));
+        $this->assertStringContainsString("'idempotency_key' => \$reserved['deposit_key']", $checkout);
+        $migration = file_get_contents(self::$root.'/application/migrations/058_shop_checkout_intents.php');
+        $this->assertStringContainsString('payment_idempotency_key VARCHAR(128) NOT NULL UNIQUE', $migration);
+        $this->assertStringContainsString('cannot be dropped automatically', $migration);
+        $routes = file_get_contents(self::$root.'/application/config/routes.php');
+        $this->assertStringContainsString('admin/marketplace/checkout-intents/(:any)', $routes);
+        $admin = file_get_contents(self::$root.'/application/controllers/admin/Marketplace.php');
+        $this->assertStringContainsString("require_perm('marketplace.view')", $admin);
+        $this->assertStringContainsString('encryptionservice->open(', $admin);
+        $this->assertStringContainsString('checkout_snapshot_matches(', $admin);
+        $this->assertStringContainsString('upgrade-058-shop-checkout-intents.sql', file_get_contents(self::$root.'/tools/build_deployment_package.sh'));
+    }
+
+    public function testGatewayCheckoutIntentIsImmutableEncryptedAndUserScoped()
+    {
+        list($app, $buyer) = $this->app();
+        $one = $this->listing($app, 'Saved physical quote');
+        $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
+        $input = array('shipping_method' => $app->__physical_checkout['method']->public_id,
+            'full_name' => 'Private Name', 'phone' => '08012345678', 'line1' => 'Private Street',
+            'city' => 'Abuja', 'country_code' => 'NG', 'idempotency_key' => 'intent-test-1234567890');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        $this->assertTrue($quote['ok']);
+        require_once self::$root.'/application/libraries/PaymentService.php';
+        $app->library('ShopCheckoutIntentService');
+        $first = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
+        $this->assertTrue($first['ok'], $first['error'] ?? '');
+        $this->assertCount(1, $app->rows('shop_checkout_intents'));
+        $row = $app->Shop_checkout_intent_model->by_payment_key('payment:deposit:'.$first['deposit_key']);
+        $this->assertNotNull($row);
+        $this->assertStringNotContainsString('Private Street', $row->snapshot_encrypted);
+        $stored = json_decode($app->encryptionservice->open($row->snapshot_encrypted), true);
+        $this->assertSame('Private Street', $stored['checkout']['line1']);
+        $this->assertSame($one->public_id, $stored['lines'][0]['listing_public_id']);
+        $plain = $app->encryptionservice->open($row->snapshot_encrypted);
+        $this->assertSame($app->encryptionservice->checkout_snapshot_digest($plain), $row->snapshot_hash);
+        $this->assertFalse(hash_equals(hash('sha256', $plain), $row->snapshot_hash));
+        $this->assertFalse($app->encryptionservice->checkout_snapshot_matches(str_replace('Private Street', 'PRIVATE STREET', $plain), $row->snapshot_hash));
+        $this->assertFalse($app->encryptionservice->checkout_snapshot_matches(str_replace('Private Street', 'Private  Street', $plain), $row->snapshot_hash));
+        $again = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
+        $this->assertTrue($again['ok']);
+        $this->assertSame($first['intent_id'], $again['intent_id']);
+        $this->assertSame($first['address_fingerprint'], $again['address_fingerprint']);
+        $this->assertNotNull($again['address_fingerprint']);
+        // Legacy SHA-256 evidence remains retryable with the identical address.
+        $app->db->where('id', $row->id)->update('shop_checkout_intents', array('snapshot_hash' => hash('sha256', $plain)));
+        $legacy = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
+        $this->assertTrue($legacy['ok']);
+        $this->assertSame($first['address_fingerprint'], $legacy['address_fingerprint']);
+        $this->assertCount(1, $app->rows('shop_checkout_intents'));
+        $input['line1'] = 'Different Street';
+        $conflict = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
+        $this->assertFalse($conflict['ok']);
+        $input['line1'] = 'Private Street';
+        $app->db->where('id', $row->id)->update('shop_checkout_intents', array('snapshot_encrypted' => 'corrupted'));
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack')['ok']);
+        $input['line1'] = 'Different Street';
+        $this->assertCount(1, $app->rows('shop_checkout_intents'));
+        $other = $app->register('intent_other', 'intent-other@example.test');
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($other, $quote['view'], $input, 'paystack')['ok']);
+        $other_view = $quote['view'];
+        $other_view['cart'] = clone $other_view['cart'];
+        $other_view['cart']->user_id = $other->id;
+        $other_result = $app->shopcheckoutintentservice->reserve($other, $other_view, $input, 'paystack');
+        $this->assertTrue($other_result['ok']);
+        $this->assertFalse($first['deposit_key'] === $other_result['deposit_key']);
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+    }
+
+    public function testGatewayQuoteGuardRefusesChangedCartAndPricesWithoutCharging()
+    {
+        list($app, $buyer) = $this->app();
+        $one = $this->listing($app, 'Quoted item');
+        $two = $this->listing($app, 'Different item');
+        $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
+        $input = array('shipping_method' => $app->__physical_checkout['method']->public_id,
+            'shipping_address_id' => $app->__physical_checkout['address']->public_id,
+            'idempotency_key' => 'gateway-quoted-cart');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        $this->assertTrue($quote['ok']);
+        $fingerprint = ShopCheckoutService::quote_fingerprint($quote['view']);
+        $address_hash = ShopCheckoutService::shipping_address_fingerprint($app->__physical_checkout['address']);
+        $before = $app->balance($buyer);
+        $this->assertTrue($app->cartservice->add($buyer->id, $two->public_id, 1)['ok']);
+        $res = $app->shopcheckoutservice->checkout($buyer, $input, $fingerprint, $address_hash);
+        $this->assertFalse($res['ok']);
+        $this->assertSame('QUOTE_CHANGED', $res['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $this->assertSame(2, $app->cartservice->count_for($buyer->id));
+
+        $this->assertTrue($app->cartservice->set_quantity($buyer->id, $two->public_id, 0)['ok']);
+        $app->Marketplace_listing_model->update_fields($one->id, array('price' => '1100.00000000'));
+        $res = $app->shopcheckoutservice->checkout($buyer, $input, $fingerprint, $address_hash);
+        $this->assertFalse($res['ok']);
+        $this->assertSame('QUOTE_CHANGED', $res['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $app->Marketplace_listing_model->update_fields($one->id, array('price' => '1000.00000000'));
+        $address_id = $app->__physical_checkout['address']->id;
+        $app->db->where('id', $address_id)->update('shipping_addresses', array('line1' => 'Changed destination'));
+        $res = $app->shopcheckoutservice->checkout($buyer, $input, $fingerprint, $address_hash);
+        $this->assertFalse($res['ok']);
+        $this->assertSame('ADDRESS_CHANGED', $res['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $app->db->where('id', $address_id)->update('shipping_addresses', array('line1' => '1 Test Street'));
+        $res = $app->shopcheckoutservice->checkout($buyer, $input, $fingerprint, $address_hash);
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+        $this->assertCount(1, $res['orders']);
+        $this->assertSame('48750.00000000', $app->balance($buyer));
+    }
+
     public function testCheckoutAllocatesShippingExactlyOnceAcrossPhysicalLines()
     {
         list($app, $buyer) = $this->app();

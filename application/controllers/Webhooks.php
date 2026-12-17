@@ -73,6 +73,18 @@ class Webhooks extends MY_Controller {
             return $this->respond(200, array('ok'=>true,'duplicate'=>true));
         }
         if (!empty($result['ok'])) {
+            // Only the verified event path returns a confirmed transaction;
+            // the worker re-reads it and its ledger evidence itself. Failure
+            // never rolls back or repeats the gateway payment.
+            $tx = $result['transaction'] ?? null;
+            if ($tx && strpos((string)($tx->idempotency_key ?? ''), 'payment:deposit:shopchk-') === 0) {
+                try {
+                    $this->load->library('ShopCheckoutExecutionService');
+                    $this->shopcheckoutexecutionservice->complete((int)$tx->id);
+                } catch (Throwable $e) {
+                    log_message('error', 'Saved shop checkout awaits reconciliation.');
+                }
+            }
             return $this->respond(200, array('ok'=>true));
         }
         // Retry taxonomy:

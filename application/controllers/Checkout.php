@@ -48,9 +48,21 @@ class Checkout extends MY_Controller {
         }
 
         if (!$user) {
+            if ($this->cartservice->guest_items()) {
+                $this->session->set_userdata('redirect_after_login', '/checkout');
+                $this->session->set_flashdata('success', 'Sign in or create an account to check out your cart.');
+                return redirect('login');
+            }
             return $this->guest_checkout();
         }
 
+        if ($this->cartservice->guest_items()) {
+            $merged = $this->cartservice->merge_guest($user->id);
+            if (empty($merged['ok'])) {
+                $this->session->set_flashdata('error', $merged['error']);
+                return redirect('guest-cart');
+            }
+        }
         // Logged in: materialize any guest buy-now intent into the cart.
         $intent = $this->session->userdata('guest_checkout_intent');
         if (is_array($intent) && !empty($intent['listing'])) {
@@ -147,6 +159,13 @@ class Checkout extends MY_Controller {
             return;
         }
         if ($this->input->method(true) !== 'POST') show_404();
+        if ($this->cartservice->guest_items()) {
+            $merged = $this->cartservice->merge_guest($user->id);
+            if (empty($merged['ok'])) {
+                $this->session->set_flashdata('error', $merged['error']);
+                return redirect('guest-cart');
+            }
+        }
 
         $chosen = trim((string)$this->input->post('payment_channel', true));
         if ($chosen === '' || $chosen === 'wallet') {
@@ -198,10 +217,28 @@ class Checkout extends MY_Controller {
         }
         $pay_amount = bcmul($needed_base, number_format($fx_rate, 8, '.', ''), 8);
 
+        // Preserve the customer-approved server quote before contacting any
+        // provider. An error here must fail closed without opening a payment.
+        try {
+            $this->load->library('ShopCheckoutIntentService');
+            $reserved = $this->shopcheckoutintentservice->reserve(
+                $user, $view, $this->input->post(null, true), $method->code
+            );
+        } catch (Throwable $e) {
+            log_message('error', 'Shop checkout intent unavailable before payment.');
+            $reserved = array('ok' => false, 'error' => 'Checkout could not be saved. No payment was started.');
+        }
+        if (empty($reserved['ok'])) {
+            $this->session->set_flashdata('error', $reserved['error']);
+            return redirect('checkout');
+        }
+
         $intent = array(
             'user_id' => (int)$user->id,
             'cart_id' => (int)$view['cart']->id,
             'total_base' => $total_base,
+            'quote_fingerprint' => ShopCheckoutService::quote_fingerprint($view),
+            'address_fingerprint' => $reserved['address_fingerprint'] ?? null,
             'post' => $this->input->post(null, true),
             'created_at' => time(),
         );
@@ -215,7 +252,7 @@ class Checkout extends MY_Controller {
                 // Add-funds tile is switched off; the flag is scoped to those
                 // adapters inside PaymentService::deposit().
                 'allow_inactive_gateway' => true,
-                'idempotency_key' => 'shopchk:' . substr(hash('sha256', (string)($intent['post']['idempotency_key'] ?? bin2hex(random_bytes(8)))), 0, 40),
+                'idempotency_key' => $reserved['deposit_key'],
             ));
         } catch (Throwable $e) {
             log_message('error', 'shop checkout deposit threw: '.$e->getMessage());
@@ -231,21 +268,23 @@ class Checkout extends MY_Controller {
         $tx = $res['transaction'];
         $intent['deposit_public_id'] = $tx->public_id;
         $intent['deposit_id'] = (int)$tx->id;
-        $this->session->set_userdata('pending_shop_checkout', $intent);
-
         if (!empty($res['duplicate'])) {
+            // A deposit replay must never bind an old payment to a newly
+            // quoted cart. Retain an existing original session intent, if
+            // present, rather than replacing it with the current POST.
             $this->session->set_flashdata('success',
-                'This payment is already open — continue below. Once it is confirmed, your order will be placed automatically.');
+                'This payment is already open. Return to this page in the original session after confirmation; do not start another payment.');
             redirect('dashboard/wallet/deposits/' . $tx->public_id);
             return;
         }
+        $this->session->set_userdata('pending_shop_checkout', $intent);
 
         if (!empty($res['redirect_url'])) {
             return redirect($res['redirect_url']);
         }
 
         $this->session->set_flashdata('success',
-            'Payment ready below. Once it is confirmed, your order will be placed automatically.');
+            'Payment ready below. After confirmation, return to this page in the same session to attempt your order. Do not start another payment.');
         redirect('dashboard/wallet/deposits/' . $tx->public_id);
     }
 

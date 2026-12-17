@@ -391,12 +391,50 @@ class Wallet extends Auth_Controller {
             return;
         }
 
+        // New persisted intents use the same once-only execution claim as
+        // the webhook. Never race that worker with a second session purchase.
+        if (strpos((string)($tx->idempotency_key ?? ''), 'payment:deposit:shopchk-') === 0) {
+            try {
+                $this->load->library('ShopCheckoutExecutionService');
+                $execution = $this->shopcheckoutexecutionservice->complete((int)$tx->id);
+            } catch (Throwable $e) { $execution = array('status' => 'REVIEW'); }
+            $state = $execution['status'] ?? 'REVIEW';
+            if ($state !== 'NOT_SUPPORTED') {
+                $this->session->unset_userdata('pending_shop_checkout');
+                if ($state === 'COMPLETED' && !empty($execution['order_id'])) {
+                    $this->load->model('Marketplace_order_model');
+                    $order = $this->Marketplace_order_model->find_id((int)$execution['order_id']);
+                    if ($order && (int)$order->buyer_id === (int)$this->current_user->id) {
+                        if (($execution['reason'] ?? '') === 'DELIVERY_MISSING') {
+                            $this->session->set_flashdata('error', 'Your order was placed, but digital access needs review. Please contact support; do not pay again.');
+                        } else {
+                            $this->session->set_flashdata('success', 'Payment confirmed and your order was placed.');
+                        }
+                        redirect('dashboard/marketplace/orders/'.$order->public_id);
+                        return;
+                    }
+                }
+                $this->session->set_flashdata('error', 'Your payment was credited to your wallet. Your order needs review; please contact support and do not pay again.');
+                redirect('dashboard/marketplace/orders');
+                return;
+            }
+        }
+
+        // Old session-only intents have no reliable basket snapshot. Never
+        // spend a successful deposit on whatever happens to be in today's cart.
+        if (empty($intent['quote_fingerprint']) || !is_string($intent['quote_fingerprint'])) {
+            $this->session->unset_userdata('pending_shop_checkout');
+            $this->session->set_flashdata('error', 'Payment was credited to your wallet, but the original cart cannot be verified. Review your cart before ordering from your wallet; do not pay again.');
+            redirect('checkout');
+            return;
+        }
+
         // Clear before attempting to prevent loops / double-submits.
         $this->session->unset_userdata('pending_shop_checkout');
 
         try {
             $this->load->library(array('CartService', 'ShopCheckoutService'));
-            $res = $this->shopcheckoutservice->checkout($this->current_user, $intent['post'] ?? array());
+            $res = $this->shopcheckoutservice->checkout($this->current_user, $intent['post'] ?? array(), $intent['quote_fingerprint'], $intent['address_fingerprint'] ?? null);
         } catch (Throwable $e) {
             log_message('error', 'auto shop checkout after deposit failed: '.$e->getMessage());
             $this->session->set_flashdata('error',

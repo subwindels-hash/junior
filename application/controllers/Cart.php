@@ -28,10 +28,12 @@ class Cart extends Auth_Controller {
         $res = $this->cartservice->add(
             $this->current_user->id,
             $this->input->post('listing', true),
-            (int)$this->input->post('quantity')
+            $this->input->post('quantity', true)
         );
         $this->finish($res, 'Added to your cart.');
         $redirect_to = $this->input->post('redirect_to', true) ?: 'cart';
+        // Never redirect to an arbitrary browser-supplied URL.
+        if (!in_array($redirect_to, array('cart', 'shop', 'checkout'), true)) $redirect_to = 'cart';
         // Buy-now redirects straight to checkout, which fires InitiateCheckout;
         // only emit AddToCart for the "stay on cart" path.
         if (!empty($res['ok']) && !empty($res['listing']) && $redirect_to !== 'checkout') {
@@ -59,7 +61,7 @@ class Cart extends Auth_Controller {
         $res = $this->cartservice->set_quantity(
             $this->current_user->id,
             $this->input->post('listing', true),
-            (int)$this->input->post('quantity')
+            $this->input->post('quantity', true)
         );
         $this->finish($res, 'Cart updated.');
         redirect('cart');

@@ -55,6 +55,24 @@ $healthy = (int)($health['HEALTHY'] ?? 0);
 </div>
 <?php endif; ?>
 
+<?php if ($has('marketplace.view')): ?>
+<section class="card mb-4" aria-label="Shop orders">
+  <div class="row justify-between" style="gap:.75rem;flex-wrap:wrap"><h2 class="card-title">Shop orders</h2><a class="btn btn-secondary btn-sm" href="<?=site_url('admin/marketplace?tab=orders')?>">View shop orders</a></div>
+  <?php if ($shop_orders === null): ?>
+    <p class="muted">Shop order information is temporarily unavailable.</p>
+  <?php else: ?>
+    <p class="text-sm muted"><?=number_format((int)$shop_orders['total'])?> recorded shop order(s). Times are UTC.</p>
+    <?php if (empty($shop_orders['recent'])): ?><p class="muted">No shop orders yet.</p><?php else: ?>
+    <div class="overflow-x-auto"><table class="table"><thead><tr><th>Purchase order</th><th>Product</th><th>Customer</th><th>Payment</th><th>Order</th><th>Created (UTC)</th></tr></thead><tbody>
+    <?php foreach ($shop_orders['recent'] as $shop_order): ?><tr>
+      <td><a href="<?=site_url('admin/marketplace/orders/'.$shop_order->public_id)?>"><?=htmlspecialchars((string)($shop_order->po_number ?: $shop_order->public_id))?></a></td>
+      <td><?=htmlspecialchars((string)$shop_order->listing_title)?></td><td><?=htmlspecialchars((string)$shop_order->buyer_username)?></td>
+      <td><?=htmlspecialchars(Marketplace_order_model::payment_status($shop_order))?></td><td><?=htmlspecialchars((string)$shop_order->status)?></td><td><?=htmlspecialchars((string)$shop_order->created_at)?></td>
+    </tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
+  <?php endif; ?>
+</section>
+<?php endif; ?>
+
 <div class="ws-stat-grid">
   <div class="card"><div class="muted text-sm">Total users</div><div class="text-2xl font-bold"><?=number_format((int)($ov['users_total'] ?? 0))?></div>
     <div class="hint"><?=number_format((int)($ov['users_today'] ?? 0))?> new today · <?=number_format((int)($ov['users_suspended'] ?? 0))?> suspended</div></div>

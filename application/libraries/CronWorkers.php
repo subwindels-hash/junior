@@ -1118,6 +1118,22 @@ class CronWorkers {
             }
         }
 
+        // Bounded recovery picks up verified shop deposits even when the
+        // webhook response or browser return died after wallet credit. An
+        // existing PROCESSING/REVIEW row is deliberately never retried.
+        try {
+            $this->ci->load->library('ShopCheckoutExecutionService');
+            $saved = $this->ci->db->select('pt.id AS payment_id', false)
+                ->from('shop_checkout_intents sci')
+                ->join('payment_transactions pt', 'pt.idempotency_key = sci.payment_idempotency_key AND pt.user_id = sci.user_id', 'inner')
+                ->join('shop_checkout_executions sce', 'sce.intent_id = sci.id', 'left')
+                ->where('pt.status', 'SUCCESS')->where('sce.id', null)
+                ->order_by('sci.id', 'ASC')->limit(min(25, max(1, (int)$limit)))->get()->result();
+            foreach ($saved as $row) $this->ci->shopcheckoutexecutionservice->complete((int)$row->payment_id);
+        } catch (Throwable $e) {
+            log_message('error', 'Saved shop checkout sweep is unavailable.');
+        }
+
         $message = sprintf(
             '%d webhook(s) replayed, %d deposit(s) credited from a provider check, '
             .'%d closed as failed, %d expired, %d still open',

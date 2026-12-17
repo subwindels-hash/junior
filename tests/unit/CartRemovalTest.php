@@ -81,6 +81,100 @@ class CartRemovalTest extends TestCase
 
     /* --------------------------- the customer path --------------------------- */
 
+    public function testAddingRepeatedlyChecksTheTotalAgainstStockAndReprices() {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app, 'Limited');
+        $this->add($app, $buyer, $listing, 6);
+        $this->assertFalse($app->cartservice->add($buyer->id, $listing->public_id, 5)['ok']);
+        $this->assertSame(6, (int)$this->lines($app, $buyer)[0]['item']->quantity);
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 4)['ok']);
+        $this->assertSame(10, (int)$this->lines($app, $buyer)[0]['item']->quantity);
+        $app->db->where('id', $listing->id)->update('marketplace_listings', array('price' => '1200.00000000'));
+        $view = $app->cartservice->view($buyer->id);
+        $this->assertSame('12000.00000000', $view['subtotal']);
+        $other = $app->register('other_cart', 'other-cart@x.test');
+        $this->assertCount(0, $app->cartservice->staff_view($other->id)['lines']);
+    }
+
+    public function testManipulatedQuantitiesAndListingsAreRejected() {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        foreach (array('-1', '0', '101', '1.5', 'abc', array(1)) as $bad) {
+            $this->assertFalse($app->cartservice->add($buyer->id, $listing->public_id, $bad)['ok']);
+        }
+        $this->assertFalse($app->cartservice->add($buyer->id, array('wrong'), 1)['ok']);
+        $this->add($app, $buyer, $listing, 1);
+        foreach (array('-1', '101', '1.5', 'abc', array(1)) as $bad) {
+            $this->assertFalse($app->cartservice->set_quantity($buyer->id, $listing->public_id, $bad)['ok']);
+        }
+        $this->assertSame(1, (int)$this->lines($app, $buyer)[0]['item']->quantity);
+        $this->assertTrue($app->cartservice->set_quantity($buyer->id, $listing->public_id, 0)['ok']);
+        $this->assertCount(0, $this->lines($app, $buyer));
+    }
+
+    public function testGuestCartPersistsRepricesAndMergesIdempotently() {
+        list($app, $buyer) = $this->app();
+        $first = $this->listing($app, 'Guest item');
+        $other = $this->listing($app, 'Second item');
+        $this->assertTrue($app->cartservice->guest_change($first->public_id, 2, true)['ok']);
+        $this->assertTrue($app->cartservice->guest_change($first->public_id, 1, true)['ok']);
+        $this->assertTrue($app->cartservice->guest_change($other->public_id, 1, true)['ok']);
+        $this->assertCount(2, $app->cartservice->guest_view()['lines']);
+        $app->db->where('id', $first->id)->update('marketplace_listings', array('price' => '2000.00000000'));
+        $this->assertSame('7000.00000000', $app->cartservice->guest_view()['subtotal']);
+        $this->add($app, $buyer, $first, 1);
+        $snapshot = $app->cartservice->guest_items();
+        $this->assertTrue($app->cartservice->merge_guest($buyer->id)['ok']);
+        $this->assertCount(0, $app->cartservice->guest_items());
+        $lines = $this->lines($app, $buyer);
+        $this->assertCount(2, $lines);
+        $cart = $app->Cart_model->for_user($buyer->id);
+        $this->assertSame(3, (int)$app->Cart_item_model->find_in_cart($cart->id, $first->id)->quantity);
+        // A crash before session cleanup must not double the merged quantity.
+        $app->session->set_userdata('guest_shop_cart', $snapshot);
+        $this->assertTrue($app->cartservice->merge_guest($buyer->id)['ok']);
+        $this->assertSame(3, (int)$app->Cart_item_model->find_in_cart($cart->id, $first->id)->quantity);
+    }
+    public function testGuestMergeFailureKeepsGuestItemsAndAccountCartUnchanged() {
+        list($app, $buyer) = $this->app();
+        $a = $this->listing($app, 'Available');
+        $b = $this->listing($app, 'Unavailable');
+        $this->assertTrue($app->cartservice->guest_change($a->public_id, 2, true)['ok']);
+        $this->assertTrue($app->cartservice->guest_change($b->public_id, 1, true)['ok']);
+        $app->db->where('id', $b->id)->update('marketplace_listings', array('status' => 'PAUSED'));
+        $this->assertFalse($app->cartservice->merge_guest($buyer->id)['ok']);
+        $this->assertCount(2, $app->cartservice->guest_items());
+        $this->assertCount(0, $this->lines($app, $buyer));
+        $this->assertTrue($app->cartservice->guest_change($b->public_id, 0)['ok']);
+        $this->assertTrue($app->cartservice->merge_guest($buyer->id)['ok']);
+        $this->assertCount(1, $this->lines($app, $buyer));
+    }
+    public function testGuestCartRejectsInvalidItemsAndStockOverflow() {
+        list($app, $buyer) = $this->app();
+        $item = $this->listing($app);
+        foreach (array('0', '-1', '101', '1.5', array(1)) as $bad) {
+            $this->assertFalse($app->cartservice->guest_change($item->public_id, $bad, true)['ok']);
+        }
+        $this->assertFalse($app->cartservice->guest_change('not-a-listing', 1, true)['ok']);
+        $this->assertTrue($app->cartservice->guest_change($item->public_id, 8, true)['ok']);
+        $this->assertFalse($app->cartservice->guest_change($item->public_id, 3, true)['ok']);
+        $this->assertSame(8, $app->cartservice->guest_items()[$item->public_id]);
+    }
+
+    public function testCartNavigationUsesTheExistingAccountCartAndCheckoutRoutes() {
+        $root = self::$root.'/application/views/';
+        $mini = file_get_contents($root.'partials/mini_cart.php');
+        $this->assertStringContainsString("staff_view((int)".'$mini_user->id)', $mini);
+        $this->assertStringContainsString('site_url($mini_cart_path)', $mini);
+        $this->assertStringContainsString("site_url('checkout')", $mini);
+        $this->assertStringContainsString("site_url(".'$mini_cart_path'.".'/remove')", $mini);
+        $this->assertStringContainsString('Your cart is empty', $mini);
+        $this->assertStringContainsString('data-mini-cart', $mini);
+        $this->assertStringContainsString("'partials/mini_cart'", file_get_contents($root.'partials/navbar.php'));
+        $this->assertStringContainsString("'partials/mini_cart'", file_get_contents($root.'partials/theme/dashboard_header.php'));
+        $this->assertStringContainsString("'partials/mini_cart'", file_get_contents($root.'layouts/app.php'));
+    }
+
     public function testACustomerCanRemoveALineTheyAdded()
     {
         list($app, $buyer) = $this->app();

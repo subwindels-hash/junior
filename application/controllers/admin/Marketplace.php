@@ -25,18 +25,31 @@ class Marketplace extends Admin_Controller {
 
     public function index() {
         $tab = strtolower((string)$this->input->get('tab', true));
-        if (!in_array($tab, array('orders', 'listings', 'analytics'), true)) $tab = 'orders';
+        if (!in_array($tab, array('orders', 'listings', 'analytics', 'checkout-intents'), true)) $tab = 'orders';
         $page = max(1, (int)$this->input->get('page'));
         $filters = array(
             'status' => strtoupper((string)$this->input->get('status', true)),
             'payment' => strtoupper((string)$this->input->get('payment', true)),
+            'manual_status' => strtoupper((string)$this->input->get('manual_status', true)),
+            'execution' => strtoupper((string)$this->input->get('execution', true)),
             'search' => $this->input->get('q', true),
+            'product_type' => strtoupper((string)$this->input->get('product_type', true)),
+            'date_from' => $this->valid_order_date($this->input->get('date_from', true)),
+            'date_to' => $this->valid_order_date($this->input->get('date_to', true)),
         );
+        if (!in_array($filters['payment'], array('', 'PENDING', 'PAID', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'UNKNOWN'), true)) {
+            $filters['payment'] = '';
+        }
+        if (!in_array($filters['execution'], array('', 'NOT_ATTEMPTED', 'PROCESSING', 'REVIEW', 'NOT_SUPPORTED', 'COMPLETED'), true)) $filters['execution'] = '';
         $offset = ($page - 1) * self::PER_PAGE;
         $rows = array(); $total = 0; $analytics = null;
         if ($tab === 'listings') {
             $rows = $this->Marketplace_listing_model->admin_search($filters, self::PER_PAGE, $offset);
             $total = $this->Marketplace_listing_model->admin_count($filters);
+        } elseif ($tab === 'checkout-intents') {
+            $this->load->model('Shop_checkout_intent_model');
+            $rows = $this->Shop_checkout_intent_model->admin_search($filters, self::PER_PAGE, $offset);
+            $total = $this->Shop_checkout_intent_model->admin_count($filters);
         } elseif ($tab === 'analytics') {
             $analytics = $this->analytics();
         } else {
@@ -49,6 +62,24 @@ class Marketplace extends Admin_Controller {
             'can_manage' => $this->auth->can('marketplace.manage'),
             'page' => $page, 'per_page' => self::PER_PAGE, 'filters' => $filters,
         ));
+    }
+
+    /** Checkout evidence is not an order and cannot initiate a purchase. */
+    public function checkout_intent($public_id) {
+        $this->load->model('Shop_checkout_intent_model');
+        $this->load->library('EncryptionService');
+        $row = $this->Shop_checkout_intent_model->admin_find($public_id);
+        if (!$row) show_404();
+        $plain = $this->encryptionservice->open($row->snapshot_encrypted);
+        $snapshot = is_string($plain) && $this->encryptionservice->checkout_snapshot_matches($plain, (string)$row->snapshot_hash)
+            ? json_decode($plain, true) : null;
+        if (!is_array($snapshot)) {
+            log_message('error', 'Shop checkout intent evidence could not be decrypted or verified: '.$row->public_id);
+            $snapshot = null;
+        }
+        $this->view('checkout_intent', 'Checkout evidence', array('intent' => $row, 'snapshot' => $snapshot,
+            'evidence' => $this->Shop_checkout_intent_model->reconciliation_evidence($row),
+            'can_view_payments' => $this->auth->can('payments.view')));
     }
 
     /* ------------------------- listings (sell) -------------------------- */
@@ -522,6 +553,19 @@ class Marketplace extends Admin_Controller {
         redirect('admin/marketplace/orders/'.$public_id);
     }
 
+    public function manual_status($public_id) {
+        $this->post_only();
+        if (!$this->current_user || $this->current_user->role !== 'SUPER_ADMIN') show_error('Forbidden — Super Admin only', 403);
+        $this->load->library('ShopOrderStatusOverrideService');
+        $res = $this->shoporderstatusoverrideservice->change(
+            $this->current_user->id, $public_id, $this->input->post('manual_status', true),
+            $this->input->post('reason', true), $this->input->post('confirm', true),
+            $this->input->post('expected_status', true), function_exists('marvy_request_id') ? marvy_request_id() : null
+        );
+        $this->flash_result($res, 'Manual classification saved. Payment and fulfilment were not changed.');
+        redirect('admin/marketplace/orders/'.$public_id);
+    }
+
     public function resolve($public_id) {
         $this->post_only();
         $this->require_perm('marketplace.resolve');
@@ -607,6 +651,7 @@ class Marketplace extends Admin_Controller {
             'order' => $order,
             'shipment' => $shipment,
             'events' => $events,
+            'manual_status_history' => $this->Marketplace_order_model->manual_status_history($order->id),
             'plain' => $plain,
             'payment_status' => Marketplace_order_model::payment_status($order),
             'fulfilment_status' => Marketplace_order_model::fulfilment_status($order, $shipment, $digital),
@@ -617,6 +662,13 @@ class Marketplace extends Admin_Controller {
             'refundable' => $this->marketplaceservice->refundable($order),
             'can_manage' => $this->auth->can('marketplace.manage'),
         ));
+    }
+
+    /** Only accept exact calendar dates for indexed UTC date filters. */
+    private function valid_order_date($input) {
+        if (!is_string($input) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $input)) return '';
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $input, new DateTimeZone('UTC'));
+        return $date && $date->format('Y-m-d') === $input ? $input : '';
     }
 
     private function post_only() {

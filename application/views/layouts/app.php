@@ -75,6 +75,7 @@ if (!empty($impersonation['active']) && $__imp_mode !== 'FULL_ACCESS'): ?>
         <span class="ws-topbar-title"><?=htmlspecialchars($title ?? '')?></span>
       </div>
       <div class="ws-topbar-right">
+        <?php if (!function_exists('marvy_feature_enabled') || marvy_feature_enabled('marketplace', true)) $this->load->view('partials/mini_cart', array('current_user' => $current_user ?? null)); ?>
         <button type="button" class="btn btn-ghost btn-sm" data-theme-toggle
                 aria-label="Toggle light or dark theme" title="Toggle theme">
           <span data-theme-toggle-label>Dark</span>

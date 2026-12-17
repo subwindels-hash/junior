@@ -33,6 +33,10 @@ $route['services/(:any)'] = 'services/detail/$1';
 $route['shop'] = 'shop/index';
 $route['shop/gift-cards'] = 'shop/gift_cards';
 $route['shop/product/(:any)'] = 'shop/product/$1';
+$route['guest-cart'] = 'guestcart/index';
+$route['guest-cart/add'] = 'guestcart/add';
+$route['guest-cart/update'] = 'guestcart/update';
+$route['guest-cart/remove'] = 'guestcart/remove';
 $route['cart'] = 'cart/index';
 $route['cart/add'] = 'cart/add';
 $route['cart/update'] = 'cart/update';
@@ -320,7 +324,9 @@ $route['admin/marketplace/orders/(:any)/reveal'] = 'admin/marketplace/reveal/$1'
 $route['admin/marketplace/orders/(:any)/resolve'] = 'admin/marketplace/resolve/$1';
 $route['admin/marketplace/orders/(:any)/hold'] = 'admin/marketplace/hold/$1';
 $route['admin/marketplace/orders/(:any)/release-hold'] = 'admin/marketplace/release_hold/$1';
+$route['admin/marketplace/orders/(:any)/manual-status'] = 'admin/marketplace/manual_status/$1';
 $route['admin/marketplace/orders/(:any)'] = 'admin/marketplace/order/$1';
+$route['admin/marketplace/checkout-intents/(:any)'] = 'admin/marketplace/checkout_intent/$1';
 // Catalogue: pricing and shelf control for every product domain.
 // Action routes must precede the catch-all detail route below.
 $route['admin/catalogue'] = 'admin/catalogue/index';

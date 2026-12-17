@@ -1,5 +1,6 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed');
 $csrf = '<input type="hidden" name="'.htmlspecialchars($this->security->get_csrf_token_name()).'" value="'.htmlspecialchars($this->security->get_csrf_hash()).'">';
+$cart_path = !empty($guest_cart) ? 'guest-cart' : 'cart';
 $has_price_error = false;
 foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $has_price_error = true; break; } }
 ?>
@@ -29,7 +30,7 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
             </td>
             <td class="text-right mono"><?=marvy_money($line['unit_price'], $currency)?></td>
             <td>
-              <form method="post" action="<?=site_url('cart/update')?>" class="row" style="gap:.3rem">
+              <form method="post" action="<?=site_url($cart_path.'/update')?>" class="row" style="gap:.3rem">
                 <?=$csrf?>
                 <input type="hidden" name="listing" value="<?=htmlspecialchars($item->listing_public_id)?>">
                 <input class="input mono" type="number" name="quantity" value="<?=(int)$item->quantity?>" min="0" max="100" style="width:5rem">
@@ -38,7 +39,7 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
             </td>
             <td class="text-right mono"><?=marvy_money($line['line_total'], $currency)?></td>
             <td>
-              <form method="post" action="<?=site_url('cart/remove')?>">
+              <form method="post" action="<?=site_url($cart_path.'/remove')?>">
                 <?=$csrf?>
                 <input type="hidden" name="listing" value="<?=htmlspecialchars($item->listing_public_id)?>">
                 <button class="btn btn-ghost btn-sm" type="submit">Remove</button>
@@ -51,6 +52,7 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
     </div>
 
     <div class="row" style="gap:1rem;align-items:flex-start;margin-top:1rem;flex-wrap:wrap">
+      <?php if (empty($guest_cart)): ?>
       <div class="card" style="flex:1;min-width:16rem">
         <h3 class="card-title">Coupon</h3>
         <?php if (!empty($coupon)): ?>
@@ -89,6 +91,7 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
         <?php endif; ?>
       </div>
 
+      <?php endif; ?>
       <div class="card" style="flex:1;min-width:16rem">
         <h3 class="card-title">Summary</h3>
         <dl class="stack" style="gap:.4rem">

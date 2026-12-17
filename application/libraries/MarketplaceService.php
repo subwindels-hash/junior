@@ -1,6 +1,7 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
 require_once __DIR__.'/ShopShippingAllocation.php';
+require_once __DIR__.'/ShopPurchaseExpectation.php';
 
 /**
  * MarketplaceService — platform-operated digital goods with buyer escrow.
@@ -212,6 +213,15 @@ class MarketplaceService {
         // quoted fee. The universal transaction and the marketplace order
         // therefore agree on the exact amount the buyer paid.
         $gross = $this->money(bcadd(bcsub($line_amount, $discount, 8), $shipping_cost, 8));
+        // Gateway reconciliation may pass a server-created expectation. A
+        // browser cannot construct it or dictate the charge. Recheck the very
+        // price and total that this purchase will use, immediately before the
+        // engine creates its order and debit.
+        $expected = $input['purchase_expectation'] ?? null;
+        if ($expected instanceof ShopPurchaseExpectation
+            && !$expected->matches($listing, $quantity, $unit_price, $gross, marvy_base_currency())) {
+            return $this->err('The quoted product or price changed; the order needs review.', 'QUOTE_CHANGED');
+        }
         $order_model = $this->ci->Marketplace_order_model;
         $listing_model = $this->ci->Marketplace_listing_model;
         $order_id = null;

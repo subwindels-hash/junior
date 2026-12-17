@@ -153,6 +153,7 @@ class Auth extends MY_Controller {
         }
 
         $this->apply_remember_cookie();
+        $this->merge_guest_cart();
         $this->session->set_flashdata('success', 'Welcome back.');
         $dest = $this->session->userdata('redirect_after_login') ?: 'admin';
         $this->session->unset_userdata('redirect_after_login');
@@ -204,6 +205,7 @@ class Auth extends MY_Controller {
         }
 
         $this->apply_remember_cookie();
+        $this->merge_guest_cart();
         $this->session->set_flashdata('success', 'Welcome back.');
         $dest = $this->session->userdata('redirect_after_login') ?: $this->default_landing();
         $this->session->unset_userdata('redirect_after_login');
@@ -240,6 +242,7 @@ class Auth extends MY_Controller {
         }
         $this->session->unset_userdata('admin_login_intent');
         $this->apply_remember_cookie();
+        $this->merge_guest_cart();
         $this->session->set_flashdata('success', 'Welcome back.');
         $dest = $this->session->userdata('redirect_after_login') ?: $this->default_landing();
         $this->session->unset_userdata('redirect_after_login');
@@ -387,6 +390,7 @@ class Auth extends MY_Controller {
             $this->session->set_flashdata('success', 'Account created. Please sign in.');
             return redirect('login');
         }
+        $this->merge_guest_cart();
         if ($verification_required) {
             $this->session->set_flashdata('success', 'Account created. Please verify your email — we sent a link.');
         } else {
@@ -399,6 +403,21 @@ class Auth extends MY_Controller {
             $dest = $this->default_landing();
         }
         redirect($dest);
+    }
+
+    /** Preserve the guest cart on merge failure; never interrupt login. */
+    private function merge_guest_cart() {
+        if (!$this->session->userdata('guest_shop_cart')) return;
+        try {
+            $user = $this->auth->user();
+            if (!$user) return;
+            $this->load->library('CartService');
+            $result = $this->cartservice->merge_guest($user->id);
+            if (empty($result['ok'])) $this->session->set_flashdata('warning', 'Your guest cart needs attention. Open /guest-cart to review it.');
+        } catch (Throwable $e) {
+            log_message('error', 'Guest cart merge unavailable.');
+            $this->session->set_flashdata('warning', 'Your guest cart needs attention. Open /guest-cart to review it.');
+        }
     }
 
     /* -------------------------------------------------------------- */

@@ -41,6 +41,12 @@ updates use the included release-specific upgrade files described below.
      (adds the bank-review permission without granting it to staff roles)
    - 056 → `database/upgrade-057-payout-review-binding.sql` → 057
      (adds nullable payout review-event bindings; no legacy payout is approved)
+   - 057 → `database/upgrade-058-shop-checkout-intents.sql` → 058
+     (records encrypted checkout evidence; it does not create or repair orders)
+   - 058 → `database/upgrade-059-shop-order-manual-status.sql` → 059
+     (adds independent manual classifications and their audit history)
+   - 059 → `database/upgrade-060-shop-checkout-execution.sql` → 060
+     (adds durable claims for eligible checkout execution; it moves no money during migration)
 
    Read each file's result and confirm the resulting migration version before
    proceeding; an out-of-sequence script deliberately does nothing. Older

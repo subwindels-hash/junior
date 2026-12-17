@@ -114,6 +114,39 @@ class ShopCheckoutService {
         return array('ok' => true, 'view' => $view);
     }
 
+    /** Fingerprint the server-priced basket before opening a gateway deposit.
+     * This is a safety check, not a durable checkout intent or price lock. */
+    public static function quote_fingerprint(array $view) {
+        $lines = array();
+        foreach ($view['lines'] as $line) {
+            $item = $line['item'];
+            $lines[] = array((string)$item->listing_public_id, (int)$item->quantity,
+                (string)$line['unit_price'], (string)$line['line_total'],
+                strtoupper((string)$item->product_type), !empty($line['requires_shipping']));
+        }
+        // Cart row ordering is not a customer choice.
+        usort($lines, function ($a, $b) { return strcmp($a[0], $b[0]); });
+        $coupon = $view['coupon'] ?? null;
+        $method = $view['shipping_method'] ?? null;
+        return hash('sha256', json_encode(array(
+            (int)$view['cart']->id, $lines, (string)$view['currency'],
+            (string)$view['subtotal'], (string)$view['discount'], (string)$view['total'],
+            $coupon ? (int)$coupon->id : null, $method ? (int)$method->id : null,
+            (string)($view['shipping_cost'] ?? '0'),
+        )));
+    }
+
+    /** Compare the destination that was approved before payment. */
+    public static function shipping_address_fingerprint($address) {
+        $address = (array)$address;
+        $fields = array();
+        foreach (array('full_name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country_code') as $key) {
+            $fields[$key] = trim((string)($address[$key] ?? ''));
+        }
+        $fields['country_code'] = strtoupper($fields['country_code']);
+        return hash('sha256', json_encode($fields));
+    }
+
     /**
      * Charge the cart. Requires a shipping address/method only when the cart
      * actually contains a physical line; a purely digital/gift-card cart never
@@ -121,17 +154,27 @@ class ShopCheckoutService {
      *
      * @return array{ok:bool, orders?:object[], error?:string, code?:string}
      */
-    public function checkout($user, array $input) {
+    public function checkout($user, array $input, $expected_quote = null, $expected_address = null) {
         $user_id = is_object($user) ? (int)$user->id : (int)$user;
         $quoted = $this->quote($user_id, $input);
         if (empty($quoted['ok'])) return $quoted;
         $view = $quoted['view'];
+        // Only the server-side gateway-return flow passes this argument. Do
+        // not buy a changed cart with money credited for a different quote.
+        if ($expected_quote !== null && (!is_string($expected_quote)
+            || !hash_equals($expected_quote, self::quote_fingerprint($view)))) {
+            return $this->err('QUOTE_CHANGED', 'Your cart or price changed after payment was started. Your funds remain in your wallet; review your cart before placing an order.');
+        }
 
         $shipping_address_id = null;
         $shipping_method = $view['shipping_method'] ?? null;
         if (!empty($view['has_physical'])) {
             $addr = $this->resolve_shipping_address($user_id, $input);
             if (empty($addr['ok'])) return $addr;
+            if ($expected_quote !== null && (!is_string($expected_address)
+                || !hash_equals($expected_address, self::shipping_address_fingerprint($addr['address'])))) {
+                return $this->err('ADDRESS_CHANGED', 'The delivery address changed after payment was started. Your funds remain in your wallet; review checkout before placing an order.');
+            }
             $shipping_address_id = $addr['address']->id;
         }
 
