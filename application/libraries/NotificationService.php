@@ -112,6 +112,17 @@ class NotificationService {
         return $result;
     }
 
+    /** Operational alert addressed to a super admin; in-app and not an opt-out event. */
+    public function notify_bank_review_needed($user_id, $customer_public_id, $customer_name) {
+        if ((int)$user_id <= 0 || !preg_match('/^[A-Za-z0-9]{26}$/D', (string)$customer_public_id)) return false;
+        $name = trim((string)$customer_name);
+        if ($name === '') $name = 'A customer';
+        $body = mb_substr($name, 0, 80).' added or updated a payout bank account. Review it in Customers.';
+        return $this->write_in_app((int)$user_id, 'bank_account.review_needed',
+            'Payout account needs verification', $body,
+            array('customer_public_id' => (string)$customer_public_id));
+    }
+
     /**
      * A message from the team, addressed to specific users.
      *

@@ -259,6 +259,49 @@ class MessagingTest extends TestCase
         $this->assertCount(1, $app->sent_mail, 'the buyer is notified exactly once');
     }
 
+    public function testExternalDownloadIsDeliveredAsAPrivateProtectedInboxLink()
+    {
+        $app = $this->app();
+        $ada = $app->register('ada', 'ada@example.test');
+        $other = $app->register('other', 'other@example.test');
+        $app->library('ShopDeliveryService');
+        $app->db->insert('marketplace_listings', array(
+            'public_id' => marvy_public_id(), 'title' => 'External guide', 'category' => 'DIGITAL_GOODS',
+            'description' => 'Digital product', 'product_type' => 'DIGITAL', 'price' => '1000', 'currency' => 'NGN', 'status' => 'ACTIVE'));
+        $listing_id = $app->db->insert_id();
+        $url = 'https://files.example.test/private-guide?secret=abc123';
+        $saved = $app->shopdeliveryservice->set_external_link($listing_id, $url, 5, 24);
+        $this->assertTrue($saved['ok']);
+        $order = (object)array('id' => 55, 'buyer_id' => $ada->id, 'public_id' => 'MPO1');
+        $listing = (object)array('id' => $listing_id, 'title' => 'External guide');
+        $this->assertTrue($app->shopdeliveryservice->provision($order, $listing)['ok']);
+        $delivery = $app->db->get('digital_deliveries')->row();
+        $messages = $app->inboxservice->for_user($ada->id);
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('/dashboard/downloads/'.$delivery->public_id, $messages[0]->body_text);
+        $this->assertStringNotContainsString($url, $messages[0]->body_text);
+        $this->assertSame($delivery->public_id, $app->inboxservice->delivery_link_for_user($messages[0], $ada->id));
+        $this->assertNull($app->inboxservice->delivery_link_for_user($messages[0], $other->id));
+        $fake = clone $messages[0];
+        $fake->dedupe_key = str_repeat('0', 64);
+        $this->assertNull($app->inboxservice->delivery_link_for_user($fake, $ada->id));
+        $this->assertNotNull($app->shopdeliveryservice->delivery_for_user($delivery->public_id, $ada->id));
+        $this->assertNull($app->shopdeliveryservice->delivery_for_user($delivery->public_id, $other->id));
+        $this->assertFalse($app->shopdeliveryservice->issue_link($delivery->public_id, $other->id)['ok']);
+        $issued = $app->shopdeliveryservice->issue_link($delivery->public_id, $ada->id);
+        $this->assertTrue($issued['ok']);
+        $resolved = $app->shopdeliveryservice->resolve_download($issued['token'], '127.0.0.1');
+        $this->assertTrue($resolved['ok']);
+        $this->assertSame($url, $resolved['redirect_url']);
+        $app->db->where('id', $delivery->id)->update('digital_deliveries', array('revoked' => 1));
+        $this->assertSame('REVOKED', $app->shopdeliveryservice->resolve_download($issued['token'], '127.0.0.1')['code']);
+        $denied = $app->shopdeliveryservice->issue_link($delivery->public_id, $ada->id);
+        $this->assertFalse($denied['ok']);
+        $this->assertSame('REVOKED', $denied['code']);
+        $this->assertTrue($app->shopdeliveryservice->provision($order, $listing)['ok']);
+        $this->assertCount(1, $app->inboxservice->for_user($ada->id));
+    }
+
     public function testTheDigitalDeliveryEmailTemplateIsSeeded()
     {
         $src = file_get_contents(self::$root.'/application/seeds/Core_seeder.php');

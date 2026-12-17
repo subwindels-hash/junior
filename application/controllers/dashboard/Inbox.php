@@ -144,6 +144,7 @@ class Inbox extends Auth_Controller {
             'current_user' => $this->current_user,
             'permissions'  => $this->auth->permissions(),
             'msg'          => $msg,
+            'download_delivery_id' => $this->inboxservice->delivery_link_for_user($msg, $this->current_user->id),
         ));
     }
 

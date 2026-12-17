@@ -45,6 +45,8 @@ class Downloads extends MY_Controller {
                 show_error('Invalid download link.', 400);
                 return;
             }
+            header('Referrer-Policy: no-referrer');
+            header('Cache-Control: private, no-store, max-age=0');
             redirect($url, 'location', 302);
             return;
         }

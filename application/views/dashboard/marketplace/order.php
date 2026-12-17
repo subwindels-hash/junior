@@ -24,7 +24,7 @@ $csrf = '<input type="hidden" name="'.htmlspecialchars($this->security->get_csrf
       <?php else: ?>
       <div class="muted text-sm mb-2">
         <?php if ($is_external): ?>
-        <span class="mono"><?=htmlspecialchars(parse_url((string)$d->download_url, PHP_URL_HOST) ?: 'external')?></span> · External download link
+        <span class="mono"><?=htmlspecialchars(parse_url((string)$d->download_url, PHP_URL_HOST) ?: 'external')?></span> · External download link · <a href="<?=site_url('dashboard/downloads/'.$d->public_id)?>">View download details</a>
         <?php else: ?>
         <?= (int)$d->download_count ?> download(s) · Available
         <?php endif; ?>

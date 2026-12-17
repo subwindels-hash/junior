@@ -202,11 +202,14 @@ class ShopDeliveryService {
             'user_id'              => $order->buyer_id,
         ));
 
+        if (!$id) return array('ok' => false, 'error' => 'Could not grant digital delivery.');
+        $delivery = $this->ci->Digital_delivery_model->find_by_id($id);
+
         // Access granted — now the buyer has to learn about it. Both notices
         // fire exactly here, after the grant and before the return, so a
         // retried provision (duplicate webhook, replayed request) hits the
         // early-return above and neither duplicates nor re-notifies.
-        $this->announce_delivery($order, $listing);
+        $this->announce_delivery($order, $listing, $product, $delivery);
 
         return array('ok' => true, 'delivery_id' => $id);
     }
@@ -225,7 +228,7 @@ class ShopDeliveryService {
      * Never throws: the grant is already made, and a notification problem
      * must not turn a completed purchase into an error.
      */
-    private function announce_delivery($order, $listing) {
+    private function announce_delivery($order, $listing, $product, $delivery) {
         try {
             $buyer = $this->ci->db->where('id', (int) $order->buyer_id)->get('users')->row();
             if (!$buyer || empty($buyer->email)) return;
@@ -236,12 +239,19 @@ class ShopDeliveryService {
             $downloads = site_url('dashboard/downloads');
 
             $this->ci->load->library('InboxService');
+            $body = 'Your purchase "'.$title.'" is ready. Download it any time from My Downloads: '
+                .$downloads.' — order #'.$order_no.'.';
+            // Never put the vendor's bearer URL or a signed token in a durable
+            // message. The authenticated page rechecks the delivery on access.
+            if ($product && !empty($product->download_url) && $delivery
+                && preg_match('/^[A-Za-z0-9]{26}$/D', (string)$delivery->public_id)) {
+                $body .= "\n\nSecure download: ".site_url('dashboard/downloads/'.$delivery->public_id)
+                    ."\nSign in to check your access and open the external download.";
+            }
             $this->ci->inboxservice->deliver(
                 'USER', (int) $order->buyer_id, $buyer->email,
                 $site, $this->ci->inboxservice->admin_address(),
-                'Your download is ready: '.$title,
-                'Your purchase "'.$title.'" is ready. Download it any time from My Downloads: '
-                .$downloads.' — order #'.$order_no.'.',
+                'Your download is ready: '.$title, $body,
                 'shopdlv:'.(int) $order->id
             );
 
@@ -255,6 +265,13 @@ class ShopDeliveryService {
         } catch (Throwable $e) {
             log_message('error', 'shop delivery notice failed: '.$e->getMessage());
         }
+    }
+
+    /** Read a single delivery only for its purchaser; no token is issued. */
+    public function delivery_for_user($public_id, $user_id) {
+        if (!is_string($public_id) || !preg_match('/^[A-Za-z0-9]{26}$/D', $public_id) || (int)$user_id <= 0) return null;
+        $delivery = $this->ci->Digital_delivery_model->find_public($public_id);
+        return $delivery && (int)$delivery->user_id === (int)$user_id ? $delivery : null;
     }
 
     /** Every download this user currently has (My Downloads). */

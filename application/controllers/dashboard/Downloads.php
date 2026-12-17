@@ -34,6 +34,15 @@ class Downloads extends Auth_Controller {
         ));
     }
 
+    /** GET /dashboard/downloads/:id — purchaser-scoped delivery details. */
+    public function detail($delivery_public_id) {
+        $delivery = $this->shopdeliveryservice->delivery_for_user($delivery_public_id, $this->current_user->id);
+        if (!$delivery) show_404();
+        $this->output->set_header('Cache-Control: private, no-store, max-age=0');
+        $this->output->set_header('Referrer-Policy: no-referrer');
+        $this->render('Download details', 'dashboard/shop/download_detail', array('delivery' => $delivery));
+    }
+
     /** POST /dashboard/downloads/:id/link — issue a fresh signed download link. */
     public function link($delivery_public_id) {
         if ($this->input->method(true) !== 'POST') show_404();

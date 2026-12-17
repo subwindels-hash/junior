@@ -34,7 +34,7 @@ class Core_seeder extends Seeder {
     public static function permission_catalog() {
         return array(
             'dashboard'  => array('reports.view'),
-            'users'      => array('users.view','users.edit','users.impersonate','staff.manage','pricing.manage'),
+            'users'      => array('users.view','users.edit','users.impersonate','users.verify_bank','staff.manage','pricing.manage'),
             'services'   => array('services.view','services.manage','categories.manage'),
             'providers'  => array('providers.view','providers.manage','providers.sync'),
             'orders'     => array('orders.view','orders.edit','orders.refund','orders.cancel','orders.refill'),

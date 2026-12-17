@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 55), roles,
+-- foreign keys, migration bookkeeping (version 57), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -2567,6 +2567,18 @@ CREATE TABLE IF NOT EXISTS payout_bank_verification_history (
   CONSTRAINT fk_pbvh_actor FOREIGN KEY (actor_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------
+-- migration 056_Bank_review_permission
+-- ---------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------
+-- migration 057_Payout_review_binding
+-- ---------------------------------------------------------------------
+
+ALTER TABLE payout_requests ADD COLUMN bank_review_history_id BIGINT UNSIGNED NULL COMMENT 'exact admin review event for bank payout';
+
+ALTER TABLE prestmit_payouts ADD COLUMN bank_review_history_id BIGINT UNSIGNED NULL COMMENT 'exact admin review event for customer payout';
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2581,7 +2593,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (55);
+INSERT INTO migrations (version) VALUES (57);
 
 -- ======================================================================
 -- CORE DATA
@@ -2618,166 +2630,169 @@ INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
 VALUES (4, 'users.impersonate', 'users', 'Users impersonate');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (5, 'staff.manage', 'users', 'Staff manage');
+VALUES (5, 'users.verify_bank', 'users', 'Users verify bank');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (6, 'pricing.manage', 'users', 'Pricing manage');
+VALUES (6, 'staff.manage', 'users', 'Staff manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (7, 'services.view', 'services', 'Services view');
+VALUES (7, 'pricing.manage', 'users', 'Pricing manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (8, 'services.manage', 'services', 'Services manage');
+VALUES (8, 'services.view', 'services', 'Services view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (9, 'categories.manage', 'services', 'Categories manage');
+VALUES (9, 'services.manage', 'services', 'Services manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (10, 'providers.view', 'providers', 'Providers view');
+VALUES (10, 'categories.manage', 'services', 'Categories manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (11, 'providers.manage', 'providers', 'Providers manage');
+VALUES (11, 'providers.view', 'providers', 'Providers view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (12, 'providers.sync', 'providers', 'Providers sync');
+VALUES (12, 'providers.manage', 'providers', 'Providers manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (13, 'orders.view', 'orders', 'Orders view');
+VALUES (13, 'providers.sync', 'providers', 'Providers sync');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (14, 'orders.edit', 'orders', 'Orders edit');
+VALUES (14, 'orders.view', 'orders', 'Orders view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (15, 'orders.refund', 'orders', 'Orders refund');
+VALUES (15, 'orders.edit', 'orders', 'Orders edit');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (16, 'orders.cancel', 'orders', 'Orders cancel');
+VALUES (16, 'orders.refund', 'orders', 'Orders refund');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (17, 'orders.refill', 'orders', 'Orders refill');
+VALUES (17, 'orders.cancel', 'orders', 'Orders cancel');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (18, 'vtu.view', 'vtu', 'Vtu view');
+VALUES (18, 'orders.refill', 'orders', 'Orders refill');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (19, 'vtu.manage', 'vtu', 'Vtu manage');
+VALUES (19, 'vtu.view', 'vtu', 'Vtu view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (20, 'vtu.refund', 'vtu', 'Vtu refund');
+VALUES (20, 'vtu.manage', 'vtu', 'Vtu manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (21, 'numbers.view', 'numbers', 'Numbers view');
+VALUES (21, 'vtu.refund', 'vtu', 'Vtu refund');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (22, 'numbers.manage', 'numbers', 'Numbers manage');
+VALUES (22, 'numbers.view', 'numbers', 'Numbers view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (23, 'numbers.refund', 'numbers', 'Numbers refund');
+VALUES (23, 'numbers.manage', 'numbers', 'Numbers manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (24, 'identity.view', 'identity', 'Identity view');
+VALUES (24, 'numbers.refund', 'numbers', 'Numbers refund');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (25, 'identity.manage', 'identity', 'Identity manage');
+VALUES (25, 'identity.view', 'identity', 'Identity view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (26, 'identity.refund', 'identity', 'Identity refund');
+VALUES (26, 'identity.manage', 'identity', 'Identity manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (27, 'identity.reveal', 'identity', 'Identity reveal');
+VALUES (27, 'identity.refund', 'identity', 'Identity refund');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (28, 'giftcards.view', 'giftcards', 'Giftcards view');
+VALUES (28, 'identity.reveal', 'identity', 'Identity reveal');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (29, 'giftcards.manage', 'giftcards', 'Giftcards manage');
+VALUES (29, 'giftcards.view', 'giftcards', 'Giftcards view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (30, 'giftcards.refund', 'giftcards', 'Giftcards refund');
+VALUES (30, 'giftcards.manage', 'giftcards', 'Giftcards manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (31, 'giftcards.reveal', 'giftcards', 'Giftcards reveal');
+VALUES (31, 'giftcards.refund', 'giftcards', 'Giftcards refund');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (32, 'marketplace.view', 'marketplace', 'Marketplace view');
+VALUES (32, 'giftcards.reveal', 'giftcards', 'Giftcards reveal');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (33, 'marketplace.manage', 'marketplace', 'Marketplace manage');
+VALUES (33, 'marketplace.view', 'marketplace', 'Marketplace view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (34, 'marketplace.moderate_listings', 'marketplace', 'Marketplace moderate listings');
+VALUES (34, 'marketplace.manage', 'marketplace', 'Marketplace manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (35, 'marketplace.resolve', 'marketplace', 'Marketplace resolve');
+VALUES (35, 'marketplace.moderate_listings', 'marketplace', 'Marketplace moderate listings');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (36, 'marketplace.reveal', 'marketplace', 'Marketplace reveal');
+VALUES (36, 'marketplace.resolve', 'marketplace', 'Marketplace resolve');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (37, 'payments.view', 'payments', 'Payments view');
+VALUES (37, 'marketplace.reveal', 'marketplace', 'Marketplace reveal');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (38, 'payments.manage', 'payments', 'Payments manage');
+VALUES (38, 'payments.view', 'payments', 'Payments view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (39, 'wallets.adjust', 'payments', 'Wallets adjust');
+VALUES (39, 'payments.manage', 'payments', 'Payments manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (40, 'tickets.view', 'support', 'Tickets view');
+VALUES (40, 'wallets.adjust', 'payments', 'Wallets adjust');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (41, 'tickets.reply', 'support', 'Tickets reply');
+VALUES (41, 'tickets.view', 'support', 'Tickets view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (42, 'tickets.manage', 'support', 'Tickets manage');
+VALUES (42, 'tickets.reply', 'support', 'Tickets reply');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (43, 'blog.manage', 'content', 'Blog manage');
+VALUES (43, 'tickets.manage', 'support', 'Tickets manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (44, 'faq.manage', 'content', 'Faq manage');
+VALUES (44, 'blog.manage', 'content', 'Blog manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (45, 'announcements.manage', 'content', 'Announcements manage');
+VALUES (45, 'faq.manage', 'content', 'Faq manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (46, 'media.manage', 'content', 'Media manage');
+VALUES (46, 'announcements.manage', 'content', 'Announcements manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (47, 'content.pages', 'content', 'Content pages');
+VALUES (47, 'media.manage', 'content', 'Media manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (48, 'earnings.view', 'earnings', 'Earnings view');
+VALUES (48, 'content.pages', 'content', 'Content pages');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (49, 'earnings.manage', 'earnings', 'Earnings manage');
+VALUES (49, 'earnings.view', 'earnings', 'Earnings view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (50, 'payouts.review', 'earnings', 'Payouts review');
+VALUES (50, 'earnings.manage', 'earnings', 'Earnings manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (51, 'affiliates.view', 'affiliates', 'Affiliates view');
+VALUES (51, 'payouts.review', 'earnings', 'Payouts review');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (52, 'affiliates.manage', 'affiliates', 'Affiliates manage');
+VALUES (52, 'affiliates.view', 'affiliates', 'Affiliates view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (53, 'settings.manage', 'system', 'Settings manage');
+VALUES (53, 'affiliates.manage', 'affiliates', 'Affiliates manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (54, 'appearance.manage', 'system', 'Appearance manage');
+VALUES (54, 'settings.manage', 'system', 'Settings manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (55, 'audit.view', 'system', 'Audit view');
+VALUES (55, 'appearance.manage', 'system', 'Appearance manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (56, 'blacklist.manage', 'system', 'Blacklist manage');
+VALUES (56, 'audit.view', 'system', 'Audit view');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (57, 'api.manage', 'system', 'Api manage');
+VALUES (57, 'blacklist.manage', 'system', 'Blacklist manage');
 
 INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
-VALUES (58, 'notifications.send', 'notifications', 'Notifications send');
+VALUES (58, 'api.manage', 'system', 'Api manage');
+
+INSERT INTO `permissions` (`id`, `perm_key`, `category`, `description`)
+VALUES (59, 'notifications.send', 'notifications', 'Notifications send');
 
 -- role_permissions
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
@@ -2955,6 +2970,9 @@ INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (1, 58);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
+VALUES (1, 59);
+
+INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 1);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
@@ -2965,9 +2983,6 @@ VALUES (2, 3);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 4);
-
-INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (2, 5);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 6);
@@ -3096,13 +3111,13 @@ INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 47);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (2, 51);
+VALUES (2, 48);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 52);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (2, 48);
+VALUES (2, 53);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 49);
@@ -3111,7 +3126,7 @@ INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 50);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (2, 53);
+VALUES (2, 51);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 54);
@@ -3126,58 +3141,61 @@ INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (2, 57);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
+VALUES (2, 58);
+
+INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (3, 1);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (3, 2);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 7);
+VALUES (3, 8);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 10);
-
-INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 13);
+VALUES (3, 11);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (3, 14);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 17);
+VALUES (3, 15);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (3, 18);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 21);
+VALUES (3, 19);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 24);
+VALUES (3, 22);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 28);
+VALUES (3, 25);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (3, 29);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 32);
+VALUES (3, 30);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 34);
+VALUES (3, 33);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 37);
+VALUES (3, 35);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 40);
+VALUES (3, 38);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
 VALUES (3, 41);
 
 INSERT INTO `role_permissions` (`role_id`, `permission_id`)
-VALUES (3, 51);
+VALUES (3, 42);
+
+INSERT INTO `role_permissions` (`role_id`, `permission_id`)
+VALUES (3, 52);
 
 -- price_groups
 INSERT INTO `price_groups` (`id`, `name`, `description`, `is_default`)
