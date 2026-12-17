@@ -432,7 +432,14 @@ class Account extends Auth_Controller {
             $bank_rail = $this->prestmitpayoutservice->customer_enabled();
             $accounts = $this->payoutservice->payout_accounts($this->current_user->id);
             if (!empty($accounts['account'])) {
-                $account = (object) $accounts['account'];
+                // The service's public shape carries `last4`; every view on
+                // this page renders `account_last4`. Map it exactly like
+                // Earnings and Referrals do — passing the raw array cast made
+                // the page throw on an undefined property the moment the rail
+                // was on and a verified account existed.
+                $a = $accounts['account'];
+                $account = (object) array('bank_name' => $a['bank_name'],
+                    'account_last4' => $a['last4'], 'verified_name' => $a['verified_name']);
             }
             // The bank list is a provider round-trip, so it is only fetched when
             // the form can actually be shown.

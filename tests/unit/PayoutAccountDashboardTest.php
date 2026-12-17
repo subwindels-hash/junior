@@ -155,6 +155,45 @@ class PayoutAccountDashboardTest extends TestCase
         $this->assertStringContainsString("\$bank_name === '' && \$number === '' && \$holder === ''", $service);
     }
 
+    public function testTheVerifiedAccountShapeMatchesWhatTheViewsRender()
+    {
+        // PayoutService::payout_accounts() publishes `last4`, but every view
+        // renders `$payout_account->account_last4`. Each controller that feeds
+        // that object must map the key — passing the raw array cast fatals on
+        // an undefined property as soon as the rail is on and an account is
+        // saved, which is exactly when customers first see this page.
+        $service = $this->get('application/libraries/PayoutService.php');
+        $this->assertStringContainsString("'last4' => (string)\$row->account_last4", $service,
+            'the service public shape is the single source of the masked digits');
+
+        foreach (array(
+            'application/controllers/dashboard/Account.php',
+            'application/controllers/dashboard/Earnings.php',
+            'application/controllers/dashboard/Referrals.php',
+        ) as $rel) {
+            $this->assertStringContainsString("'account_last4' => \$a['last4']", $this->get($rel),
+                $rel.' must map the service shape to the view contract');
+        }
+
+        // The gift-card sell page reads the same three properties, but from
+        // the raw model row PrestmitPayoutService::active_account() returns,
+        // which already carries the column names.
+        foreach (array(
+            'application/views/dashboard/account/payout.php',
+            'application/views/dashboard/giftcards/sell.php',
+            'application/views/dashboard/earnings/index.php',
+            'application/views/dashboard/referrals/index.php',
+        ) as $rel) {
+            $view = $this->get($rel);
+            $this->assertStringContainsString('$payout_account->account_last4', $view, $rel);
+            $this->assertStringContainsString('$payout_account->verified_name', $view, $rel);
+        }
+
+        $sell = $this->get('application/controllers/dashboard/Giftcard_sales.php');
+        $this->assertStringContainsString('prestmitpayoutservice->active_account(', $sell,
+            'the sell page must read the raw row, not the service projection');
+    }
+
     public function testTheUpgradeShipsAsBothAMigrationAndAnSqlFile()
     {
         $migration = $this->get('application/migrations/052_user_payout_bank_details.php');
