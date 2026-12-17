@@ -384,7 +384,8 @@ class ShopCheckoutService {
             'state' => mb_substr($this->input_string($input, 'state'), 0, 120) ?: null,
             'postal_code' => mb_substr($this->input_string($input, 'postal_code'), 0, 32) ?: null,
             'country_code' => $country,
-            'is_default' => !empty($input['save_address']) ? 1 : 0,
+            'is_saved' => !empty($input['save_address']) ? 1 : 0,
+            'is_default' => 0,
         ));
         $address = $id ? $this->ci->Shipping_address_model->find_by_id($id) : null;
         if (!$address) return $this->err('ADDRESS_FAILED', 'The shipping address could not be saved. Please try again.');

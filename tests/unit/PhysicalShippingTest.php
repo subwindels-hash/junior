@@ -49,7 +49,7 @@ class PhysicalShippingTest extends TestCase
             'public_id' => 'SAD'.str_pad((string)random_int(1, 999999), 23, '0', STR_PAD_LEFT),
             'user_id' => $buyer->id, 'full_name' => 'Ship Buyer', 'phone' => '08000000000',
             'line1' => '1 Test Street', 'line2' => null, 'city' => 'Abuja', 'state' => 'FCT',
-            'postal_code' => '900001', 'country_code' => 'NG', 'is_default' => 1,
+            'postal_code' => '900001', 'country_code' => 'NG', 'is_default' => 1, 'is_saved' => 1,
             'created_at' => $now, 'updated_at' => $now,
         ));
         $address = $app->db->where('id', $app->db->insert_id())->get('shipping_addresses')->row();
@@ -154,6 +154,60 @@ class PhysicalShippingTest extends TestCase
         $shipment = $app->Shop_order_shipment_model->for_order($order->id);
         $this->assertTrue($shipment->destination_legacy);
         $this->assertSame('Different destination', $shipment->destination->line1);
+    }
+
+    public function testAddressBookVersioningAndOwnerIsolationPreserveShipments()
+    {
+        list($app, $buyer) = $this->app();
+        $other = $app->register('address_other', 'address-other@example.test');
+        $listing = $this->listing($app);
+        $result = $app->marketplaceservice->purchase($buyer, $this->purchase_input($app, $listing, $buyer));
+        $this->assertTrue($result['ok']);
+        $order = $this->order($app, $result);
+        $old = $app->__physical_checkout['address'];
+        $app->library('ShippingAddressService');
+        $fields = array('full_name'=>'New Recipient', 'phone'=>'+234 801 234 5678', 'line1'=>'3 New Road',
+            'line2'=>'Flat 2', 'city'=>'Abuja', 'state'=>'FCT', 'postal_code'=>'900001', 'country_code'=>'NG');
+        $this->assertFalse($app->shippingaddressservice->save($other->id, $fields, $old->public_id)['ok']);
+        $this->assertFalse($app->shippingaddressservice->remove($other->id, $old->public_id)['ok']);
+        $this->assertFalse($app->shippingaddressservice->make_default($other->id, $old->public_id)['ok']);
+        $changed = $app->shippingaddressservice->save($buyer->id, $fields, $old->public_id);
+        $this->assertTrue($changed['ok']);
+        $this->assertNull($app->Shipping_address_model->find_public_for_user($old->public_id, $buyer->id));
+        $this->assertNull($app->Shipping_address_model->find_for_user($old->id, $buyer->id));
+        $new = $app->Shipping_address_model->default_for_user($buyer->id);
+        $this->assertSame('3 New Road', $new->line1);
+        $this->assertSame('1 Test Street', $app->Shop_order_shipment_model->for_order($order->id)->destination->line1);
+        $fields['line1'] = '9 Other Road';
+        $second = $app->shippingaddressservice->save($buyer->id, $fields);
+        $this->assertTrue($second['ok']);
+        $added = $app->db->where('id', $second['id'])->get('shipping_addresses')->row();
+        $this->assertTrue($app->shippingaddressservice->make_default($buyer->id, $added->public_id)['ok']);
+        $this->assertSame((int)$added->id, (int)$app->Shipping_address_model->default_for_user($buyer->id)->id);
+        $this->assertTrue($app->shippingaddressservice->remove($buyer->id, $added->public_id)['ok']);
+        $this->assertNull($app->Shipping_address_model->find_public_for_user($added->public_id, $buyer->id));
+        $this->assertNull($app->Shipping_address_model->default_for_user($buyer->id));
+        $this->assertSame('1 Test Street', $app->Shop_order_shipment_model->for_order($order->id)->destination->line1);
+        $fields['phone'] = 'bad';
+        $this->assertFalse($app->shippingaddressservice->save($buyer->id, $fields)['ok']);
+        $this->assertCount(1, $app->Shipping_address_model->for_user($buyer->id));
+    }
+
+    public function testOneTimeAddressIsNotAddedToAddressBook()
+    {
+        list($app, $buyer) = $this->app();
+        $listing = $this->listing($app);
+        $this->assertTrue($app->cartservice->add($buyer->id, $listing->public_id, 1)['ok']);
+        $input = array('shipping_method'=>$app->__physical_checkout['method']->public_id,
+            'full_name'=>'Another Recipient', 'phone'=>'+234 801 234 5678', 'line1'=>'20 One Time Road',
+            'line2'=>'Building B', 'city'=>'Abuja', 'state'=>'FCT', 'country_code'=>'NG',
+            'idempotency_key'=>'one-time-address-test');
+        $result = $app->shopcheckoutservice->checkout($buyer, $input);
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $this->assertCount(1, $app->Shipping_address_model->for_user($buyer->id));
+        $shipment = $app->Shop_order_shipment_model->for_order($result['orders'][0]->id);
+        $this->assertSame('20 One Time Road', $shipment->destination->line1);
+        $this->assertSame('Building B', $shipment->destination->line2);
     }
 
     public function testInvalidPhoneFailsBeforeAnyPhysicalChargeOrGatewayReservation()

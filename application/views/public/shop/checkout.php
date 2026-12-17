@@ -26,13 +26,13 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
 
           <?php if ($has_physical): ?>
           <div class="card">
-            <h3 class="card-title">Shipping information</h3><p class="text-sm muted">Review the recipient, phone and complete delivery address before placing your order.</p>
+            <h3 class="card-title">Shipping information</h3><p class="text-sm"><a href="<?=site_url('dashboard/addresses')?>">Manage saved addresses</a></p><p class="text-sm muted">Review the recipient, phone and complete delivery address before placing your order.</p>
             <?php if (!empty($addresses)): ?>
               <label class="field"><span class="label">Use a saved address</span>
                 <select class="select" name="shipping_address_id" id="ws-addr-select">
                   <option value="">Enter a new address below</option>
                   <?php foreach ($addresses as $a): ?>
-                    <option value="<?=htmlspecialchars($a->public_id)?>"><?=htmlspecialchars($a->full_name)?> · <?=htmlspecialchars($a->phone)?> — <?=htmlspecialchars($a->line1)?><?=!empty($a->line2) ? ', '.htmlspecialchars($a->line2) : ''?>, <?=htmlspecialchars($a->city)?>, <?=htmlspecialchars((string)$a->state)?> <?=htmlspecialchars((string)$a->postal_code)?>, <?=htmlspecialchars($a->country_code)?></option>
+                    <option value="<?=htmlspecialchars($a->public_id)?>" <?=!empty($a->is_default) ? 'selected' : ''?>><?=htmlspecialchars($a->full_name)?> · <?=htmlspecialchars($a->phone)?> — <?=htmlspecialchars($a->line1)?><?=!empty($a->line2) ? ', '.htmlspecialchars($a->line2) : ''?>, <?=htmlspecialchars($a->city)?>, <?=htmlspecialchars((string)$a->state)?> <?=htmlspecialchars((string)$a->postal_code)?>, <?=htmlspecialchars($a->country_code)?></option>
                   <?php endforeach; ?>
                 </select>
               </label>
@@ -48,7 +48,7 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
               <label class="field mb-0"><span class="label">Country code (e.g. NG, US)</span><input class="input" name="country_code" maxlength="2" style="text-transform:uppercase"></label>
             </div>
             <label class="row mt-2" style="gap:.5rem;align-items:center">
-              <input type="checkbox" name="save_address" value="1"><span class="text-sm">Make this address my default for next time</span>
+              <input type="checkbox" name="save_address" value="1"><span class="text-sm">Save this address for next time</span>
             </label>
           </div>
 

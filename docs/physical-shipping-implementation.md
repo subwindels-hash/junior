@@ -6,4 +6,11 @@ Older shipment rows have no original snapshot. Their current saved address is sh
 
 Validation now requires a recipient, 7–15 digit phone (with optional plus, spaces, parentheses or hyphens), street address, city, state/province, and two-letter country code for physical purchases. The server checks selected as well as newly entered addresses before a wallet charge or gateway initiation. Postal code is optional. Review is still limited to the checkout form and selected-address display; a separate confirmation step is not yet implemented.
 
-This is **not the complete shipping feature**. Saved-address management (edit, delete, explicit save/default control), separate delivery instructions and building fields, estimated delivery date, READY_FOR_SHIPMENT and OUT_FOR_DELIVERY transitions, comprehensive mixed-cart and permission/browser testing, and durable gateway fulfilment for physical carts remain outstanding. Physical gateway checkout still depends on the customer's return session and can leave a successful payment without an order. No production readiness or hosted end-to-end validation is claimed.
+This is **not the complete shipping feature**. Separate delivery instructions and building fields, estimated delivery date, READY_FOR_SHIPMENT and OUT_FOR_DELIVERY transitions, comprehensive mixed-cart and permission/browser testing, and durable gateway fulfilment for physical carts remain outstanding. Physical gateway checkout still depends on the customer's return session and can leave a successful payment without an order. No production readiness or hosted end-to-end validation is claimed.
+
+
+### Customer address book
+
+Authenticated customers can add, edit, remove and choose a default saved address at `dashboard/addresses`, linked from physical checkout. Address edits create a new row and hide the old one; removal hides the row rather than deleting it, preserving the existing shipment foreign key and legacy destination evidence. One-time checkout addresses are not listed in the address book, but are retained for shipment history. Existing pre-062 rows remain visible because the system cannot safely distinguish previously saved and one-time addresses. An edited or removed address used in a pending gateway checkout will fail the existing address guard on return; the payment is not repeated, and staff may need to reconcile it.
+
+Address-book writes are owner-scoped and serialize default changes on the customer row. The current in-memory tests cover versioning and owner isolation, not real MySQL concurrency or hosted browser access.

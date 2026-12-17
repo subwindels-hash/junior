@@ -20,6 +20,7 @@
 | **`upgrade-059-shop-order-manual-status.sql`** | Existing installs at 058 → 059: audited manual order classifications, separate from payment and fulfilment. |
 | **`upgrade-060-shop-checkout-execution.sql`** | Existing installs at 059 → 060: durable checkout execution claims; the SQL itself moves no money. |
 | **`upgrade-061-shipment-address-snapshot.sql`** | Existing installs at 060 → 061: encrypted snapshots for new shipment destinations; legacy destinations are not backfilled. |
+| **`upgrade-062-customer-saved-addresses.sql`** | Existing installs at 061 → 062: customer address-book visibility without deleting shipment history. |
 | **`schema_verification.php`** | Read-only comparison of a live database with `marvysocials.sql`: every table, column/type, index, and foreign key. The same checks run in the browser at `/deploy-verify.php`. |
 | `README.md` | This file. |
 
@@ -48,7 +49,8 @@ phpMyAdmin-only upgrade at version 044 or later, import 046 (from 044/045),
 `upgrade-058-shop-checkout-intents.sql` (from 057), and
 `upgrade-059-shop-order-manual-status.sql` (from 058), and
 `upgrade-060-shop-checkout-execution.sql` (from 059), and
-`upgrade-061-shipment-address-snapshot.sql` (from 060) in order
+`upgrade-061-shipment-address-snapshot.sql` (from 060), and
+`upgrade-062-customer-saved-addresses.sql` (from 061) in order
 as needed. Check the resulting migration version after each
 import; out-of-order scripts deliberately do nothing. Older databases must
 apply every missing migration through 044 first. Update all application

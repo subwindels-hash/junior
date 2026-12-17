@@ -47,6 +47,7 @@ updates use the included release-specific upgrade files described below.
      (adds independent manual classifications and their audit history)
    - 059 → `database/upgrade-060-shop-checkout-execution.sql` → 060
    - 060 → `database/upgrade-061-shipment-address-snapshot.sql` → 061
+   - 061 → `database/upgrade-062-customer-saved-addresses.sql` → 062
      (adds durable claims for eligible checkout execution; it moves no money during migration)
 
    Read each file's result and confirm the resulting migration version before

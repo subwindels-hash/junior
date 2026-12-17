@@ -44,6 +44,13 @@ $route['cart/remove'] = 'cart/remove';
 $route['cart/coupon'] = 'cart/coupon';
 $route['checkout'] = 'checkout/index';
 $route['checkout/place'] = 'checkout/place';
+$route['dashboard/addresses'] = 'addresses/index';
+$route['dashboard/addresses/new'] = 'addresses/add';
+$route['dashboard/addresses/save'] = 'addresses/save';
+$route['dashboard/addresses/(:any)/edit'] = 'addresses/edit/$1';
+$route['dashboard/addresses/(:any)/save'] = 'addresses/save/$1';
+$route['dashboard/addresses/(:any)/remove'] = 'addresses/remove/$1';
+$route['dashboard/addresses/(:any)/default'] = 'addresses/make_default/$1';
 $route['downloads/file'] = 'downloads/file';
 // Support attachments are private files: this route authorises, then streams.
 $route['support/attachment/(:any)'] = 'attachment/ticket/$1';

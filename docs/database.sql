@@ -2620,4 +2620,10 @@ CREATE TABLE IF NOT EXISTS shop_checkout_executions (
 
 ALTER TABLE shop_order_shipments ADD COLUMN address_snapshot_encrypted MEDIUMTEXT NULL;
 
+-- ---------------------------------------------------------------------
+-- migration 062_customer_saved_addresses
+-- ---------------------------------------------------------------------
+
+ALTER TABLE shipping_addresses ADD COLUMN is_saved TINYINT(1) NOT NULL DEFAULT 1;
+
 SET FOREIGN_KEY_CHECKS = 1;

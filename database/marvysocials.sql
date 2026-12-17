@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 61), roles,
+-- foreign keys, migration bookkeeping (version 62), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -2643,6 +2643,12 @@ CREATE TABLE IF NOT EXISTS shop_checkout_executions (
 
 ALTER TABLE shop_order_shipments ADD COLUMN address_snapshot_encrypted MEDIUMTEXT NULL;
 
+-- ---------------------------------------------------------------------
+-- migration 062_customer_saved_addresses
+-- ---------------------------------------------------------------------
+
+ALTER TABLE shipping_addresses ADD COLUMN is_saved TINYINT(1) NOT NULL DEFAULT 1;
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2657,7 +2663,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (61);
+INSERT INTO migrations (version) VALUES (62);
 
 -- ======================================================================
 -- CORE DATA
