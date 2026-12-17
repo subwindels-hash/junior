@@ -161,6 +161,12 @@ class Marketplace_order_model extends MY_Model {
             ->order_by('created_at', 'ASC')->get('marketplace_order_events')->result();
     }
 
+    /** Administrative classifications are append-only and separate from escrow events. */
+    public function manual_status_history($order_id) {
+        return $this->db->where('order_id', (int)$order_id)->order_by('id', 'ASC')
+            ->get('shop_order_status_overrides')->result();
+    }
+
     public function due_for_release($limit = 50) {
         return $this->db->select($this->list_projection(), false)
             ->where('status', 'DELIVERED')
@@ -192,7 +198,7 @@ class Marketplace_order_model extends MY_Model {
         $columns = array(
             'id', 'public_id', 'po_number', 'service_transaction_id', 'listing_id',
             'buyer_id', 'quantity', 'unit_price', 'gross_amount', 'shipping_cost', 'currency',
-            'status', 'delivered_at',
+            'status', 'manual_status', 'delivered_at',
             'release_due_at', 'released_at',
             'refunded_amount', 'refunded_quantity',
             'dispute_reason', 'disputed_at', 'resolved_at', 'resolved_by',
@@ -217,6 +223,9 @@ class Marketplace_order_model extends MY_Model {
         $this->db->join('service_transactions stx', 'stx.id = marketplace_orders.service_transaction_id', 'left');
         if (!empty($filters['status'])) {
             $this->db->where('marketplace_orders.status', strtoupper($filters['status']));
+        }
+        if (in_array(($filters['manual_status'] ?? ''), array('PROCESSING', 'ON_HOLD', 'COMPLETED', 'FAILED', 'CANCELED'), true)) {
+            $this->db->where('marketplace_orders.manual_status', $filters['manual_status']);
         }
         if (!empty($filters['payment'])) {
             $this->payment_filter(strtoupper($filters['payment']));

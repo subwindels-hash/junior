@@ -324,6 +324,7 @@ $route['admin/marketplace/orders/(:any)/reveal'] = 'admin/marketplace/reveal/$1'
 $route['admin/marketplace/orders/(:any)/resolve'] = 'admin/marketplace/resolve/$1';
 $route['admin/marketplace/orders/(:any)/hold'] = 'admin/marketplace/hold/$1';
 $route['admin/marketplace/orders/(:any)/release-hold'] = 'admin/marketplace/release_hold/$1';
+$route['admin/marketplace/orders/(:any)/manual-status'] = 'admin/marketplace/manual_status/$1';
 $route['admin/marketplace/orders/(:any)'] = 'admin/marketplace/order/$1';
 $route['admin/marketplace/checkout-intents/(:any)'] = 'admin/marketplace/checkout_intent/$1';
 // Catalogue: pricing and shelf control for every product domain.

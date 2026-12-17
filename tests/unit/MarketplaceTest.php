@@ -707,6 +707,74 @@ class MarketplaceTest extends TestCase
         $this->assertStringContainsString("->or_like('stx.provider_reference'", $source);
         $this->assertStringNotContainsString("->or_like('service_transactions.provider_reference'", $source);
     }
+    public function testManualClassificationIsSuperAdminOnlyAuditedAndCannotMoveMoneyOrGoods() {
+        list($app, $buyer, $admin) = $this->app();
+        $super = $app->register('order_super', 'order-super@example.test', 'Str0ng!pass1', 'SUPER_ADMIN');
+        $bought = $this->purchase($app, $buyer, array('quantity' => 1));
+        $this->assertTrue($bought['ok']);
+        $order = $bought['order'];
+        $app->library('ShopOrderStatusOverrideService');
+        $svc = $app->shoporderstatusoverrideservice;
+        $original_balance = $app->balance($buyer);
+        $financial = array($app->rows('wallet_transactions'), $app->rows('ledger_entries'),
+            $app->rows('service_transactions'), $app->rows('digital_deliveries'), $app->rows('shop_order_shipments'));
+        $this->assertFalse($svc->change($admin->id, $order->public_id, 'COMPLETED', 'reviewed', '1', 'UNSET')['ok']);
+        $this->assertFalse($svc->change(0, $order->public_id, 'COMPLETED', 'reviewed', '1', 'UNSET')['ok']);
+        $this->assertFalse($svc->change($buyer->id, $order->public_id, 'COMPLETED', 'reviewed', '1', 'UNSET')['ok']);
+        $this->assertFalse($svc->change($super->id, $order->public_id, 'COMPLETED', 'reviewed', '0', 'UNSET')['ok']);
+        $this->assertFalse($svc->change($super->id, $order->public_id, 'COMPLETED', ' ', '1', 'UNSET')['ok']);
+        $this->assertFalse($svc->change($super->id, $order->public_id, 'REFUNDED', 'reviewed', '1', 'UNSET')['ok']);
+        $this->assertCount(0, $app->rows('shop_order_status_overrides'));
+        $res = $svc->change($super->id, $order->public_id, 'COMPLETED', 'Support review', '1', 'UNSET');
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+        $saved = $app->Marketplace_order_model->find_id($order->id);
+        $this->assertSame('COMPLETED', $saved->manual_status);
+        $this->assertSame(1, $app->Marketplace_order_model->admin_count(array('manual_status' => 'COMPLETED')));
+        $this->assertSame(0, $app->Marketplace_order_model->admin_count(array('manual_status' => 'FAILED')));
+        $this->assertSame($order->status, $saved->status);
+        $this->assertSame($original_balance, $app->balance($buyer));
+        $this->assertSame($financial, array($app->rows('wallet_transactions'), $app->rows('ledger_entries'),
+            $app->rows('service_transactions'), $app->rows('digital_deliveries'), $app->rows('shop_order_shipments')));
+        $history = $app->Marketplace_order_model->manual_status_history($order->id);
+        $this->assertCount(1, $history);
+        $this->assertSame('UNSET', $history[0]->from_status);
+        $this->assertSame('COMPLETED', $history[0]->to_status);
+        $this->assertSame('Support review', $history[0]->reason);
+        $this->assertSame((int)$super->id, (int)$history[0]->actor_id);
+        $this->assertNotEmpty($history[0]->created_at);
+        $this->assertFalse($svc->change($super->id, $order->public_id, 'FAILED', 'stale page', '1', 'UNSET')['ok']);
+        $this->assertTrue($svc->change($super->id, $order->public_id, 'FAILED', 'second review', '1', 'COMPLETED')['ok']);
+        $this->assertCount(2, $app->Marketplace_order_model->manual_status_history($order->id));
+        $audits = array_values(array_filter($app->rows('audit_logs'), function ($r) { return $r['action'] === 'shop.order.manual_status'; }));
+        $this->assertCount(2, $audits);
+        $this->assertSame($financial, array($app->rows('wallet_transactions'), $app->rows('ledger_entries'),
+            $app->rows('service_transactions'), $app->rows('digital_deliveries'), $app->rows('shop_order_shipments')));
+    }
+
+    public function testManualClassificationEndpointRequiresPostAndExplicitConfirmation() {
+        $source = file_get_contents(self::$root.'/application/controllers/admin/Marketplace.php');
+        $view = file_get_contents(self::$root.'/application/views/admin/marketplace/order.php');
+        $routes = file_get_contents(self::$root.'/application/config/routes.php');
+        $this->assertStringContainsString('function manual_status($public_id)', $source);
+        $this->assertStringContainsString("role !== 'SUPER_ADMIN'", $source);
+        $this->assertStringContainsString("name=\"confirm\" value=\"1\" required", $view);
+        $this->assertStringContainsString('name="expected_status"', $view);
+        $this->assertStringContainsString('/manual-status', $routes);
+    }
+
+    public function testManualClassificationRollsBackIfAuditCannotBeWritten() {
+        list($app, $buyer) = $this->app();
+        $super = $app->register('audit_super', 'audit-super@example.test', 'Str0ng!pass1', 'SUPER_ADMIN');
+        $bought = $this->purchase($app, $buyer, array('quantity' => 1));
+        $app->library('ShopOrderStatusOverrideService');
+        $app->Audit_log_model = new class { public function record(...$args) { return false; } };
+        $res = $app->shoporderstatusoverrideservice->change($super->id, $bought['order']->public_id, 'ON_HOLD', 'Audit failure', '1', 'UNSET');
+        $this->assertFalse($res['ok']);
+        $fresh = $app->Marketplace_order_model->find_id($bought['order']->id);
+        $this->assertEmpty($fresh->manual_status);
+        $this->assertCount(0, $app->rows('shop_order_status_overrides'));
+    }
+
     public function testOrderStateDoesNotDeterminePaymentStatusInJoinedViews() {
         list($app, $buyer) = $this->app();
         $bought = $this->purchase($app, $buyer, array('quantity' => 1));

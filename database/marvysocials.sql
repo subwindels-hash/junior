@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 58), roles,
+-- foreign keys, migration bookkeeping (version 59), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -2599,6 +2599,25 @@ CREATE TABLE IF NOT EXISTS shop_checkout_intents (
   CONSTRAINT fk_shop_intent_user FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------
+-- migration 059_shop_order_manual_status
+-- ---------------------------------------------------------------------
+
+ALTER TABLE marketplace_orders ADD COLUMN manual_status VARCHAR(16) NULL COMMENT 'Super Admin classification; independent of escrow, payment and fulfilment';
+
+CREATE TABLE IF NOT EXISTS shop_order_status_overrides (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id BIGINT UNSIGNED NOT NULL,
+  actor_id BIGINT UNSIGNED NOT NULL,
+  from_status VARCHAR(16) NOT NULL,
+  to_status VARCHAR(16) NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  created_at DATETIME NOT NULL,
+  INDEX idx_shop_override_order (order_id, id),
+  CONSTRAINT fk_shop_override_order FOREIGN KEY (order_id) REFERENCES marketplace_orders(id),
+  CONSTRAINT fk_shop_override_actor FOREIGN KEY (actor_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2613,7 +2632,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (58);
+INSERT INTO migrations (version) VALUES (59);
 
 -- ======================================================================
 -- CORE DATA

@@ -30,6 +30,7 @@ class Marketplace extends Admin_Controller {
         $filters = array(
             'status' => strtoupper((string)$this->input->get('status', true)),
             'payment' => strtoupper((string)$this->input->get('payment', true)),
+            'manual_status' => strtoupper((string)$this->input->get('manual_status', true)),
             'search' => $this->input->get('q', true),
             'product_type' => strtoupper((string)$this->input->get('product_type', true)),
             'date_from' => $this->valid_order_date($this->input->get('date_from', true)),
@@ -548,6 +549,19 @@ class Marketplace extends Admin_Controller {
         redirect('admin/marketplace/orders/'.$public_id);
     }
 
+    public function manual_status($public_id) {
+        $this->post_only();
+        if (!$this->current_user || $this->current_user->role !== 'SUPER_ADMIN') show_error('Forbidden — Super Admin only', 403);
+        $this->load->library('ShopOrderStatusOverrideService');
+        $res = $this->shoporderstatusoverrideservice->change(
+            $this->current_user->id, $public_id, $this->input->post('manual_status', true),
+            $this->input->post('reason', true), $this->input->post('confirm', true),
+            $this->input->post('expected_status', true), function_exists('marvy_request_id') ? marvy_request_id() : null
+        );
+        $this->flash_result($res, 'Manual classification saved. Payment and fulfilment were not changed.');
+        redirect('admin/marketplace/orders/'.$public_id);
+    }
+
     public function resolve($public_id) {
         $this->post_only();
         $this->require_perm('marketplace.resolve');
@@ -633,6 +647,7 @@ class Marketplace extends Admin_Controller {
             'order' => $order,
             'shipment' => $shipment,
             'events' => $events,
+            'manual_status_history' => $this->Marketplace_order_model->manual_status_history($order->id),
             'plain' => $plain,
             'payment_status' => Marketplace_order_model::payment_status($order),
             'fulfilment_status' => Marketplace_order_model::fulfilment_status($order, $shipment, $digital),
