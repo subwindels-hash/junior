@@ -69,7 +69,7 @@ class Marketplace extends Admin_Controller {
         $row = $this->Shop_checkout_intent_model->admin_find($public_id);
         if (!$row) show_404();
         $plain = $this->encryptionservice->open($row->snapshot_encrypted);
-        $snapshot = is_string($plain) && hash_equals((string)$row->snapshot_hash, hash('sha256', $plain))
+        $snapshot = is_string($plain) && $this->encryptionservice->checkout_snapshot_matches($plain, (string)$row->snapshot_hash)
             ? json_decode($plain, true) : null;
         if (!is_array($snapshot)) {
             log_message('error', 'Shop checkout intent evidence could not be decrypted or verified: '.$row->public_id);

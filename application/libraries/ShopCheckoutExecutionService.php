@@ -51,7 +51,7 @@ class ShopCheckoutExecutionService {
 
         try {
             $plain = $this->ci->encryptionservice->open($locked->snapshot_encrypted);
-            $snapshot = is_string($plain) && hash_equals((string)$locked->snapshot_hash, hash('sha256', $plain))
+            $snapshot = is_string($plain) && $this->ci->encryptionservice->checkout_snapshot_matches($plain, (string)$locked->snapshot_hash)
                 ? json_decode($plain, true) : null;
             if (!is_array($snapshot) || (int)($snapshot['user_id'] ?? 0) !== (int)$locked->user_id
                 || (int)$tx->user_id !== (int)$locked->user_id || ($snapshot['version'] ?? null) !== 1) {

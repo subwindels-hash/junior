@@ -104,6 +104,14 @@ class ShopCheckoutExecutionTest extends TestCase {
         $this->assertCount(0, $app->rows('marketplace_orders'));
         $this->assertSame('1000.00000000', $app->balance($buyer));
     }
+    public function testLegacySnapshotCanStillComplete() {
+        list($app, $buyer, $id) = $this->fixture();
+        $intent = $app->rows('shop_checkout_intents')[0];
+        $plain = $app->encryptionservice->open($intent['snapshot_encrypted']);
+        $app->db->where('id', $intent['id'])->update('shop_checkout_intents', array('snapshot_hash' => hash('sha256', $plain)));
+        $this->assertSame('COMPLETED', $app->shopcheckoutexecutionservice->complete($id)['status']);
+        $this->assertCount(1, $app->rows('marketplace_orders'));
+    }
     public function testTamperedSnapshotFailsClosed() {
         list($app, $buyer, $id) = $this->fixture();
         $intent = $app->rows('shop_checkout_intents')[0];

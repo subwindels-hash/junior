@@ -149,6 +149,18 @@ class EncryptionService {
      * @param string $context what kind of identifier it is, e.g. 'NIN'
      * @return string 64-char hex, sized for a CHAR(64) column
      */
+    /** Exact-byte, domain-separated digest for encrypted checkout snapshots. */
+    public function checkout_snapshot_digest($plain) {
+        return hash_hmac('sha256', "SHOP_CHECKOUT_SNAPSHOT_V2\0".(string)$plain, $this->key);
+    }
+
+    /** Legacy rows used SHA-256; they remain readable without changing evidence. */
+    public function checkout_snapshot_matches($plain, $digest) {
+        if (!is_string($plain) || !is_string($digest)) return false;
+        return hash_equals($digest, $this->checkout_snapshot_digest($plain))
+            || hash_equals($digest, hash('sha256', $plain));
+    }
+
     public function blind_index($value, $context = 'IDENTITY'){
         $normalised = strtoupper(preg_replace('/\s+/', '', (string)$value));
         return hash_hmac('sha256', strtoupper((string)$context).':'.$normalised, $this->key);

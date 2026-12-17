@@ -73,10 +73,11 @@ class ShopCheckoutIntentService {
             'shipping_address' => $address, 'checkout' => $checkout);
         $json = json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         if ($json === false) return array('ok' => false, 'error' => 'The checkout details could not be saved. No payment was started.');
-        $hash = hash('sha256', $json);
+        $hash = $this->ci->encryptionservice->checkout_snapshot_digest($json);
+        $address_fingerprint = $address ? ShopCheckoutService::shipping_address_fingerprint($address) : null;
         $model = $this->ci->Shop_checkout_intent_model;
         $existing = $model->by_payment_key($payment_key);
-        if ($existing) return $this->existing_result($existing, $uid, $hash, $deposit_key);
+        if ($existing) return $this->existing_result($existing, $uid, $json, $deposit_key, $address_fingerprint);
         try {
             $cipher = $this->ci->encryptionservice->encrypt($json);
             if (!is_string($cipher) || $cipher === '' || $this->ci->encryptionservice->open($cipher) !== $json) {
@@ -90,20 +91,25 @@ class ShopCheckoutIntentService {
                 'payment_method_code' => (string)$method_code, 'created_at' => gmdate('Y-m-d H:i:s')));
             if (!$id) throw new RuntimeException('Could not insert intent');
             return array('ok' => true, 'deposit_key' => $deposit_key, 'intent_id' => $id,
-                'address_fingerprint' => $address ? ShopCheckoutService::shipping_address_fingerprint($address) : null);
+                'address_fingerprint' => $address_fingerprint);
         } catch (Throwable $e) {
             // A concurrent identical reserve may have won the unique key.
             try { $existing = $model->by_payment_key($payment_key); } catch (Throwable $ignored) { $existing = null; }
-            if ($existing) return $this->existing_result($existing, $uid, $hash, $deposit_key);
+            if ($existing) return $this->existing_result($existing, $uid, $json, $deposit_key, $address_fingerprint);
             log_message('error', 'Shop checkout intent could not be saved before payment.');
             return array('ok' => false, 'error' => 'The checkout details could not be saved. No new payment was started.');
         }
     }
 
-    private function existing_result($existing, $uid, $hash, $deposit_key) {
-        if ((int)$existing->user_id !== $uid || !hash_equals((string)$existing->snapshot_hash, $hash)) {
+    private function existing_result($existing, $uid, $json, $deposit_key, $address_fingerprint) {
+        // Compare the authenticated plaintext too: the digest by itself must not
+        // authorize a retry if ciphertext is corrupt or no longer decryptable.
+        $plain = $this->ci->encryptionservice->open($existing->snapshot_encrypted);
+        if ((int)$existing->user_id !== $uid || !is_string($plain) || !hash_equals($plain, $json)
+            || !$this->ci->encryptionservice->checkout_snapshot_matches($plain, (string)$existing->snapshot_hash)) {
             return array('ok' => false, 'error' => 'This checkout token belongs to a different cart. Review checkout before proceeding; do not repeat an existing payment.');
         }
-        return array('ok' => true, 'deposit_key' => $deposit_key, 'intent_id' => (int)$existing->id, 'duplicate' => true);
+        return array('ok' => true, 'deposit_key' => $deposit_key, 'intent_id' => (int)$existing->id, 'duplicate' => true,
+            'address_fingerprint' => $address_fingerprint);
     }
 }

@@ -187,7 +187,7 @@ class PhysicalShippingTest extends TestCase
         $admin = file_get_contents(self::$root.'/application/controllers/admin/Marketplace.php');
         $this->assertStringContainsString("require_perm('marketplace.view')", $admin);
         $this->assertStringContainsString('encryptionservice->open(', $admin);
-        $this->assertStringContainsString('hash_equals(', $admin);
+        $this->assertStringContainsString('checkout_snapshot_matches(', $admin);
         $this->assertStringContainsString('upgrade-058-shop-checkout-intents.sql', file_get_contents(self::$root.'/tools/build_deployment_package.sh'));
     }
 
@@ -212,13 +212,29 @@ class PhysicalShippingTest extends TestCase
         $stored = json_decode($app->encryptionservice->open($row->snapshot_encrypted), true);
         $this->assertSame('Private Street', $stored['checkout']['line1']);
         $this->assertSame($one->public_id, $stored['lines'][0]['listing_public_id']);
+        $plain = $app->encryptionservice->open($row->snapshot_encrypted);
+        $this->assertSame($app->encryptionservice->checkout_snapshot_digest($plain), $row->snapshot_hash);
+        $this->assertFalse(hash_equals(hash('sha256', $plain), $row->snapshot_hash));
+        $this->assertFalse($app->encryptionservice->checkout_snapshot_matches(str_replace('Private Street', 'PRIVATE STREET', $plain), $row->snapshot_hash));
+        $this->assertFalse($app->encryptionservice->checkout_snapshot_matches(str_replace('Private Street', 'Private  Street', $plain), $row->snapshot_hash));
         $again = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
         $this->assertTrue($again['ok']);
         $this->assertSame($first['intent_id'], $again['intent_id']);
+        $this->assertSame($first['address_fingerprint'], $again['address_fingerprint']);
+        $this->assertNotNull($again['address_fingerprint']);
+        // Legacy SHA-256 evidence remains retryable with the identical address.
+        $app->db->where('id', $row->id)->update('shop_checkout_intents', array('snapshot_hash' => hash('sha256', $plain)));
+        $legacy = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
+        $this->assertTrue($legacy['ok']);
+        $this->assertSame($first['address_fingerprint'], $legacy['address_fingerprint']);
         $this->assertCount(1, $app->rows('shop_checkout_intents'));
         $input['line1'] = 'Different Street';
         $conflict = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
         $this->assertFalse($conflict['ok']);
+        $input['line1'] = 'Private Street';
+        $app->db->where('id', $row->id)->update('shop_checkout_intents', array('snapshot_encrypted' => 'corrupted'));
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack')['ok']);
+        $input['line1'] = 'Different Street';
         $this->assertCount(1, $app->rows('shop_checkout_intents'));
         $other = $app->register('intent_other', 'intent-other@example.test');
         $this->assertFalse($app->shopcheckoutintentservice->reserve($other, $quote['view'], $input, 'paystack')['ok']);
