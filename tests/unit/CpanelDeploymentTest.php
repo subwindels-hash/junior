@@ -439,6 +439,42 @@ class CpanelDeploymentTest extends TestCase
             'the complete seeded database is not an existing-install upgrade');
     }
 
+    /**
+     * The regression that shipped an order page HTTP 500 to production: a
+     * migration lands, the deployed code queries the new column, and no
+     * versioned upgrade file exists for the operator (who has no terminal) to
+     * import. Every migration from 046 on must therefore carry its upgrade
+     * file, and the three documents that carry the upgrade chain must name it.
+     */
+    public function testEveryMigrationSince046ShipsAVersionedUpgradeFile()
+    {
+        $migrations = glob(self::$root.'/application/migrations/*.php');
+        $this->assertNotEmpty($migrations);
+        $checked = 0;
+        foreach ($migrations as $path) {
+            if (!preg_match('/^0*([0-9]+)_/', basename($path), $m)) continue;
+            $n = (int)$m[1];
+            // 042 has its own repair file; 043–045 are covered by upgrade-046
+            // ("044 or 045 → upgrade-046 → 046" in the chain). From 046 on the
+            // convention is one file per migration.
+            if ($n < 46) continue;
+            $checked++;
+            $matches = glob(self::$root.'/database/upgrade-'.sprintf('%03d', $n).'-*.sql');
+            $this->assertNotEmpty($matches,
+                "migration {$n} must ship database/upgrade-".sprintf('%03d', $n).
+                "-*.sql: an existing install's only upgrade path is the versioned SQL file");
+            $file = basename($matches[0]);
+            foreach (array('docs/cpanel-deployment.md', 'database/README.md',
+                           'tools/build_deployment_package.sh') as $carrier) {
+                $this->assertStringContainsString($file,
+                    file_get_contents(self::$root.'/'.$carrier),
+                    "{$carrier} must list {$file} in the upgrade chain");
+            }
+        }
+        $this->assertGreaterThanOrEqual(9, $checked,
+            'the glob should have covered migrations 046 through the latest');
+    }
+
     public function testCurrentUpgradeAndFirstAdminInstructionsArePresent()
     {
         foreach (array('docs/cpanel-deployment.md', 'database/README.md', 'README-DEPLOYMENT.txt',
@@ -488,6 +524,7 @@ class CpanelDeploymentTest extends TestCase
         foreach (array('index.php', 'application', 'assets', 'database/marvysocials.sql',
                        'database/upgrade-042-deposit-currency.sql', 'database/upgrade-046-prestmit.sql',
                        'database/upgrade-047-prestmit-payouts.sql', 'database/upgrade-048-number-claims.sql',
+                       'database/upgrade-054-marketplace-order-po-number.sql',
                        'docs/module-herosms-provider.md',
                        'database/upgrade-branding-windels-social-panel.sql', '.env.example', '.htaccess') as $needed) {
             $this->assertStringContainsString($needed, $src, "the package must contain {$needed}");
@@ -645,7 +682,9 @@ class CpanelDeploymentTest extends TestCase
         foreach (array('index.php', '.htaccess', '.env.example', 'system/core/CodeIgniter.php',
                        'database/marvysocials.sql', 'database/upgrade-042-deposit-currency.sql',
                        'database/upgrade-046-prestmit.sql', 'database/upgrade-047-prestmit-payouts.sql',
-                       'database/upgrade-048-number-claims.sql', 'docs/module-herosms-provider.md',
+                       'database/upgrade-048-number-claims.sql',
+                       'database/upgrade-054-marketplace-order-po-number.sql',
+                       'docs/module-herosms-provider.md',
                        'database/upgrade-branding-windels-social-panel.sql', 'README-DEPLOYMENT.txt') as $entry) {
             $this->assertNotFalse($zip->locateName($entry), "the package is missing {$entry}");
         }

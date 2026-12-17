@@ -33,6 +33,9 @@ updates use the included release-specific upgrade files described below.
      (adds the six verification/legal-hold `users` columns, the sweep index and
      the unverified-account deadline backfill; until it runs every emailed
      verification link fails with HTTP 500)
+   - 053 → `database/upgrade-054-marketplace-order-po-number.sql` → 054
+     (adds the purchase-order number to `marketplace_orders` and backfills it;
+     until it runs every marketplace order page fails with HTTP 500)
 
    Read each file's result and confirm the resulting migration version before
    proceeding; an out-of-sequence script deliberately does nothing. Older
