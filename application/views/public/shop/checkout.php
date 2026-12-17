@@ -52,6 +52,7 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
             </label>
             <button class="btn btn-secondary btn-sm mt-2" type="submit" formaction="<?=site_url('checkout/save-address')?>" formnovalidate>Save this address now</button>
             <p class="text-xs muted">You can also enter an address for this order without saving it to your account.</p>
+            <label class="field mt-3"><span class="label">Delivery instructions (optional, for this order only)</span><textarea class="input" name="delivery_instructions" maxlength="1000" rows="3"><?=htmlspecialchars((string)($delivery_instructions ?? ''))?></textarea></label>
           </div>
 
           <?php if (!empty($shipping_unavailable)): ?>

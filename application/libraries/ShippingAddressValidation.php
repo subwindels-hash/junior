@@ -3,6 +3,13 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 /** Validates destinations without logging or silently truncating personal data. */
 class ShippingAddressValidation {
+    /** Optional per-order instructions; false means invalid, never truncate. */
+    public static function instructions($value) {
+        if ($value === null) return '';
+        if (!is_string($value) || mb_strlen($value) > 1000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $value)) return false;
+        return $value;
+    }
+
     public static function valid($value) {
         $value = (array)$value;
         foreach (array('full_name'=>160, 'phone'=>32, 'line1'=>255, 'line2'=>255,

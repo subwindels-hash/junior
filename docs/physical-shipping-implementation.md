@@ -18,3 +18,10 @@ Address-book writes are owner-scoped and serialize default changes on the custom
 ### Checkout when no shipping method is configured
 
 A physical cart can render checkout and save an address even if no active shipping method exists in the base currency. This read-only display quote marks shipping unavailable; it is not a payable quote. Wallet checkout and gateway initiation still reject the missing method before any charge or deposit. An authorized administrator must configure an active, base-currency method under Admin → Shop → Shipping methods; no price or free-shipping option is invented by the application. Saving an address from checkout is a separate authenticated POST and does not initiate payment. Digital-only checkout remains independent of shipping methods.
+
+
+### Per-order delivery instructions
+
+Checkout accepts optional delivery instructions of up to 1,000 characters for physical items. They are checked before either wallet checkout or gateway initiation and stored in each physical shipment's encrypted destination snapshot, not in the reusable address book. The existing saved gateway intent records the instructions encrypted and binds them into the same-session return guard; missing or changed evidence stops checkout without a new payment. Older intents without instructions remain compatible. Customer order, authorized shipment/order administration and checkout evidence display escaped instructions. Digital-only orders do not receive a shipment or instructions.
+
+Inline address save temporarily carries instructions in the session for the checkout redisplay; saving an address does not make the instructions part of that reusable address. Gateway fulfilment for physical carts still depends on the original return session.

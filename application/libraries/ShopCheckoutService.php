@@ -142,13 +142,15 @@ class ShopCheckoutService {
     }
 
     /** Compare the destination that was approved before payment. */
-    public static function shipping_address_fingerprint($address) {
+    public static function shipping_address_fingerprint($address, $instructions = '') {
         $address = (array)$address;
         $fields = array();
         foreach (array('full_name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country_code') as $key) {
             $fields[$key] = trim((string)($address[$key] ?? ''));
         }
         $fields['country_code'] = strtoupper($fields['country_code']);
+        // Keep the original fingerprint for older checkouts with no notes.
+        if ($instructions !== '') $fields['delivery_instructions'] = $instructions;
         return hash('sha256', json_encode($fields));
     }
 
@@ -173,12 +175,15 @@ class ShopCheckoutService {
 
         $shipping_address_id = null;
         $destination_expectation = null;
+        $instructions = '';
         $shipping_method = $view['shipping_method'] ?? null;
         if (!empty($view['has_physical'])) {
+            $instructions = ShippingAddressValidation::instructions($input['delivery_instructions'] ?? null);
+            if ($instructions === false) return $this->err('BAD_INSTRUCTIONS', 'Delivery instructions must be text of at most 1000 characters.');
             $addr = $this->resolve_shipping_address($user_id, $input);
             if (empty($addr['ok'])) return $addr;
             if ($expected_quote !== null && (!is_string($expected_address)
-                || !hash_equals($expected_address, self::shipping_address_fingerprint($addr['address'])))) {
+                || !hash_equals($expected_address, self::shipping_address_fingerprint($addr['address'], $instructions)))) {
                 return $this->err('ADDRESS_CHANGED', 'The delivery address changed after payment was started. Your funds remain in your wallet; review checkout before placing an order.');
             }
             $shipping_address_id = $addr['address']->id;
@@ -237,6 +242,7 @@ class ShopCheckoutService {
                 'quantity' => (int)$item->quantity,
                 'discount' => $line_discount,
                 'shipping_address_id' => $needs_shipping ? $shipping_address_id : null,
+                'delivery_instructions' => $needs_shipping ? $instructions : '',
                 'shipping_destination_expectation' => $needs_shipping ? $destination_expectation : null,
                 'shipping_method_id' => $needs_shipping && $shipping_method ? $shipping_method->id : null,
                 // This object can only be created by server-side PHP; a

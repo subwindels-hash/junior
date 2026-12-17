@@ -24,7 +24,7 @@ $refundable = in_array((string)$s->order_status, array('PAID', 'DELIVERED', 'DIS
     <p class="text-sm"><?=htmlspecialchars((string)$address->full_name)?><br><?=htmlspecialchars((string)$address->phone)?><br>
       <?=htmlspecialchars((string)$address->line1)?><?php if (!empty($address->line2)): ?>, <?=htmlspecialchars((string)$address->line2)?><?php endif; ?><br>
       <?=htmlspecialchars((string)$address->city)?><?php if (!empty($address->state)): ?>, <?=htmlspecialchars((string)$address->state)?><?php endif; ?> <?=htmlspecialchars((string)($address->postal_code ?? ''))?><br>
-      <?=htmlspecialchars((string)$address->country_code)?></p><?php endif; ?>
+      <?=htmlspecialchars((string)$address->country_code)?></p><?php if (!empty($address->delivery_instructions)): ?><p class="text-sm"><strong>Delivery instructions:</strong><br><?=nl2br(htmlspecialchars((string)$address->delivery_instructions))?></p><?php endif; ?><?php endif; ?>
     <p class="text-sm muted">Product: <?=htmlspecialchars((string)$s->listing_title)?></p>
     <?php if ($s->physical_sku): ?><p class="text-sm muted">SKU: <span class="mono"><?=htmlspecialchars($s->physical_sku)?></span><?php if ($s->weight_grams !== null): ?> · <?=number_format((int)$s->weight_grams)?> g<?php endif; ?><?php if ($s->length_cm !== null && $s->width_cm !== null && $s->height_cm !== null): ?> · <?=htmlspecialchars($s->length_cm)?> × <?=htmlspecialchars($s->width_cm)?> × <?=htmlspecialchars($s->height_cm)?> cm<?php endif; ?></p><?php endif; ?>
     <?php if ($s->shipping_method_name): ?><p class="text-sm muted">Method: <?=htmlspecialchars($s->shipping_method_name)?><?php if ($s->shipping_cost !== null): ?> · <?=marvy_money($s->shipping_cost)?><?php endif; ?></p><?php endif; ?>

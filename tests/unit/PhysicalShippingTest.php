@@ -259,6 +259,76 @@ class PhysicalShippingTest extends TestCase
         $this->assertStringContainsString('No payment will be started', $view);
     }
 
+    public function testDeliveryInstructionsAreEncryptedPerPhysicalOrderAndGuardedBeforePayment()
+    {
+        list($app, $buyer) = $this->app();
+        $one = $this->listing($app, 'First item');
+        $two = $this->listing($app, 'Second item');
+        $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
+        $this->assertTrue($app->cartservice->add($buyer->id, $two->public_id, 1)['ok']);
+        $now = gmdate('Y-m-d H:i:s');
+        $app->db->insert('marketplace_listings', array('public_id'=>'DIG00000000000000000000002',
+            'category'=>'DIGITAL_GOODS','title'=>'Digital guide','description'=>'Digital item',
+            'product_type'=>'DIGITAL','price'=>'500.00000000','currency'=>'NGN','promo_price'=>null,
+            'stock'=>5,'delivery_days'=>1,'status'=>'ACTIVE','created_at'=>$now,'updated_at'=>$now));
+        $this->assertTrue($app->cartservice->add($buyer->id, 'DIG00000000000000000000002', 1)['ok']);
+        $input = array('shipping_method'=>$app->__physical_checkout['method']->public_id,
+            'shipping_address_id'=>$app->__physical_checkout['address']->public_id,
+            'delivery_instructions'=>"Call first\nGate <west>", 'idempotency_key'=>'instructions-checkout-token');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        require_once self::$root.'/application/libraries/PaymentService.php';
+        $app->library('ShopCheckoutIntentService');
+        $reserved = $app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack');
+        $this->assertTrue($reserved['ok']);
+        $saved = $app->rows('shop_checkout_intents')[0];
+        $this->assertStringNotContainsString('Call first', $saved['snapshot_encrypted']);
+        $snap = json_decode($app->encryptionservice->open($saved['snapshot_encrypted']), true);
+        $this->assertSame($input['delivery_instructions'], $snap['checkout']['delivery_instructions']);
+        $changed = $input; $changed['delivery_instructions'] = 'Wrong destination instructions';
+        $before = $app->balance($buyer);
+        $refused = $app->shopcheckoutservice->checkout($buyer, $changed,
+            ShopCheckoutService::quote_fingerprint($quote['view']), $reserved['address_fingerprint']);
+        $this->assertFalse($refused['ok']);
+        $this->assertSame('ADDRESS_CHANGED', $refused['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $result = $app->shopcheckoutservice->checkout($buyer, $input,
+            ShopCheckoutService::quote_fingerprint($quote['view']), $reserved['address_fingerprint']);
+        $this->assertTrue($result['ok'], $result['error'] ?? '');
+        $this->assertCount(3, $result['orders']);
+        $physical = 0; $digital = 0;
+        foreach ($result['orders'] as $order) {
+            $shipment = $app->Shop_order_shipment_model->for_order($order->id);
+            if (!$shipment) { $digital++; continue; }
+            $physical++;
+            $this->assertSame($input['delivery_instructions'], $shipment->destination->delivery_instructions);
+            $this->assertStringNotContainsString('Call first', $shipment->address_snapshot_encrypted);
+        }
+        $this->assertSame(2, $physical);
+        $this->assertSame(1, $digital);
+    }
+
+    public function testInvalidInstructionsDoNotStartPhysicalCheckoutOrIntent()
+    {
+        list($app, $buyer) = $this->app();
+        $one = $this->listing($app);
+        $this->assertTrue($app->cartservice->add($buyer->id, $one->public_id, 1)['ok']);
+        $input = array('shipping_method'=>$app->__physical_checkout['method']->public_id,
+            'shipping_address_id'=>$app->__physical_checkout['address']->public_id,
+            'delivery_instructions'=>str_repeat('x', 1001), 'idempotency_key'=>'invalid-instructions-token');
+        $quote = $app->shopcheckoutservice->quote($buyer->id, $input);
+        require_once self::$root.'/application/libraries/PaymentService.php';
+        $app->library('ShopCheckoutIntentService');
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack')['ok']);
+        $before = $app->balance($buyer);
+        $this->assertSame('BAD_INSTRUCTIONS', $app->shopcheckoutservice->checkout($buyer, $input)['code']);
+        $this->assertSame($before, $app->balance($buyer));
+        $this->assertCount(0, $app->rows('marketplace_orders'));
+        $this->assertCount(0, $app->rows('shop_checkout_intents'));
+        $input['delivery_instructions'] = array('invalid');
+        $this->assertFalse($app->shopcheckoutintentservice->reserve($buyer, $quote['view'], $input, 'paystack')['ok']);
+        $this->assertSame('BAD_INSTRUCTIONS', $app->shopcheckoutservice->checkout($buyer, $input)['code']);
+    }
+
     public function testOneTimeAddressIsNotAddedToAddressBook()
     {
         list($app, $buyer) = $this->app();

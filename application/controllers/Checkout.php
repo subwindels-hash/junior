@@ -90,6 +90,7 @@ class Checkout extends MY_Controller {
             'current_user' => $user,
             'addresses' => $this->Shipping_address_model->for_user($user->id, self::ADDRESS_PER_PAGE),
             'selected_address' => (string)$this->session->flashdata('checkout_selected_address'),
+            'delivery_instructions' => (string)$this->session->flashdata('checkout_delivery_instructions'),
             'shipping_methods' => $this->Shipping_method_model->active_for_currency(marvy_base_currency()),
             'checkout_token' => bin2hex(random_bytes(16)),
             'payment_methods' => $methods,
@@ -188,6 +189,12 @@ class Checkout extends MY_Controller {
         if ($this->input->method(true) !== 'POST') show_404();
         $this->load->library('ShippingAddressService');
         $input = $this->input->post(null, true);
+        $instructions = ShippingAddressValidation::instructions(is_array($input) ? ($input['delivery_instructions'] ?? null) : null);
+        if ($instructions === false) {
+            $this->session->set_flashdata('error', 'Delivery instructions must be text of at most 1000 characters.');
+            return redirect('checkout');
+        }
+        $this->session->set_flashdata('checkout_delivery_instructions', $instructions);
         $result = $this->shippingaddressservice->save((int)$user->id, is_array($input) ? $input : array());
         if (!empty($result['ok'])) {
             $address = $this->Shipping_address_model->find_for_user((int)$result['id'], (int)$user->id);

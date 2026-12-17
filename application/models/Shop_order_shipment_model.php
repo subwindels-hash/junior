@@ -54,6 +54,7 @@ class Shop_order_shipment_model extends MY_Model {
             if (!is_array($destination)) $shipment->destination_invalid = true;
             else {
                 foreach ($fields as $field) if (!isset($destination[$field]) || !is_string($destination[$field])) $shipment->destination_invalid = true;
+                if (isset($destination['delivery_instructions']) && !is_string($destination['delivery_instructions'])) $shipment->destination_invalid = true;
                 if (!$shipment->destination_invalid) $shipment->destination = (object)$destination;
             }
             if ($shipment->destination_invalid) log_message('error', 'A shipment destination snapshot could not be verified.');

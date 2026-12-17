@@ -1091,10 +1091,13 @@ class MarketplaceService {
         }
         // Capture the destination now, before any payment is taken. Do not
         // read the mutable saved address again when presenting the order.
+        $instructions = ShippingAddressValidation::instructions($input['delivery_instructions'] ?? null);
+        if ($instructions === false) return $this->err('Delivery instructions must be text of at most 1000 characters.', 'BAD_INSTRUCTIONS');
         $destination = array();
         foreach (array('full_name', 'phone', 'line1', 'line2', 'city', 'state', 'postal_code', 'country_code') as $field) {
             $destination[$field] = (string)($address->$field ?? '');
         }
+        $destination['delivery_instructions'] = $instructions;
         try {
             $this->ci->load->library('EncryptionService');
             $json = json_encode($destination, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
