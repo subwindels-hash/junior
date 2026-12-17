@@ -10,10 +10,19 @@ class Digital_delivery_model extends MY_Model {
             ->get($this->table)->row();
     }
 
-    /** Every delivery granted for one marketplace order. */
+    /**
+     * Every delivery granted for one marketplace order, joined with the
+     * product so the buyer's order page can tell an external link from a
+     * stored file (the link lives on digital_products, not the delivery row).
+     * Extra columns ride alongside the delivery's own — callers of the raw
+     * delivery fields are unaffected.
+     */
     public function for_order($order_id) {
-        return $this->db->where('marketplace_order_id', (int)$order_id)
-            ->get($this->table)->result();
+        return $this->db->select('d.*, p.download_url', false)
+            ->from($this->table . ' d')
+            ->join('digital_products p', 'p.id = d.digital_product_id', 'left')
+            ->where('d.marketplace_order_id', (int)$order_id)
+            ->get()->result();
     }
 
     public function create(array $data) {

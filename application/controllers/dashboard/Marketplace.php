@@ -18,7 +18,7 @@ class Marketplace extends Auth_Controller {
         $this->load->model(array(
             'Marketplace_listing_model', 'Marketplace_order_model',
             'Marketplace_category_model', 'Wallet_model', 'Setting_model',
-            'Shop_order_shipment_model'
+            'Shop_order_shipment_model', 'Digital_delivery_model'
         ));
         // 'orders' stays reachable even when the module is switched off, so a
         // customer's existing escrow/order history and downloads never
@@ -201,6 +201,10 @@ class Marketplace extends Auth_Controller {
             'order' => $order,
             'shipment' => $this->Shop_order_shipment_model->for_order($order->id),
             'events' => $this->Marketplace_order_model->events($order->id),
+            // The digital delivery granted at payment time, so the buyer sees
+            // their download (or the external vendor link) on the page the
+            // checkout lands on — not only after a trip through My Downloads.
+            'digital' => $this->Digital_delivery_model->for_order($order->id),
             'plain' => $plain,
             'is_buyer' => true,
         ));

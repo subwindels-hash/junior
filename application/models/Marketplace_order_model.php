@@ -29,7 +29,7 @@ class Marketplace_order_model extends MY_Model {
 
     public function detail_public($public_id) {
         return $this->db
-            ->select('marketplace_orders.*, marketplace_listings.title AS listing_title, marketplace_listings.public_id AS listing_public_id, users.username AS buyer_username', false)
+            ->select('marketplace_orders.*, marketplace_listings.title AS listing_title, marketplace_listings.public_id AS listing_public_id, marketplace_listings.product_type AS product_type, users.username AS buyer_username', false)
             ->from($this->table)
             ->join('marketplace_listings', 'marketplace_listings.id = marketplace_orders.listing_id', 'left')
             ->join('users', 'users.id = marketplace_orders.buyer_id', 'left')
