@@ -270,6 +270,8 @@ class MarketplaceService {
                     return array('ok' => false, 'error' => 'Could not open marketplace escrow');
                 }
                 $order_model->record_event($order->id, $order->buyer_id, 'PURCHASED', 'PENDING', 'PAID');
+                $this->announce_status($order, 'order.paid',
+                    'Payment confirmed for order '.$this->po_of($order).' — the platform is preparing it now.');
 
                 // A physical shipment is part of the paid-order dispatch, not
                 // an afterthought in the cart controller. If its insert fails,
@@ -292,6 +294,8 @@ class MarketplaceService {
                             $order->id, $order->buyer_id, 'CANCELLED', 'PAID', 'CANCELLED',
                             'Shipping record could not be created'
                         );
+                        $this->announce_status($order, 'order.canceled',
+                            'Order '.$this->po_of($order).' was cancelled — the shipment record could not be created and any charge will be returned.');
                         $listing_model->restore_stock($listing->id, $quantity);
                         log_message('error', 'Marketplace shipment creation failed: '.$e->getMessage());
                         return array('ok' => false, 'error' => 'Could not create the shipment for this order');
@@ -338,6 +342,8 @@ class MarketplaceService {
                     $order_id, $buyer_id, 'CANCELLED', 'PENDING', 'CANCELLED',
                     $result['error'] ?? 'Marketplace checkout failed'
                 );
+                $this->announce_status($failed_order, 'order.canceled',
+                    'Order '.$this->po_of($failed_order).' was cancelled — '.($result['error'] ?? 'the checkout did not complete').'.');
             }
         }
         if (!empty($result['transaction'])) {
@@ -380,7 +386,10 @@ class MarketplaceService {
         $this->ci->Marketplace_order_model->record_event($order->id, $actor_id, 'DELIVERED', 'PAID', 'DELIVERED');
         $this->audit($actor_id, 'marketplace.order.deliver', 'marketplace_order', $public_id,
             array('status' => 'PAID'), array('status' => 'DELIVERED', 'release_due_at' => $due));
-        return array('ok' => true, 'order' => $this->ci->Marketplace_order_model->find_id($order->id));
+        $fresh = $this->ci->Marketplace_order_model->find_id($order->id);
+        $this->announce_status($fresh, 'order.delivered',
+            'Order '.$this->po_of($fresh).' has been delivered.');
+        return array('ok' => true, 'order' => $fresh);
     }
 
     /** Audited access to plaintext fulfilment; corrupt ciphertext is never returned. */
@@ -427,6 +436,153 @@ class MarketplaceService {
         $this->audit($buyer_id, 'marketplace.order.dispute', 'marketplace_order', $public_id,
             array('status' => 'DELIVERED'), array('status' => 'DISPUTED'));
         return array('ok' => true, 'order' => $this->ci->Marketplace_order_model->find_id($order->id));
+    }
+
+    /**
+     * Admin: freeze a paid or delivered order for review — payment
+     * verification, a stock question, an investigation. The hold is a status
+     * like any other (compare-and-set transition, one event carrying the
+     * reason, one audit row) and it is purely the platform's own state: it
+     * touches neither the payment nor the ledger, and it releases nothing.
+     *
+     * While held: auto-release, buyer acceptance and the abandonment sweep
+     * all stand down. Refunds stay available — a hold is not a pardon, and
+     * staff must be able to resolve a held order by returning the money.
+     *
+     * Reason is mandatory: every administrative override answers "why?" in
+     * the order's own history or it does not happen.
+     */
+    public function hold($order, $actor_id, $reason) {
+        if (!$order) return $this->err('Order not found', 'NOT_FOUND');
+        if (!in_array($order->status, array('PAID', 'DELIVERED'), true)) {
+            return $this->err('Only a paid or delivered order can be put on hold', 'BAD_STATE');
+        }
+        $reason = trim((string) $reason);
+        if (mb_strlen($reason) < 3 || mb_strlen($reason) > 500) {
+            return $this->err('Give a reason for the hold (3 to 500 characters)', 'BAD_REASON');
+        }
+        if (!$this->ci->db->trans_begin()) return $this->err('Hold transaction could not start', 'DB_ERROR');
+        $from = $order->status;
+        try {
+            // The due time goes with the status change, exactly as a dispute
+            // clears it: a held order must be visibly not-auto-releasable,
+            // not merely skipped when the cron knocks.
+            if (!$this->ci->Marketplace_order_model->transition($order->id, $from, 'ON_HOLD', array(
+                'release_due_at' => null,
+            ))) {
+                $this->ci->db->trans_rollback();
+                return $this->err('Order state changed before the hold was applied', 'CONFLICT');
+            }
+            $this->ci->Marketplace_order_model->record_event(
+                $order->id, $actor_id, 'ON_HOLD', $from, 'ON_HOLD', $reason
+            );
+            if ($this->ci->db->trans_status() === false || !$this->ci->db->trans_commit()) {
+                $this->ci->db->trans_rollback();
+                return $this->err('Hold could not be committed', 'DB_ERROR');
+            }
+        } catch (Throwable $e) {
+            $this->ci->db->trans_rollback();
+            log_message('error', 'Marketplace hold failed: '.$e->getMessage());
+            return $this->err('Hold could not be applied', 'DB_ERROR');
+        }
+        $fresh = $this->ci->Marketplace_order_model->find_id($order->id);
+        $this->audit($actor_id, 'marketplace.order.hold', 'marketplace_order', $order->public_id,
+            array('status' => $from), array('status' => 'ON_HOLD', 'reason' => $reason));
+        $this->announce_status($fresh, 'order.on_hold',
+            'Order '.$this->po_of($fresh).' is on hold for review: '.$reason);
+        return array('ok' => true, 'order' => $fresh);
+    }
+
+    /**
+     * Admin: let a held order continue from where it was frozen. The
+     * origin status comes from the order's own event history — the hold
+     * event's from_status — so "held from delivered" returns to delivered
+     * with a fresh auto-release window, and "held from paid" returns to
+     * paid, without a column that could drift out of step with the events.
+     */
+    public function release_hold($order, $actor_id, $note = null) {
+        if (!$order) return $this->err('Order not found', 'NOT_FOUND');
+        if ($order->status !== 'ON_HOLD') return $this->err('This order is not on hold', 'BAD_STATE');
+        $back = $this->ci->Marketplace_order_model->last_hold_from($order->id);
+        if (!in_array($back, array('PAID', 'DELIVERED'), true)) $back = 'PAID';
+
+        $fields = array();
+        if ($back === 'DELIVERED') {
+            // hold() cleared the due time; a delivered order gets its
+            // auto-release window back so releasing the hold cannot leave
+            // the order stranded with no cron path home.
+            $hours = max(1, min(720, (int) $this->ci->Setting_model->get(
+                'marketplace_auto_release_hours', self::DEFAULT_AUTO_RELEASE_HOURS)));
+            $fields['release_due_at'] = gmdate('Y-m-d H:i:s', time() + ($hours * 3600));
+        }
+        if (!$this->ci->db->trans_begin()) return $this->err('Hold release could not start', 'DB_ERROR');
+        try {
+            if (!$this->ci->Marketplace_order_model->transition($order->id, 'ON_HOLD', $back, $fields)) {
+                $this->ci->db->trans_rollback();
+                return $this->err('Order state changed before the hold was released', 'CONFLICT');
+            }
+            $this->ci->Marketplace_order_model->record_event(
+                $order->id, $actor_id, 'HOLD_RELEASED', 'ON_HOLD', $back,
+                $note !== null && trim((string) $note) !== '' ? trim((string) $note) : null
+            );
+            if ($this->ci->db->trans_status() === false || !$this->ci->db->trans_commit()) {
+                $this->ci->db->trans_rollback();
+                return $this->err('Hold release could not be committed', 'DB_ERROR');
+            }
+        } catch (Throwable $e) {
+            $this->ci->db->trans_rollback();
+            log_message('error', 'Marketplace hold release failed: '.$e->getMessage());
+            return $this->err('Hold release could not be completed', 'DB_ERROR');
+        }
+        $fresh = $this->ci->Marketplace_order_model->find_id($order->id);
+        $this->audit($actor_id, 'marketplace.order.release_hold', 'marketplace_order', $order->public_id,
+            array('status' => 'ON_HOLD'), array('status' => $back));
+        $this->announce_status($fresh, 'order.hold_released',
+            'Order '.$this->po_of($fresh).' is moving again.');
+        return array('ok' => true, 'order' => $fresh);
+    }
+
+    /**
+     * Tell the buyer a status change happened, through the existing
+     * NotificationService — which owns per-user preferences and the email
+     * half for the events that have seeded templates (completed, partial).
+     * Never throws: a notification must not be able to fail a money
+     * movement, so every failure is logged and swallowed the same way
+     * ShopDeliveryService::announce_delivery does it.
+     */
+    private function announce_status($order, $event, $body, array $email_vars = array()) {
+        try {
+            if (!$order || empty($order->buyer_id)) return;
+            $listing = $this->ci->db->where('id', (int) $order->listing_id)
+                ->get('marketplace_listings')->row();
+            $this->ci->load->library('NotificationService');
+            $this->ci->notificationservice->notify(
+                (int) $order->buyer_id,
+                $event,
+                $body,
+                array(
+                    'order' => (string) $order->public_id,
+                    'po'    => (string) $this->po_of($order),
+                ),
+                array_merge(array(
+                    // Vars the seeded order.completed / order.partial email
+                    // templates read; harmless for the in-app-only events.
+                    'order_id'     => (string) $order->public_id,
+                    'service_name' => $listing ? $listing->title : 'Marketplace order',
+                    'quantity'     => (string) (int) $order->quantity,
+                    'charge'       => marvy_money($order->gross_amount,
+                        isset($order->currency) && $order->currency ? $order->currency : marvy_base_currency()),
+                ), $email_vars)
+            );
+        } catch (Throwable $e) {
+            log_message('error', 'marketplace order notice failed: '.$e->getMessage());
+        }
+    }
+
+    /** The number a human quotes: PO-… when present, else the public id. */
+    private function po_of($order) {
+        $po = isset($order->po_number) ? trim((string) $order->po_number) : '';
+        return $po !== '' ? $po : (string) $order->public_id;
     }
 
     /**
@@ -509,7 +665,10 @@ class MarketplaceService {
 
         $this->audit($actor_id, 'marketplace.order.release', 'marketplace_order', $order->public_id,
             array('status' => $from), array('status' => 'COMPLETED', 'source' => $source));
-        return array('ok' => true, 'order' => $this->ci->Marketplace_order_model->find_id($order->id));
+        $fresh = $this->ci->Marketplace_order_model->find_id($order->id);
+        $this->announce_status($fresh, 'order.completed',
+            'Order '.$this->po_of($fresh).' is complete. Thank you!');
+        return array('ok' => true, 'order' => $fresh);
     }
 
     /**
@@ -557,7 +716,10 @@ class MarketplaceService {
             return $this->err('Released escrow cannot be refunded — use a wallet adjustment',
                 'ALREADY_RELEASED');
         }
-        if (!in_array($order->status, array('PAID', 'DELIVERED', 'DISPUTED', 'PARTIALLY_REFUNDED'), true)) {
+        // ON_HOLD joins the refundable states for the same reason as in
+        // refund(): a held order may legitimately be resolved by returning
+        // part of the money.
+        if (!in_array($order->status, array('PAID', 'DELIVERED', 'DISPUTED', 'PARTIALLY_REFUNDED', 'ON_HOLD'), true)) {
             return $this->err('This order cannot be refunded', 'BAD_STATE');
         }
         // A physical parcel that is not yet delivered cannot be part-refunded.
@@ -670,9 +832,17 @@ class MarketplaceService {
             array('status' => 'PARTIALLY_REFUNDED', 'refunded' => $target,
                   'amount' => $amount, 'restocked' => $restock, 'reason' => $reason));
 
+        $fresh = $this->ci->Marketplace_order_model->find_id($order->id);
+        $this->announce_status($fresh, 'order.partial',
+            'Part of order '.$this->po_of($fresh).' ('.$amount.') has been refunded to your wallet.',
+            array(
+                'remains'      => (string) max(0, (int) $order->quantity
+                    - (int) (isset($fresh->refunded_quantity) ? $fresh->refunded_quantity : 0)),
+                'refund_amount' => $amount,
+            ));
         return array('ok' => true, 'refunded' => $amount, 'refunded_total' => $target,
                      'remaining' => bcsub($remaining, $amount, 8),
-                     'order' => $this->ci->Marketplace_order_model->find_id($order->id));
+                     'order' => $fresh);
     }
 
     /** How much of this order could still be returned to the buyer. */
@@ -686,7 +856,11 @@ class MarketplaceService {
     /** Admin dispute resolution in the buyer's favour. */
     public function refund($order, $actor_id, $reason, $restock = null) {
         if (!$order) return $this->err('Order not found', 'NOT_FOUND');
-        if (!in_array($order->status, array('PAID', 'DELIVERED', 'DISPUTED', 'PARTIALLY_REFUNDED'), true)) {
+        // ON_HOLD is in the list on purpose: a hold is the platform's own
+        // review state, and refunding a held order is a legitimate way out of
+        // it. The abandonment sweep is kept away from held orders separately,
+        // in CronWorkers::recover_marketplace.
+        if (!in_array($order->status, array('PAID', 'DELIVERED', 'DISPUTED', 'PARTIALLY_REFUNDED', 'ON_HOLD'), true)) {
             return $this->err('This order cannot be refunded', 'BAD_STATE');
         }
         if ($order->released_at) {
@@ -774,8 +948,11 @@ class MarketplaceService {
 
         $this->audit($actor_id, 'marketplace.order.refund', 'marketplace_order', $order->public_id,
             array('status' => $from), array('status' => 'REFUNDED', 'amount' => $order->gross_amount));
+        $fresh = $this->ci->Marketplace_order_model->find_id($order->id);
+        $this->announce_status($fresh, 'order.refunded',
+            'Order '.$this->po_of($fresh).' has been refunded in full.');
         return array('ok' => true, 'refunded' => $res['refunded'] ?? $order->gross_amount,
-            'order' => $this->ci->Marketplace_order_model->find_id($order->id));
+            'order' => $fresh);
     }
 
     public function moderate_listing($public_id, $status, $actor_id, $note = null) {

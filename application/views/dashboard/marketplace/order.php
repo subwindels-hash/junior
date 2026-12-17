@@ -1,13 +1,18 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed');
 $csrf = '<input type="hidden" name="'.htmlspecialchars($this->security->get_csrf_token_name()).'" value="'.htmlspecialchars($this->security->get_csrf_hash()).'">';
 ?>
-<div class="row justify-between mb-4"><a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/marketplace/orders')?>">← My purchases</a><span class="badge badge-default"><?=htmlspecialchars($order->status)?></span></div>
+<div class="row justify-between mb-4"><a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/marketplace/orders')?>">← My purchases</a><div class="row" style="gap:.4rem"><a class="btn btn-secondary btn-sm" href="<?=site_url('dashboard/marketplace/orders/'.$order->public_id.'/receipt')?>">Receipt</a><span class="badge badge-default"><?=htmlspecialchars($order->status)?></span></div></div>
 <div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:1rem">
 <div>
   <div class="card mb-4">
     <h2 class="card-title"><?=htmlspecialchars((string)$order->listing_title)?></h2>
-    <dl class="text-sm" style="display:grid;grid-template-columns:10rem 1fr;gap:.6rem"><dt class="muted">Order</dt><dd class="mono"><?=htmlspecialchars($order->public_id)?></dd><dt class="muted">Buyer</dt><dd><?=htmlspecialchars((string)$order->buyer_username)?></dd><dt class="muted">Quantity</dt><dd><?=(int)$order->quantity?></dd><dt class="muted">Unit price</dt><dd><?=marvy_money($order->unit_price, $order->currency ?? marvy_base_currency())?></dd><?php if (bccomp((string)($order->shipping_cost ?? '0'), '0', 8) > 0): ?><dt class="muted">Shipping</dt><dd><?=marvy_money($order->shipping_cost, $order->currency ?? marvy_base_currency())?></dd><?php endif; ?><dt class="muted">Gross</dt><dd><?=marvy_money($order->gross_amount, $order->currency ?? marvy_base_currency())?></dd><dt class="muted">Ordered</dt><dd><?=htmlspecialchars($order->created_at)?></dd><?php if ($order->delivered_at): ?><dt class="muted">Delivered</dt><dd><?=htmlspecialchars($order->delivered_at)?></dd><?php endif; ?><?php if ($order->release_due_at): ?><dt class="muted">Auto-release</dt><dd><?=htmlspecialchars($order->release_due_at)?> UTC</dd><?php endif; ?></dl>
+    <dl class="text-sm" style="display:grid;grid-template-columns:10rem 1fr;gap:.6rem"><dt class="muted">Purchase order</dt><dd class="mono"><strong><?=htmlspecialchars((string)($order->po_number ?: $order->public_id))?></strong></dd><dt class="muted">Order</dt><dd class="mono"><?=htmlspecialchars($order->public_id)?></dd><dt class="muted">Buyer</dt><dd><?=htmlspecialchars((string)$order->buyer_username)?></dd><dt class="muted">Quantity</dt><dd><?=(int)$order->quantity?></dd><dt class="muted">Unit price</dt><dd><?=marvy_money($order->unit_price, $order->currency ?? marvy_base_currency())?></dd><?php if (bccomp((string)($order->shipping_cost ?? '0'), '0', 8) > 0): ?><dt class="muted">Shipping</dt><dd><?=marvy_money($order->shipping_cost, $order->currency ?? marvy_base_currency())?></dd><?php endif; ?><dt class="muted">Gross</dt><dd><?=marvy_money($order->gross_amount, $order->currency ?? marvy_base_currency())?></dd><dt class="muted">Ordered</dt><dd><?=htmlspecialchars($order->created_at)?></dd><?php if ($order->delivered_at): ?><dt class="muted">Delivered</dt><dd><?=htmlspecialchars($order->delivered_at)?></dd><?php endif; ?><?php if ($order->release_due_at): ?><dt class="muted">Auto-release</dt><dd><?=htmlspecialchars($order->release_due_at)?> UTC</dd><?php endif; ?></dl>
   </div>
+  <?php $this->load->view('partials/order_status_axes', array(
+      'order' => $order, 'payment_status' => $payment_status, 'fulfilment_status' => $fulfilment_status)); ?>
+  <?php if ($order->status === 'ON_HOLD'): ?>
+  <div class="alert alert-warning mb-4"><strong>Order on hold.</strong> Staff are reviewing this order<?=!empty($hold_reason) ? ': '.nl2br(htmlspecialchars($hold_reason)) : '.'?> Nothing has been charged or refunded extra — you will be notified the moment it moves.</div>
+  <?php endif; ?>
   <?php if (!empty($digital)): ?>
   <div class="card mb-4">
     <h3 class="card-title">Your digital purchase</h3>

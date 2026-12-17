@@ -334,6 +334,185 @@ class MarketplaceTest extends TestCase
         $this->assertSame('CANCELLED', end($events)->event_type);
     }
 
+    public function testEveryOrderGetsAPurchaseOrderNumberAndThreeStatusAxes()
+    {
+        list($app, $buyer) = $this->app();
+        $res = $this->purchase($app, $buyer, array('quantity' => 1));
+        $this->assertTrue($res['ok'], $res['error'] ?? '');
+        $stored = $app->Marketplace_order_model->find_id($res['order']->id);
+
+        $this->assertSame(1, preg_match('/^PO-\d{4}-\d{6}$/', (string) $stored->po_number),
+            'the purchase order number has the PO-YYYY-NNNNNN shape');
+        $this->assertSame(
+            sprintf('PO-%s-%06d', gmdate('Y', strtotime($stored->created_at.' UTC')), (int) $stored->id),
+            $stored->po_number,
+            'the number derives from the order id, so two orders can never share one'
+        );
+
+        // Payment axis — answered by the money, never by the goods.
+        $this->assertSame('PAID', Marketplace_order_model::payment_status($stored));
+        $this->assertSame('UNPAID', Marketplace_order_model::payment_status(
+            (object) array('status' => 'PENDING', 'gross_amount' => '100', 'refunded_amount' => null)));
+        $this->assertSame('FAILED', Marketplace_order_model::payment_status(
+            (object) array('status' => 'CANCELLED', 'gross_amount' => '100',
+                           'refunded_amount' => null, 'payment_status' => 'FAILED')));
+        $this->assertSame('PARTIALLY_REFUNDED', Marketplace_order_model::payment_status(
+            (object) array('status' => 'PARTIALLY_REFUNDED', 'gross_amount' => '100',
+                           'refunded_amount' => '40', 'payment_status' => 'SUCCESSFUL')));
+        $this->assertSame('REFUNDED', Marketplace_order_model::payment_status(
+            (object) array('status' => 'REFUNDED', 'gross_amount' => '100',
+                           'refunded_amount' => '100', 'payment_status' => 'REFUNDED')));
+
+        // Fulfilment axis — answered by the goods, independent of both.
+        $this->assertSame('UNFULFILLED', Marketplace_order_model::fulfilment_status($stored, null, array()));
+        $this->assertSame('FULFILLED', Marketplace_order_model::fulfilment_status($stored, null,
+            array((object) array('revoked' => 0))));
+        $this->assertSame('REVOKED', Marketplace_order_model::fulfilment_status($stored, null,
+            array((object) array('revoked' => 1))));
+        $this->assertSame('SHIPPED', Marketplace_order_model::fulfilment_status($stored,
+            (object) array('status' => 'SHIPPED'), array()));
+        $this->assertSame('DELIVERED', Marketplace_order_model::fulfilment_status(
+            (object) array('status' => 'DELIVERED'), null, array()));
+
+        // The buyer was told the money landed, and the list shows the number
+        // the receipt prints.
+        $this->assertNotEmpty(array_filter($app->rows('notifications'), function ($row) {
+            return $row['type'] === 'order.paid';
+        }));
+        $rows = $app->Marketplace_order_model->for_user($buyer->id, 10, 0);
+        $this->assertCount(1, $rows);
+        $this->assertSame($stored->po_number, $rows[0]->po_number);
+        $this->assertSame('PAID', Marketplace_order_model::payment_status($rows[0]));
+        // The status filter narrows without losing the row it should keep.
+        $this->assertCount(1, $app->Marketplace_order_model->for_user($buyer->id, 10, 0, 'PAID'));
+        $this->assertCount(0, $app->Marketplace_order_model->for_user($buyer->id, 10, 0, 'CANCELLED'));
+    }
+
+    public function testHoldFreezesEscrowAndReleaseReturnsTheOrderHome()
+    {
+        list($app, $buyer, $admin) = $this->app();
+        $bought = $this->purchase($app, $buyer, array('quantity' => 1));
+        $this->assertTrue($bought['ok'], $bought['error'] ?? '');
+        $delivered = $this->deliver($app, $admin, $bought['order']->public_id,
+            'Payload delivered before the review started');
+        $this->assertTrue($delivered['ok'], $delivered['error'] ?? '');
+        $order = $app->Marketplace_order_model->find_id($bought['order']->id);
+
+        // An override that cannot say why does not happen.
+        $noReason = $app->marketplaceservice->hold($order, $admin->id, 'x');
+        $this->assertFalse($noReason['ok']);
+        $this->assertSame('BAD_REASON', $noReason['code']);
+        $this->assertSame('DELIVERED', $app->Marketplace_order_model->find_id($order->id)->status);
+
+        $held = $app->marketplaceservice->hold($order, $admin->id, 'Payment verification review');
+        $this->assertTrue($held['ok'], $held['error'] ?? '');
+        $this->assertSame('ON_HOLD', $held['order']->status);
+        $this->assertNull($held['order']->release_due_at, 'a held order must not be auto-releasable');
+        $this->assertNotEmpty(array_filter($app->rows('notifications'), function ($row) {
+            return $row['type'] === 'order.on_hold';
+        }));
+        $this->assertNotEmpty(array_filter($app->rows('audit_logs'), function ($row) {
+            return $row['action'] === 'marketplace.order.hold';
+        }));
+
+        // While held: the buyer cannot accept, and the release cron finds nothing.
+        $accept = $app->marketplaceservice->accept($buyer, $order->public_id);
+        $this->assertFalse($accept['ok']);
+        $app->library('CronWorkers');
+        $sweep = $app->cronworkers->marketplace_release(100);
+        $this->assertSame(0, $sweep['processed']);
+
+        // The abandonment sweep must not resolve a hold behind the reviewer's
+        // back: age the escrow past every window and run it for real.
+        $app->Service_transaction_model->update_fields($order->service_transaction_id, array(
+            'created_at' => gmdate('Y-m-d H:i:s', time() - (40 * 24 * 3600)),
+        ));
+        $app->cronworkers->service_recovery(10);
+        $this->assertSame('ON_HOLD', $app->Marketplace_order_model->find_id($order->id)->status,
+            'a 40-day-old held order is still held — staff are reviewing it');
+        $this->assertSame('9000.00000000', $app->balance($buyer),
+            'the sweep moved no money: the charge is still in escrow, exactly where it was');
+
+        // Release returns it to where it was frozen — delivered, window back.
+        // (Fresh row, like every service entry point: the passed-in object
+        // still says DELIVERED from before the hold.)
+        $back = $app->marketplaceservice->release_hold(
+            $app->Marketplace_order_model->find_id($order->id), $admin->id, 'payment verified'
+        );
+        $this->assertTrue($back['ok'], $back['error'] ?? '');
+        $this->assertSame('DELIVERED', $back['order']->status);
+        $this->assertNotNull($back['order']->release_due_at,
+            'releasing a delivered order restores its auto-release window');
+        $this->assertNotEmpty(array_filter($app->rows('notifications'), function ($row) {
+            return $row['type'] === 'order.hold_released';
+        }));
+        $timeline = array_values(array_filter($app->rows('marketplace_order_events'), function ($row) {
+            return $row['event_type'] === 'HOLD_RELEASED';
+        }));
+        $this->assertCount(1, $timeline);
+        $this->assertSame('ON_HOLD', $timeline[0]['from_status']);
+        $this->assertSame('DELIVERED', $timeline[0]['to_status']);
+        $this->assertSame('payment verified', $timeline[0]['note']);
+
+        // Acceptance works again: the hold neither completed nor cancelled
+        // anything, and completion still moves no money.
+        $accepted = $app->marketplaceservice->accept($buyer, $order->public_id);
+        $this->assertTrue($accepted['ok'], $accepted['error'] ?? '');
+        $this->assertSame('COMPLETED', $accepted['order']->status);
+        $this->assertSame('9000.00000000', $app->balance($buyer));
+        $this->assertNotEmpty(array_filter($app->rows('notifications'), function ($row) {
+            return $row['type'] === 'order.completed';
+        }));
+        list($debits, $credits) = $app->ledger_is_balanced();
+        $this->assertSame($debits, $credits);
+    }
+
+    public function testRefundsWorkWhileHeldAndKeepThePaymentAxisHonest()
+    {
+        list($app, $buyer, $admin) = $this->app();
+        $bought = $this->purchase($app, $buyer, array('quantity' => 1));
+        $this->assertTrue($bought['ok'], $bought['error'] ?? '');
+        $order = $app->Marketplace_order_model->find_id($bought['order']->id);
+        $held = $app->marketplaceservice->hold($order, $admin->id, 'Fraud review pending');
+        $this->assertTrue($held['ok'], $held['error'] ?? '');
+
+        // A hold is not a pardon: staff can still resolve by returning the
+        // money, and the payment axis says so without touching fulfilment.
+        $refund = $app->marketplaceservice->refund(
+            $app->Marketplace_order_model->find_id($order->id), $admin->id,
+            'Could not verify the payment.'
+        );
+        $this->assertTrue($refund['ok'], $refund['error'] ?? '');
+        $this->assertSame('REFUNDED', $refund['order']->status);
+        $this->assertSame('REFUNDED', Marketplace_order_model::payment_status($refund['order']));
+        $this->assertSame('10000.00000000', $app->balance($buyer));
+        $this->assertNotEmpty(array_filter($app->rows('notifications'), function ($row) {
+            return $row['type'] === 'order.refunded';
+        }));
+
+        // Part refunds open from a hold too — the ceiling rules still apply.
+        $second = $this->purchase($app, $buyer, array(
+            'quantity' => 1, 'idempotency_key' => 'marketplace-test-purchase-partial',
+        ));
+        $this->assertTrue($second['ok'], $second['error'] ?? '');
+        $secondOrder = $app->Marketplace_order_model->find_id($second['order']->id);
+        $this->assertTrue($app->marketplaceservice
+            ->hold($secondOrder, $admin->id, 'Second review')['ok']);
+        $partial = $app->marketplaceservice->refund_partial(
+            $app->Marketplace_order_model->find_id($secondOrder->id),
+            '500', $admin->id, 'Half of it never arrived', 0
+        );
+        $this->assertTrue($partial['ok'], $partial['error'] ?? '');
+        $this->assertSame('PARTIALLY_REFUNDED', $partial['order']->status);
+        $this->assertSame('PARTIALLY_REFUNDED',
+            Marketplace_order_model::payment_status($partial['order']));
+        $this->assertNotEmpty(array_filter($app->rows('notifications'), function ($row) {
+            return $row['type'] === 'order.partial';
+        }));
+        list($debits, $credits) = $app->ledger_is_balanced();
+        $this->assertSame($debits, $credits);
+    }
+
     public function testThereIsNoVendorFeatureAnywhere()
     {
         list($app) = $this->app();
@@ -659,9 +838,23 @@ class MarketplaceTest extends TestCase
     {
         $routes = file_get_contents(self::$root.'/application/config/routes.php');
         foreach (array('dashboard/marketplace', 'dashboard/marketplace/orders/(:any)/dispute',
-                       'admin/marketplace/orders/(:any)/resolve') as $route) {
+                       'dashboard/marketplace/orders/(:any)/receipt',
+                       'admin/marketplace/orders/(:any)/resolve',
+                       'admin/marketplace/orders/(:any)/hold',
+                       'admin/marketplace/orders/(:any)/release-hold') as $route) {
             $this->assertStringContainsString($route, $routes);
         }
+        // The hold endpoints are POST-only and gated on the operations
+        // permission — an override anyone can GET is not an override.
+        $admin = file_get_contents(self::$root.'/application/controllers/admin/Marketplace.php');
+        $this->assertMatchesRegularExpression(
+            '/function hold\(\$public_id\) \{\s*\$this->post_only\(\);\s*\$this->require_perm\(.marketplace.manage.\)/',
+            $admin
+        );
+        $this->assertMatchesRegularExpression(
+            '/function release_hold\(\$public_id\) \{\s*\$this->post_only\(\);\s*\$this->require_perm\(.marketplace.manage.\)/',
+            $admin
+        );
         $layout = ShellSource::app(self::$root);
         $this->assertStringContainsString("'dashboard/marketplace'", $layout);
         $this->assertStringContainsString("'admin/marketplace'", $layout);

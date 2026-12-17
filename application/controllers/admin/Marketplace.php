@@ -18,7 +18,8 @@ class Marketplace extends Admin_Controller {
         $this->load->library(array('MarketplaceService', 'MediaService'));
         $this->load->model(array(
             'Marketplace_listing_model',
-            'Marketplace_order_model', 'Marketplace_category_model', 'Shop_order_shipment_model', 'Audit_log_model', 'Currency_model'
+            'Marketplace_order_model', 'Marketplace_category_model', 'Shop_order_shipment_model', 'Audit_log_model', 'Currency_model',
+            'Digital_delivery_model'
         ));
     }
 
@@ -28,6 +29,7 @@ class Marketplace extends Admin_Controller {
         $page = max(1, (int)$this->input->get('page'));
         $filters = array(
             'status' => strtoupper((string)$this->input->get('status', true)),
+            'payment' => strtoupper((string)$this->input->get('payment', true)),
             'search' => $this->input->get('q', true),
         );
         $offset = ($page - 1) * self::PER_PAGE;
@@ -478,6 +480,37 @@ class Marketplace extends Admin_Controller {
         $this->render_order($this->Marketplace_order_model->detail_public($public_id), $res['delivery']);
     }
 
+    /**
+     * Place a paid or delivered order on hold — the admin's own review
+     * freeze. Backed by marketplace.manage (it is an operations action, not
+     * an escrow resolution), POST-only, reason mandatory, audited by the
+     * service, and it never touches the payment.
+     */
+    public function hold($public_id) {
+        $this->post_only();
+        $this->require_perm('marketplace.manage');
+        $order = $this->Marketplace_order_model->find_public($public_id);
+        if (!$order) show_404();
+        $res = $this->marketplaceservice->hold(
+            $order, $this->current_user->id, $this->input->post('reason', true)
+        );
+        $this->flash_result($res, 'Order placed on hold.');
+        redirect('admin/marketplace/orders/'.$public_id);
+    }
+
+    /** Let a held order continue from where it was frozen. */
+    public function release_hold($public_id) {
+        $this->post_only();
+        $this->require_perm('marketplace.manage');
+        $order = $this->Marketplace_order_model->find_public($public_id);
+        if (!$order) show_404();
+        $res = $this->marketplaceservice->release_hold(
+            $order, $this->current_user->id, $this->input->post('note', true)
+        );
+        $this->flash_result($res, 'Hold released; the order continues.');
+        redirect('admin/marketplace/orders/'.$public_id);
+    }
+
     public function resolve($public_id) {
         $this->post_only();
         $this->require_perm('marketplace.resolve');
@@ -550,11 +583,23 @@ class Marketplace extends Admin_Controller {
     }
 
     private function render_order($order, $plain) {
+        $shipment = $this->Shop_order_shipment_model->for_order($order->id);
+        $digital = $this->Digital_delivery_model->for_order($order->id);
+        $events = $this->Marketplace_order_model->events($order->id);
+        $hold_reason = null;
+        if ($order->status === 'ON_HOLD') {
+            for ($i = count($events) - 1; $i >= 0; $i--) {
+                if ($events[$i]->to_status === 'ON_HOLD') { $hold_reason = $events[$i]->note; break; }
+            }
+        }
         $this->view('order', 'Marketplace order', array(
             'order' => $order,
-            'shipment' => $this->Shop_order_shipment_model->for_order($order->id),
-            'events' => $this->Marketplace_order_model->events($order->id),
+            'shipment' => $shipment,
+            'events' => $events,
             'plain' => $plain,
+            'payment_status' => Marketplace_order_model::payment_status($order),
+            'fulfilment_status' => Marketplace_order_model::fulfilment_status($order, $shipment, $digital),
+            'hold_reason' => $hold_reason,
             // What is still returnable, computed once by the service that
             // enforces the ceiling — the screen must never show a figure the
             // refund would refuse.

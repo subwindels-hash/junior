@@ -148,8 +148,36 @@ class Marketplace extends Auth_Controller {
     }
 
     public function orders() {
+        // Filter chips: only a status the vocabulary actually knows is
+        // honoured — anything else falls back to the full list rather than
+        // silently rendering an empty page the buyer cannot explain.
+        $known = array('PENDING', 'PAID', 'ON_HOLD', 'DELIVERED', 'DISPUTED',
+                       'COMPLETED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'CANCELLED');
+        $status = strtoupper((string) $this->input->get('status', true));
+        if (!in_array($status, $known, true)) $status = null;
         $this->view('orders', 'Marketplace orders', array(
-            'orders' => $this->Marketplace_order_model->for_user($this->current_user->id, 50, 0),
+            'orders' => $this->Marketplace_order_model->for_user($this->current_user->id, 50, 0, $status),
+            'filter_status' => $status,
+            'known_statuses' => $known,
+        ));
+    }
+
+    /**
+     * The buyer's receipt: printable purchase order with the PO number, the
+     * money split and the status axes side by side. No PDF engine exists in
+     * this stack (and none may be added casually), so the page is plain
+     * HTML with a print button — the browser's own "Save as PDF" is the
+     * download path, exactly as on the rest of the dashboard.
+     */
+    public function receipt($public_id) {
+        $order = $this->owned_order($public_id);
+        $shipment = $this->Shop_order_shipment_model->for_order($order->id);
+        $digital = $this->Digital_delivery_model->for_order($order->id);
+        $this->view('receipt', 'Purchase receipt', array(
+            'order' => $order,
+            'events' => $this->Marketplace_order_model->events($order->id),
+            'payment_status' => Marketplace_order_model::payment_status($order),
+            'fulfilment_status' => Marketplace_order_model::fulfilment_status($order, $shipment, $digital),
         ));
     }
 
@@ -197,14 +225,30 @@ class Marketplace extends Auth_Controller {
     }
 
     private function render_order($order, $plain) {
+        $shipment = $this->Shop_order_shipment_model->for_order($order->id);
+        $digital = $this->Digital_delivery_model->for_order($order->id);
+        $events = $this->Marketplace_order_model->events($order->id);
+        // The reason the order is frozen, taken from the hold event itself —
+        // the timeline already carries it, this just surfaces it as an alert.
+        $hold_reason = null;
+        if ($order->status === 'ON_HOLD') {
+            for ($i = count($events) - 1; $i >= 0; $i--) {
+                if ($events[$i]->to_status === 'ON_HOLD') { $hold_reason = $events[$i]->note; break; }
+            }
+        }
         $this->view('order', 'Marketplace order', array(
             'order' => $order,
-            'shipment' => $this->Shop_order_shipment_model->for_order($order->id),
-            'events' => $this->Marketplace_order_model->events($order->id),
+            'shipment' => $shipment,
+            'events' => $events,
             // The digital delivery granted at payment time, so the buyer sees
             // their download (or the external vendor link) on the page the
             // checkout lands on — not only after a trip through My Downloads.
-            'digital' => $this->Digital_delivery_model->for_order($order->id),
+            'digital' => $digital,
+            // Three axes, never one: what the money is doing, what the order
+            // is doing, what the goods are doing.
+            'payment_status' => Marketplace_order_model::payment_status($order),
+            'fulfilment_status' => Marketplace_order_model::fulfilment_status($order, $shipment, $digital),
+            'hold_reason' => $hold_reason,
             'plain' => $plain,
             'is_buyer' => true,
         ));

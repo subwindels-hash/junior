@@ -2494,4 +2494,14 @@ UPDATE users
 WHERE email_verified_at IS NULL
   AND account_deletion_scheduled_at IS NULL;
 
+-- ---------------------------------------------------------------------
+-- migration 054_marketplace_order_po_number
+-- ---------------------------------------------------------------------
+
+ALTER TABLE marketplace_orders
+ADD COLUMN po_number VARCHAR(24) NULL COMMENT 'human-facing purchase order number: PO-YYYY-NNNNNN from the order id';
+
+CREATE UNIQUE INDEX uq_mporder_po_number
+ON marketplace_orders (po_number);
+
 SET FOREIGN_KEY_CHECKS = 1;
