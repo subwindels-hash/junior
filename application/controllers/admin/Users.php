@@ -246,6 +246,23 @@ class Users extends Admin_Controller {
         return $out;
     }
 
+    /** POST only; full account numbers are shown once and every reveal is audited. */
+    public function bank_reveal($public_id) {
+        if ($this->input->method(true) !== 'POST') show_404();
+        $this->require_perm('users.verify_bank');
+        $user = $this->User_model->find_by_public_id($public_id);
+        if (!$user) show_404();
+        $this->load->library('BankVerificationService');
+        $details = $this->bankverificationservice->reveal_for_review($user->id,
+            $this->input->post('source', true), $this->input->post('account_id', true),
+            $this->input->post('fingerprint', true), $this->input->post('history_id', true), $this->request_id);
+        if (!$details) return $this->fail($user, 'Could not reveal the account. Refresh and try again.');
+        $this->output->set_header('Cache-Control: private, no-store, max-age=0');
+        $this->output->set_header('Pragma: no-cache');
+        $this->output->set_header('Referrer-Policy: no-referrer');
+        $this->render('Review bank account', 'admin/users/bank_reveal', array('user' => $user, 'account' => $details));
+    }
+
     /** POST only; every action is checked again against the signed-in reviewer. */
     public function bank_review($public_id) {
         if ($this->input->method(true) !== 'POST') show_404();

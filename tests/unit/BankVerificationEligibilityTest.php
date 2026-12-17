@@ -83,6 +83,14 @@ class BankVerificationEligibilityTest extends TestCase {
             'reviewed_by_id' => $this->reviewer->id, 'reviewed_at' => gmdate('Y-m-d H:i:s'),
             'reviewed_fingerprint' => $fingerprint));
         $this->assertNotNull($this->app->bankverificationservice->verified_destination($this->owner->id, $id));
+        $this->app->authservice = new BankReviewTestAuth();
+        $this->app->authservice->actor = $this->reviewer;
+        $this->app->authservice->allowed = true;
+        $preview = $this->app->bankverificationservice->review_preview($this->owner->id, 'PROVIDER', $id);
+        $revealed = $this->app->bankverificationservice->reveal_for_review($this->owner->id, 'PROVIDER', $id, $preview['fingerprint'], (string)$preview['history_id']);
+        $this->assertSame('0123456789', $revealed['number']);
+        $other = $this->app->register('other_bank', 'other-bank@example.test');
+        $this->assertNull($this->app->bankverificationservice->reveal_for_review($other->id, 'PROVIDER', $id, $preview['fingerprint'], (string)$preview['history_id']));
         $this->assertNull($this->app->bankverificationservice->verified_destination($this->owner->id, $id + 1));
         $this->app->db->where('id', $id)->update('payout_bank_accounts', array('provider_bank_account_id' => '502'));
         $this->assertNull($this->app->bankverificationservice->verified_destination($this->owner->id, $id));
@@ -215,6 +223,38 @@ class BankVerificationEligibilityTest extends TestCase {
         $second = $svc->verified_binding($this->owner->id);
         $this->assertNotNull($second);
         $this->assertNotSame($first['review_history_id'], $second['review_history_id']);
+    }
+    public function testFullAccountRevealRequiresPermissionAndAuditsWithoutTheNumber() {
+        $this->reviewableTypedAccount();
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($this->owner->id, 'TYPED');
+        $details = $svc->reveal_for_review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], (string)$preview['history_id'], 'req-reveal');
+        $this->assertSame('0123456789', $details['number']);
+        $logs = $this->app->db->where('action', 'payout.bank_account.revealed')->get('audit_logs')->result();
+        $this->assertCount(1, $logs);
+        $this->assertSame('req-reveal', $logs[0]->request_id);
+        $this->assertStringNotContainsString('0123456789', json_encode($logs[0]));
+        $staff = clone $this->reviewer;
+        $staff->role = 'STAFF';
+        $this->app->authservice->actor = $staff;
+        $this->assertNull($svc->reveal_for_review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], (string)$preview['history_id']));
+        $this->app->authservice->actor = $this->reviewer;
+        $this->app->authservice->allowed = false;
+        $this->assertNull($svc->reveal_for_review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], (string)$preview['history_id']));
+        $this->app->authservice->allowed = true;
+        $this->app->authservice->actor = $this->owner;
+        $this->assertNull($svc->reveal_for_review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], (string)$preview['history_id']));
+        $this->app->authservice->actor = $this->reviewer;
+        $this->app->db->where('id', $this->owner->id)->update('users', array('payout_account_name' => 'Changed Name'));
+        $this->assertNull($svc->reveal_for_review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], (string)$preview['history_id']));
+        $this->assertCount(1, $this->app->db->where('action', 'payout.bank_account.revealed')->get('audit_logs')->result());
+    }
+    public function testFullAccountRevealFailsClosedIfAuditFails() {
+        $this->reviewableTypedAccount();
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($this->owner->id, 'TYPED');
+        $this->app->Audit_log_model = new BankReviewFailingAudit();
+        $this->assertNull($svc->reveal_for_review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], (string)$preview['history_id']));
     }
     public function testAuditFailureRollsBackReviewAndHistory() {
         $this->reviewableTypedAccount();
