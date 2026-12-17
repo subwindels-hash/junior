@@ -54,6 +54,8 @@ class Marketplace_order_model extends MY_Model {
         $stx = strtoupper((string) (isset($order->payment_status) ? $order->payment_status : ''));
         if (in_array($stx, array('FAILED', 'CANCELLED'), true)) return 'FAILED';
         if ($stx === 'REFUNDED') return 'REFUNDED';
+        if (property_exists($order, 'payment_status') && $stx === '') return 'UNKNOWN';
+        if ($stx === 'PENDING') return 'PENDING';
         // SUCCESSFUL settles the escrow; PROCESSING is a wallet purchase
         // sitting IN escrow — the money is already secured, which is exactly
         // what "PAID" means to the buyer. Both, and a missing legacy row,
@@ -75,6 +77,9 @@ class Marketplace_order_model extends MY_Model {
             if (empty($delivery->revoked)) { $live = true; break; }
         }
         if ($any) return $live ? 'FULFILLED' : 'REVOKED';
+        // A completed order is not evidence that a file was granted or a
+        // physical shipment was delivered. Require the corresponding record.
+        if (in_array(strtoupper((string)($order->product_type ?? '')), array('DIGITAL', 'PHYSICAL'), true)) return 'UNFULFILLED';
         $status = strtoupper((string) $order->status);
         if ($status === 'COMPLETED') return 'FULFILLED';
         if (in_array($status, array('DELIVERED', 'DISPUTED'), true)) return 'DELIVERED';
@@ -105,7 +110,7 @@ class Marketplace_order_model extends MY_Model {
 
     public function detail_public($public_id) {
         return $this->db
-            ->select('marketplace_orders.*, marketplace_listings.title AS listing_title, marketplace_listings.public_id AS listing_public_id, marketplace_listings.product_type AS product_type, users.username AS buyer_username, stx.status AS payment_status', false)
+            ->select('marketplace_orders.*, marketplace_listings.title AS listing_title, marketplace_listings.public_id AS listing_public_id, marketplace_listings.product_type AS product_type, users.username AS buyer_username, users.email AS buyer_email, stx.status AS payment_status, stx.public_id AS payment_transaction_public_id, stx.provider_reference AS service_provider_reference', false)
             ->from($this->table)
             ->join('marketplace_listings', 'marketplace_listings.id = marketplace_orders.listing_id', 'left')
             ->join('users', 'users.id = marketplace_orders.buyer_id', 'left')
@@ -126,6 +131,7 @@ class Marketplace_order_model extends MY_Model {
         }
         return $query
             ->order_by('marketplace_orders.created_at', 'DESC')
+            ->order_by('marketplace_orders.id', 'DESC')
             ->limit($limit, $offset)->get()->result();
     }
 
@@ -172,8 +178,9 @@ class Marketplace_order_model extends MY_Model {
     public function admin_search(array $filters = array(), $limit = 25, $offset = 0) {
         $this->admin_filters($filters);
         return $this->db
-            ->select($this->list_projection().', marketplace_listings.title AS listing_title, users.username AS buyer_username, stx.status AS payment_status', false)
+            ->select($this->list_projection().', marketplace_listings.title AS listing_title, marketplace_listings.product_type, users.username AS buyer_username, users.email AS buyer_email, stx.status AS payment_status', false)
             ->order_by('marketplace_orders.created_at', 'DESC')
+            ->order_by('marketplace_orders.id', 'DESC')
             ->limit($limit, $offset)->get()->result();
     }
 
@@ -219,14 +226,20 @@ class Marketplace_order_model extends MY_Model {
         if (!empty($filters['payment'])) {
             $this->payment_filter(strtoupper($filters['payment']));
         }
+        if (in_array(($filters['product_type'] ?? ''), array('DIGITAL', 'PHYSICAL'), true)) {
+            $this->db->where('marketplace_listings.product_type', $filters['product_type']);
+        }
+        if (!empty($filters['date_from'])) $this->db->where('marketplace_orders.created_at >=', $filters['date_from'].' 00:00:00');
+        if (!empty($filters['date_to'])) $this->db->where('marketplace_orders.created_at <', gmdate('Y-m-d', strtotime($filters['date_to'].' UTC +1 day')).' 00:00:00');
         if (!empty($filters['search'])) {
             $term = trim($filters['search']);
             $this->db->group_start()
                 ->like('marketplace_orders.public_id', $term)
                 ->or_like('marketplace_orders.po_number', $term)
                 ->or_like('users.username', $term)
+                ->or_like('users.email', $term)
                 ->or_like('marketplace_listings.title', $term)
-                ->or_like('service_transactions.provider_reference', $term)
+                ->or_like('stx.provider_reference', $term)
                 ->or_like('marketplace_orders.service_transaction_id', $term)
                 ->group_end();
         }
@@ -252,7 +265,6 @@ class Marketplace_order_model extends MY_Model {
                 $this->db->group_start()
                     ->where('stx.status', 'SUCCESSFUL')
                     ->or_where('stx.status', 'PROCESSING')
-                    ->or_where('stx.id', null)
                     ->group_end();
                 $this->db->group_start()
                     ->where('marketplace_orders.refunded_amount', null)

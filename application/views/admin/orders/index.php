@@ -21,6 +21,9 @@ $qs = function (array $over = array()) use ($filters, $page) {
   </form>
 </div>
 
+<?php if ($has('marketplace.view')): ?>
+<div class="alert alert-info mb-4">This queue contains service orders. <a href="<?=site_url('admin/marketplace?tab=orders')?>">View shop orders and purchase orders →</a> Shop purchases are stored separately; the counts below do not include them.</div>
+<?php endif; ?>
 <div class="row mb-4" style="gap:.4rem;flex-wrap:wrap">
   <a class="btn btn-sm <?=empty($filters['status']) ? 'btn-primary' : 'btn-ghost'?>"
      href="<?=site_url('admin/orders'.$qs(array('status'=>null,'page'=>null)))?>">

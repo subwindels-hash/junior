@@ -33,6 +33,21 @@ class Dashboard extends Admin_Controller {
             $inbox_recent = array();
         }
 
+        // Marketplace orders have their own authoritative table and are not
+        // part of the SMM order queue/count. Surface them separately; never
+        // fabricate a count when the query is unavailable.
+        $shop_orders = null;
+        if ($this->auth->can('marketplace.view')) {
+            try {
+                $this->load->model('Marketplace_order_model');
+                $limit = 5;
+                $shop_orders = array('total' => $this->Marketplace_order_model->admin_count(array()),
+                    'recent' => $this->Marketplace_order_model->admin_search(array(), $limit, 0));
+            } catch (Throwable $e) {
+                log_message('error', 'Shop order dashboard is unavailable.');
+            }
+        }
+
         $this->load->view('layouts/app', array(
             'title'         => 'Admin',
             'nav_active'    => 'admin',
@@ -56,6 +71,7 @@ class Dashboard extends Admin_Controller {
             'report_fresh'  => $this->adminstats->report_freshness(),
             'inbox_recent'  => $inbox_recent,
             'inbox_unread'  => $inbox_unread,
+            'shop_orders'   => $shop_orders,
         ));
     }
 }

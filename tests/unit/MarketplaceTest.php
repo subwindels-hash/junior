@@ -687,6 +687,48 @@ class MarketplaceTest extends TestCase
             'the customer dashboard must not fulfil anything at all');
     }
 
+    public function testAdminShopOrdersShowRecordedPurchasesAndFilterByCustomerAndPo() {
+        list($app, $buyer) = $this->app();
+        $bought = $this->purchase($app, $buyer, array('quantity' => 1));
+        $this->assertTrue($bought['ok']);
+        $model = $app->Marketplace_order_model;
+        $this->assertSame(1, $model->admin_count(array()));
+        $this->assertCount(1, $model->admin_search(array('search' => $bought['order']->po_number)));
+        $this->assertSame(1, $model->admin_count(array('search' => $bought['order']->po_number)));
+        $this->assertCount(1, $model->admin_search(array('search' => $buyer->email)));
+        $this->assertSame(1, $model->admin_count(array('search' => $buyer->email)));
+        $this->assertCount(0, $model->admin_search(array('search' => 'no-such-buyer@example.test')));
+        $type = $model->detail_public($bought['order']->public_id)->product_type;
+        $this->assertSame(1, $model->admin_count(array('product_type' => $type)));
+        $this->assertCount(0, $model->admin_search(array('date_to' => '2000-01-01')));
+        $this->assertSame(1, $model->admin_count(array('date_from' => '2000-01-01')));
+
+        $source = file_get_contents(self::$root.'/application/models/Marketplace_order_model.php');
+        $this->assertStringContainsString("->or_like('stx.provider_reference'", $source);
+        $this->assertStringNotContainsString("->or_like('service_transactions.provider_reference'", $source);
+    }
+    public function testMissingFulfilmentAndPaymentEvidenceAreNotDeclaredSuccessful() {
+        foreach (array('DIGITAL', 'PHYSICAL') as $type) {
+            $order = (object)array('product_type' => $type, 'status' => 'COMPLETED');
+            $this->assertSame('UNFULFILLED', Marketplace_order_model::fulfilment_status($order, null, array()));
+        }
+        $order = (object)array('status' => 'PAID', 'gross_amount' => '100', 'payment_status' => null);
+        $this->assertSame('UNKNOWN', Marketplace_order_model::payment_status($order));
+        $order->payment_status = 'PENDING';
+        $this->assertSame('PENDING', Marketplace_order_model::payment_status($order));
+    }
+    public function testAdminDashboardShowsShopOrdersSeparatelyAndRequiresPermission() {
+        $dashboard = file_get_contents(self::$root.'/application/controllers/admin/Dashboard.php');
+        $view = file_get_contents(self::$root.'/application/views/admin/dashboard.php');
+        $orders = file_get_contents(self::$root.'/application/views/admin/orders/index.php');
+        $this->assertStringContainsString("\$this->auth->can('marketplace.view')", $dashboard);
+        $this->assertStringContainsString('Marketplace_order_model->admin_count', $dashboard);
+        $this->assertStringContainsString('Marketplace_order_model->admin_search', $dashboard);
+        $this->assertStringContainsString('Shop orders', $view);
+        $this->assertStringContainsString('admin/marketplace?tab=orders', $orders);
+        $this->assertStringContainsString('counts below do not include them', $orders);
+    }
+
     public function testOrderQueuesExcludeEncryptedFulfilmentProjection()
     {
         list($app, $buyer, $admin) = $this->app();

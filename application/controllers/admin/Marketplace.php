@@ -31,6 +31,9 @@ class Marketplace extends Admin_Controller {
             'status' => strtoupper((string)$this->input->get('status', true)),
             'payment' => strtoupper((string)$this->input->get('payment', true)),
             'search' => $this->input->get('q', true),
+            'product_type' => strtoupper((string)$this->input->get('product_type', true)),
+            'date_from' => $this->valid_order_date($this->input->get('date_from', true)),
+            'date_to' => $this->valid_order_date($this->input->get('date_to', true)),
         );
         $offset = ($page - 1) * self::PER_PAGE;
         $rows = array(); $total = 0; $analytics = null;
@@ -617,6 +620,13 @@ class Marketplace extends Admin_Controller {
             'refundable' => $this->marketplaceservice->refundable($order),
             'can_manage' => $this->auth->can('marketplace.manage'),
         ));
+    }
+
+    /** Only accept exact calendar dates for indexed UTC date filters. */
+    private function valid_order_date($input) {
+        if (!is_string($input) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $input)) return '';
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $input, new DateTimeZone('UTC'));
+        return $date && $date->format('Y-m-d') === $input ? $input : '';
     }
 
     private function post_only() {
