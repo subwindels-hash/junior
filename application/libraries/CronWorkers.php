@@ -259,7 +259,9 @@ class CronWorkers {
             // revoked. MarketplaceService owns that sequence, so the sweep
             // asks it rather than reimplementing half of it.
             if (strtoupper((string)$tx->service_domain) === 'MARKETPLACE') {
-                if ($this->recover_marketplace($tx)) { $processed++; $refunded++; }
+                $outcome = $this->recover_marketplace($tx);
+                if ($outcome === 'refunded') { $processed++; $refunded++; }
+                elseif ($outcome === 'skipped') { $skipped++; }
                 else { $failed++; }
                 continue;
             }
@@ -317,6 +319,11 @@ class CronWorkers {
     /**
      * Close an abandoned marketplace purchase through the service that owns
      * escrow, so the order, the stock and the buyer's money all move together.
+     *
+     * Returns 'refunded', 'failed' or 'skipped' — skipped means "not
+     * sweepable", which is what an order under active staff review (ON_HOLD)
+     * is: the sweep must never resolve a hold behind the reviewer's back,
+     * and counting it as a failure would page somebody for doing their job.
      */
     private function recover_marketplace($tx) {
         try {
@@ -327,14 +334,15 @@ class CronWorkers {
                 // No escrow row to keep in step: fall back to the plain refund.
                 $res = $this->ci->transactionengine->transition(
                     $tx->id, 'FAILED', 'SYSTEM', 'The marketplace order behind this purchase is missing');
-                return !empty($res['ok']);
+                return !empty($res['ok']) ? 'refunded' : 'failed';
             }
+            if ($order->status === 'ON_HOLD') return 'skipped';
             $res = $this->ci->marketplaceservice->refund(
                 $order, null, 'Escrow was never released; the purchase was abandoned');
-            return !empty($res['ok']);
+            return !empty($res['ok']) ? 'refunded' : 'failed';
         } catch (Throwable $e) {
             log_message('error', "service_recovery marketplace {$tx->id}: ".$e->getMessage());
-            return false;
+            return 'failed';
         }
     }
 

@@ -161,6 +161,7 @@ $route['dashboard/giftcards/(:any)'] = 'dashboard/giftcards/detail/$1';
 // (admin/marketplace). Named order actions precede the listing catch-all.
 $route['dashboard/marketplace'] = 'dashboard/marketplace/index';
 $route['dashboard/marketplace/orders'] = 'dashboard/marketplace/orders';
+$route['dashboard/marketplace/orders/(:any)/receipt'] = 'dashboard/marketplace/receipt/$1';
 $route['dashboard/marketplace/orders/(:any)/reveal'] = 'dashboard/marketplace/reveal/$1';
 $route['dashboard/marketplace/orders/(:any)/accept'] = 'dashboard/marketplace/accept/$1';
 $route['dashboard/marketplace/orders/(:any)/dispute'] = 'dashboard/marketplace/dispute/$1';
@@ -315,6 +316,8 @@ $route['admin/shop/carts/(:any)/clear'] = 'admin/shop/clear_cart/$1';
 $route['admin/marketplace/orders/(:any)/deliver'] = 'admin/marketplace/deliver/$1';
 $route['admin/marketplace/orders/(:any)/reveal'] = 'admin/marketplace/reveal/$1';
 $route['admin/marketplace/orders/(:any)/resolve'] = 'admin/marketplace/resolve/$1';
+$route['admin/marketplace/orders/(:any)/hold'] = 'admin/marketplace/hold/$1';
+$route['admin/marketplace/orders/(:any)/release-hold'] = 'admin/marketplace/release_hold/$1';
 $route['admin/marketplace/orders/(:any)'] = 'admin/marketplace/order/$1';
 // Catalogue: pricing and shelf control for every product domain.
 // Action routes must precede the catch-all detail route below.

@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 53), roles,
+-- foreign keys, migration bookkeeping (version 54), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -2517,6 +2517,16 @@ UPDATE users
 WHERE email_verified_at IS NULL
   AND account_deletion_scheduled_at IS NULL;
 
+-- ---------------------------------------------------------------------
+-- migration 054_marketplace_order_po_number
+-- ---------------------------------------------------------------------
+
+ALTER TABLE marketplace_orders
+ADD COLUMN po_number VARCHAR(24) NULL COMMENT 'human-facing purchase order number: PO-YYYY-NNNNNN from the order id';
+
+CREATE UNIQUE INDEX uq_mporder_po_number
+ON marketplace_orders (po_number);
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2531,7 +2541,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (53);
+INSERT INTO migrations (version) VALUES (54);
 
 -- ======================================================================
 -- CORE DATA

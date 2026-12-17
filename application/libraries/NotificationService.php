@@ -35,6 +35,16 @@ class NotificationService {
         'order.partial'    => array('Order partially delivered', 'order.partial'),
         'order.canceled'   => array('Order cancelled',        null),
         'order.refunded'   => array('Order refunded',         null),
+        // Marketplace order lifecycle: the buyer is told the moment money is
+        // confirmed, the moment staff freeze the order for review, and the
+        // moment it moves again — the three states where silence would have
+        // the customer guessing. In-app only until an operator writes email
+        // templates for them (the completed/partial emails above already
+        // exist and are reused as-is).
+        'order.paid'         => array('Payment confirmed',     null),
+        'order.delivered'    => array('Order delivered',       null),
+        'order.on_hold'      => array('Order on hold',         null),
+        'order.hold_released'=> array('Order moving again',    null),
         // A refill is the customer's only remedy after a drop, and it costs
         // them nothing — which is exactly why silence about the outcome is so
         // damaging. Both endings are announced.
