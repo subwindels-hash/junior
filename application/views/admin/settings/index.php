@@ -109,6 +109,20 @@ $field = function ($key, $def, $value) {
   </div>
 </div>
 
+<?php if (($current_user->role ?? '') === 'SUPER_ADMIN'): ?>
+<div class="card mb-4" id="giftcard-bank-payouts">
+  <h3 class="card-title">Payment settings · Gift Card Bank Payouts</h3>
+  <p class="text-sm">Allow eligible, reviewed gift-card bank payouts to be sent through the existing staff queue. Enabling does not send a transfer.</p>
+  <p class="text-sm">Environment master switch: <strong><?=!empty($giftcard_payout_master) ? 'On' : 'Off'?></strong> · Dashboard setting: <strong><?=!empty($giftcard_payout_configured) ? 'Enabled' : 'Disabled'?></strong></p>
+  <?php if (empty($giftcard_payout_master)): ?><p class="text-sm muted">The environment switch must be enabled before the dashboard can enable payouts.</p><?php endif; ?>
+  <p class="text-xs muted">Disabling blocks new claims; transfers already claimed or sent still require reconciliation. Held payouts remain subject to review and explicit release.</p>
+  <form method="post" action="<?=site_url('admin/settings/giftcard-bank-payouts')?>" data-confirm="Change gift-card bank payout processing?">
+    <?=$csrf()?>
+    <button class="btn btn-secondary btn-sm" type="submit" name="enabled" value="<?=!empty($giftcard_payout_configured) ? '0' : '1'?>" <?=empty($giftcard_payout_master) && empty($giftcard_payout_configured) ? 'disabled' : ''?>><?=!empty($giftcard_payout_configured) ? 'Disable bank payouts' : 'Enable bank payouts'?></button>
+  </form>
+</div>
+<?php endif; ?>
+
 <form method="post" action="<?=site_url('admin/settings/save')?>">
   <?=$csrf()?>
 

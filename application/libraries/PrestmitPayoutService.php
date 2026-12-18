@@ -56,7 +56,8 @@ class PrestmitPayoutService {
         return $this->ci->Giftcard_sale_model->payout_schema_ready();
     }
     public function customer_enabled() {
-        return $this->schema_ready() && $this->ci->config->item('prestmit_bank_payouts_enabled') === true
+        $this->ci->load->library('GiftcardPayoutControl');
+        return $this->schema_ready() && $this->ci->giftcardpayoutcontrol->enabled()
             && $this->ci->config->item('prestmit_sell_enabled') === true
             && (int)$this->ci->config->item('prestmit_sell_provider_id') > 0;
     }
@@ -340,7 +341,7 @@ class PrestmitPayoutService {
 
     /** Staff send of a DUE customer payout. */
     public function send($id, $actor_id, $pin, $two_fa, $confirm = null) {
-        if (!$this->customer_enabled()) return $this->err('Bank payouts are disabled (PRESTMIT_BANK_PAYOUTS_ENABLED).');
+        if (!$this->customer_enabled()) return $this->err('Bank payouts are disabled by the environment or administrator.');
         if ((int)$actor_id <= 0) return $this->err('Staff authentication is required.');
         $row = $this->ci->Prestmit_payout_model->find($id);
         if (!$row || $row->kind !== 'CUSTOMER') return $this->err('Payout not found.');
@@ -362,6 +363,8 @@ class PrestmitPayoutService {
         $key = $row->public_id.'-'.$attempt;
         $claimed = $this->transact(function () use ($row, $attempt, $key, $actor_id) {
             if ($row->kind === 'CUSTOMER') {
+                $this->ci->load->library('GiftcardPayoutControl');
+                if (!$this->ci->giftcardpayoutcontrol->enabled(true)) return false;
                 // Saving an account and reviewing it use the same owner lock.
                 // A formerly approved destination must never be sent after
                 // revocation, replacement or provider-account tampering.

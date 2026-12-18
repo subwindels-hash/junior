@@ -27,6 +27,7 @@ class PrestmitPayoutTest extends TestCase {
             'prestmit_sell_margin_percent' => '5', 'prestmit_bank_payouts_enabled' => true,
             'prestmit_treasury_payouts_enabled' => true));
         $this->app->seed_minimal();
+        $this->app->db->insert('giftcard_payout_control', array('id'=>1, 'enabled'=>1));
         $this->user = $this->app->register('payout_seller', 'payout-seller@x.test');
         $this->staff = $this->app->register('payout_staff', 'payout-staff@x.test');
         $this->app->library('EncryptionService');
@@ -287,6 +288,41 @@ class PrestmitPayoutTest extends TestCase {
     }
 
     /* ------------------------------ sending ----------------------------- */
+
+    public function testMissingControlRowFailsClosedAndCannotBeEnabled() {
+        $this->app->library('GiftcardPayoutControl');
+        $control = $this->app->giftcardpayoutcontrol;
+        $this->app->db->where('id', 1)->delete('giftcard_payout_control');
+        $admin = $this->app->register('control_admin', 'control-admin@x.test', 'Str0ng!pass1', 'SUPER_ADMIN');
+        $this->app->authservice = new PrestmitReviewTestAuth($admin);
+        $this->assertFalse($control->enabled());
+        $this->assertFalse($control->set_enabled(true)['ok']);
+        $this->assertCount(0, $this->audits('giftcard.bank_payout_control.changed'));
+    }
+
+    public function testMasterAndDashboardControlBothGateQueuedPayouts() {
+        $row = $this->queuedPayout();
+        $this->app->library('GiftcardPayoutControl');
+        $control = $this->app->giftcardpayoutcontrol;
+        $admin = $this->app->register('payout_admin', 'payout-admin@x.test', 'Str0ng!pass1', 'SUPER_ADMIN');
+        $this->app->authservice = new PrestmitReviewTestAuth($admin);
+        $this->assertTrue($control->set_enabled(false)['ok']);
+        $before = count($this->http->calls);
+        $this->assertFalse($this->svc()->send($row->id, $this->staff->id, '4321', '', '1')['ok']);
+        $this->assertSame($before, count($this->http->calls));
+        $this->app->config->set_item('prestmit_bank_payouts_enabled', false);
+        $this->assertFalse($control->set_enabled(true)['ok']);
+        $this->assertFalse($control->enabled());
+        $this->app->config->set_item('prestmit_bank_payouts_enabled', true);
+        $this->assertTrue($control->set_enabled(true)['ok']);
+        $this->assertTrue($control->enabled());
+        $this->assertCount(2, $this->audits('giftcard.bank_payout_control.changed'));
+        $this->app->authservice = new PrestmitReviewTestAuth($this->staff);
+        $this->assertFalse($control->set_enabled(false)['ok']);
+        $this->assertTrue($control->enabled());
+        $this->assertSame('DUE', $this->payout($row->id)->status);
+        $this->assertSame($before, count($this->http->calls));
+    }
 
     public function testRevokedReviewBlocksAlreadyQueuedPayoutBeforeProviderCall() {
         $row = $this->queuedPayout();
