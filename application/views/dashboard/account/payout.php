@@ -55,20 +55,21 @@ $show_manual_form   = $details_supported && !$bank_rail;
       <div class="stack" style="gap:.35rem;margin-bottom:1rem">
         <p style="margin:0">
           <strong><?=$esc($payout_account->bank_name)?> •••• <?=$esc($payout_account->account_last4)?></strong>
-          <span class="badge badge-success">Verified</span>
+          <?php if (!empty($payout_account->admin_verified)): ?><span class="badge badge-success">Bank-verified</span><?php else: ?><span class="badge badge-warning">Saved — not bank-verified</span><?php endif; ?>
         </p>
         <p class="text-sm muted" style="margin:0">Account name: <?=$esc($payout_account->verified_name)?></p>
-        <p class="text-xs muted" style="margin:0">Confirmed with the bank when you saved it. Money is only ever sent to an account in your own name.</p>
+        <p class="text-xs muted" style="margin:0">The provider resolved this name. Administrator review is required before payout.</p>
       </div>
       <?php if (!$changing): ?>
         <a class="btn btn-secondary" href="<?=site_url('dashboard/payout-account?change=1#change-account')?>">Change bank account</a>
       <?php endif; ?>
 
-    <?php elseif ($saved_details): ?>
+    <?php endif; ?>
+    <?php if ($saved_details): ?>
       <div class="stack" style="gap:.35rem;margin-bottom:1rem" data-saved-payout-account>
         <p style="margin:0">
           <strong><?=$esc($saved_details['bank_name'])?> •••• <?=$esc($saved_details['last4'])?></strong>
-          <span class="badge badge-warning">Saved — not bank-verified</span>
+          <?php if (!empty($saved_details['admin_verified'])): ?><span class="badge badge-success">Bank-verified</span><?php else: ?><span class="badge badge-warning">Saved — not bank-verified</span><?php endif; ?>
         </p>
         <p class="text-sm muted" style="margin:0">Account name: <?=$esc($saved_details['account_name'])?></p>
         <?php if (!empty($saved_details['updated_at'])): ?>
@@ -83,7 +84,7 @@ $show_manual_form   = $details_supported && !$bank_rail;
         <a class="btn btn-secondary" href="<?=site_url('dashboard/payout-account?change=1#change-account')?>">Change bank account</a>
       <?php endif; ?>
 
-    <?php else: ?>
+    <?php elseif (!$payout_account): ?>
       <div class="alert alert-info" role="status">
         <?php if (!empty($service_error)): ?>
           We could not load your saved payout details just now. Refresh this page to try again.
