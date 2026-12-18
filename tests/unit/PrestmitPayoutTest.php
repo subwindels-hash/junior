@@ -288,6 +288,21 @@ class PrestmitPayoutTest extends TestCase {
 
     /* ------------------------------ sending ----------------------------- */
 
+    public function testRevokedReviewBlocksAlreadyQueuedPayoutBeforeProviderCall() {
+        $row = $this->queuedPayout();
+        $account = $this->app->Payout_bank_account_model->find($row->bank_account_id);
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($this->user->id, 'PROVIDER', $account->id);
+        $this->assertTrue($svc->review($this->user->id, 'PROVIDER', $account->id, $preview['fingerprint'],
+            'REVOKE', 'Approval withdrawn', null, $preview['history_id'])['ok']);
+        $before = count($this->http->calls);
+        $res = $this->svc()->send($row->id, $this->staff->id, '4321', '', '1');
+        $this->assertFalse($res['ok']);
+        $this->assertSame($before, count($this->http->calls));
+        $this->assertSame('DUE', $this->payout($row->id)->status);
+        $this->assertSame(0, (int)$this->payout($row->id)->attempts);
+    }
+
     public function testSendIsOneSignedMultipartPostWithTypedPinThatIsNeverPersisted() {
         $row = $this->queuedPayout();
         $before = count($this->http->calls);

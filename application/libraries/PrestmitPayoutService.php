@@ -361,6 +361,17 @@ class PrestmitPayoutService {
         $attempt = (int)$row->attempts + 1;
         $key = $row->public_id.'-'.$attempt;
         $claimed = $this->transact(function () use ($row, $attempt, $key, $actor_id) {
+            if ($row->kind === 'CUSTOMER') {
+                // Saving an account and reviewing it use the same owner lock.
+                // A formerly approved destination must never be sent after
+                // revocation, replacement or provider-account tampering.
+                if (!$this->ci->db->query('SELECT * FROM users WHERE id = ? FOR UPDATE', array((int)$row->user_id))->row()) return false;
+                $sale = !empty($row->giftcard_sale_id) ? $this->ci->Giftcard_sale_model->private_row((int)$row->giftcard_sale_id) : null;
+                $account = !empty($row->bank_account_id) ? $this->ci->Payout_bank_account_model->find((int)$row->bank_account_id) : null;
+                if (!$sale || (int)$sale->user_id !== (int)$row->user_id || (int)$sale->provider_id !== (int)$row->provider_id
+                    || !$this->usable_account($account, $sale)
+                    || (string)$account->provider_bank_account_id !== (string)$row->provider_bank_account_id) return false;
+            }
             return $this->ci->Prestmit_payout_model->change($row->id, 'DUE', array('status' => 'SENDING',
                     'attempts' => $attempt, 'request_key' => $key, 'sent_by_id' => (int)$actor_id,
                     'sent_at' => gmdate('Y-m-d H:i:s'), 'last_error' => null,
