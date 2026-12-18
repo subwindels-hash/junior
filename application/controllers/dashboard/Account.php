@@ -439,7 +439,8 @@ class Account extends Auth_Controller {
                 // was on and a verified account existed.
                 $a = $accounts['account'];
                 $account = (object) array('bank_name' => $a['bank_name'],
-                    'account_last4' => $a['last4'], 'verified_name' => $a['verified_name']);
+                    'account_last4' => $a['last4'], 'verified_name' => $a['verified_name'],
+                    'admin_verified' => !empty($a['admin_verified']));
             }
             // The bank list is a provider round-trip, so it is only fetched when
             // the form can actually be shown.
@@ -502,7 +503,7 @@ class Account extends Auth_Controller {
         $res = $this->prestmitpayoutservice->save_account($this->current_user,
             $this->input->post('bank_id', true), $this->input->post('account_number', true));
         $this->session->set_flashdata(!empty($res['ok']) ? 'success' : 'error', !empty($res['ok'])
-            ? 'Payout account verified as '.$res['account']->verified_name.'. Check the name matches your account.'
+            ? 'Bank provider resolved the account as '.$res['account']->verified_name.'. It still requires administrator review.'
             : $res['error']);
         redirect('dashboard/payout-account');
     }

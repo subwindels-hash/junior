@@ -104,6 +104,32 @@ class BankVerificationEligibilityTest extends TestCase {
         $this->app->authservice->actor = $this->reviewer;
         $this->app->authservice->allowed = true;
     }
+    public function testCustomerPublicStatusTracksExactAdministratorReviewAndResetsOnChange() {
+        $this->reviewableTypedAccount();
+        $this->app->library('PayoutService');
+        $payout = $this->app->payoutservice;
+        $this->assertFalse($payout->bank_details_public($this->owner->id)['admin_verified']);
+        $svc = $this->app->bankverificationservice;
+        $preview = $svc->review_preview($this->owner->id, 'TYPED');
+        $this->assertTrue($svc->review($this->owner->id, 'TYPED', 0, $preview['fingerprint'], 'VERIFY', '', null, $preview['history_id'])['ok']);
+        $public = $payout->bank_details_public($this->owner->id);
+        $this->assertTrue($public['admin_verified']);
+        $this->assertArrayNotHasKey('number', $public);
+        $this->assertSame('6789', $public['last4']);
+        $this->app->db->where('id', $this->owner->id)->update('users', array('payout_bank_name'=>'Another Bank'));
+        $this->assertFalse($payout->bank_details_public($this->owner->id)['admin_verified']);
+        $this->app->db->where('id', $this->owner->id)->update('users', array('payout_bank_name'=>'Test Bank', 'payout_account_name'=>'Another Holder'));
+        $this->assertFalse($payout->bank_details_public($this->owner->id)['admin_verified']);
+        $this->app->db->where('id', $this->owner->id)->update('users', array('payout_account_name'=>'Ada Seller',
+            'payout_account_encrypted'=>$this->app->encryptionservice->encrypt('1123456789')));
+        $this->assertFalse($payout->bank_details_public($this->owner->id)['admin_verified']);
+        $saved = $payout->save_bank_details($this->owner, array('bank_name'=>'Test Bank',
+            'account_number'=>'0123456789', 'account_name'=>'Ada Seller'));
+        $this->assertTrue($saved['ok']);
+        $this->assertFalse($payout->bank_details_public($this->owner->id)['admin_verified']);
+        $this->assertSame('PENDING', $this->app->db->where('user_id', $this->owner->id)->get('payout_bank_verifications')->row()->status);
+    }
+
     public function testReviewValidationExplainsMissingReasonAndNeverInfersApproval() {
         $this->reviewableTypedAccount();
         $svc = $this->app->bankverificationservice;

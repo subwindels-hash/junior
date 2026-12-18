@@ -2640,4 +2640,16 @@ ALTER TABLE shop_order_shipments ADD COLUMN estimated_delivery_date DATE NULL;
 
 ALTER TABLE marketplace_listings ADD COLUMN deleted_at DATETIME NULL;
 
+-- ---------------------------------------------------------------------
+-- migration 065_giftcard_payout_control
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS giftcard_payout_control (
+  id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  enabled TINYINT(1) NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO giftcard_payout_control (id, enabled) VALUES (1, 0);
+
 SET FOREIGN_KEY_CHECKS = 1;

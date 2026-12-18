@@ -27,7 +27,10 @@ class Settings extends Admin_Controller {
     }
 
     public function index() {
+        $this->load->library('GiftcardPayoutControl');
         $this->load->view('layouts/app_theme', array(
+            'giftcard_payout_master' => $this->giftcardpayoutcontrol->master_enabled(),
+            'giftcard_payout_configured' => $this->giftcardpayoutcontrol->configured(),
             'title'        => 'Settings',
             'nav_active'   => 'admin/settings',
             'content_view' => 'admin/settings/index',
@@ -43,6 +46,21 @@ class Settings extends Admin_Controller {
             'base_currency_choices' => $this->base_currency_choices(),
             'page_description' => 'Panel-wide configuration. Every change is recorded in the audit log.',
         ));
+    }
+
+    /** POST-only: configuration control never sends or releases a payout. */
+    public function giftcard_payout_control() {
+        $this->guard();
+        $this->load->library('GiftcardPayoutControl');
+        $value = $this->input->post('enabled', true);
+        if (!is_string($value) || !in_array($value, array('0', '1'), true)) {
+            $res = array('ok'=>false, 'error'=>'Choose enabled or disabled.');
+        } else {
+            $res = $this->giftcardpayoutcontrol->set_enabled($value === '1');
+        }
+        $this->session->set_flashdata(!empty($res['ok']) ? 'success' : 'error',
+            !empty($res['ok']) ? 'Gift-card payout control updated. No transfer was sent.' : $res['error']);
+        redirect('admin/settings#giftcard-bank-payouts');
     }
 
     /** POST /admin/settings/save — validate and persist. */

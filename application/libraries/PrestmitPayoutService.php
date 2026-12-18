@@ -56,7 +56,8 @@ class PrestmitPayoutService {
         return $this->ci->Giftcard_sale_model->payout_schema_ready();
     }
     public function customer_enabled() {
-        return $this->schema_ready() && $this->ci->config->item('prestmit_bank_payouts_enabled') === true
+        $this->ci->load->library('GiftcardPayoutControl');
+        return $this->schema_ready() && $this->ci->giftcardpayoutcontrol->enabled()
             && $this->ci->config->item('prestmit_sell_enabled') === true
             && (int)$this->ci->config->item('prestmit_sell_provider_id') > 0;
     }
@@ -340,7 +341,7 @@ class PrestmitPayoutService {
 
     /** Staff send of a DUE customer payout. */
     public function send($id, $actor_id, $pin, $two_fa, $confirm = null) {
-        if (!$this->customer_enabled()) return $this->err('Bank payouts are disabled (PRESTMIT_BANK_PAYOUTS_ENABLED).');
+        if (!$this->customer_enabled()) return $this->err('Bank payouts are disabled by the environment or administrator.');
         if ((int)$actor_id <= 0) return $this->err('Staff authentication is required.');
         $row = $this->ci->Prestmit_payout_model->find($id);
         if (!$row || $row->kind !== 'CUSTOMER') return $this->err('Payout not found.');
@@ -361,6 +362,19 @@ class PrestmitPayoutService {
         $attempt = (int)$row->attempts + 1;
         $key = $row->public_id.'-'.$attempt;
         $claimed = $this->transact(function () use ($row, $attempt, $key, $actor_id) {
+            if ($row->kind === 'CUSTOMER') {
+                $this->ci->load->library('GiftcardPayoutControl');
+                if (!$this->ci->giftcardpayoutcontrol->enabled(true)) return false;
+                // Saving an account and reviewing it use the same owner lock.
+                // A formerly approved destination must never be sent after
+                // revocation, replacement or provider-account tampering.
+                if (!$this->ci->db->query('SELECT * FROM users WHERE id = ? FOR UPDATE', array((int)$row->user_id))->row()) return false;
+                $sale = !empty($row->giftcard_sale_id) ? $this->ci->Giftcard_sale_model->private_row((int)$row->giftcard_sale_id) : null;
+                $account = !empty($row->bank_account_id) ? $this->ci->Payout_bank_account_model->find((int)$row->bank_account_id) : null;
+                if (!$sale || (int)$sale->user_id !== (int)$row->user_id || (int)$sale->provider_id !== (int)$row->provider_id
+                    || !$this->usable_account($account, $sale)
+                    || (string)$account->provider_bank_account_id !== (string)$row->provider_bank_account_id) return false;
+            }
             return $this->ci->Prestmit_payout_model->change($row->id, 'DUE', array('status' => 'SENDING',
                     'attempts' => $attempt, 'request_key' => $key, 'sent_by_id' => (int)$actor_id,
                     'sent_at' => gmdate('Y-m-d H:i:s'), 'last_error' => null,

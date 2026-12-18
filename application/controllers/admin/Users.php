@@ -238,7 +238,7 @@ class Users extends Admin_Controller {
                     if ($preview) $out['accounts'][] = $preview;
                 }
             }
-            $out['eligible'] = $this->bankverificationservice->verified_destination($user->id) !== null;
+            $out['eligible'] = $this->bankverificationservice->verified_binding($user->id) !== null;
         } catch (Throwable $e) {
             log_message('error', 'Bank review panel unavailable.');
             return array('ready' => false, 'accounts' => array(), 'history' => array(), 'review' => null, 'eligible' => false);

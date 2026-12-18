@@ -536,6 +536,8 @@ class PayoutService {
     public function bank_details_public($user_id) {
         $details = $this->bank_details($user_id);
         if (!$details) return null;
+        $details['admin_verified'] = $this->matches_admin_bank_review((int)$user_id, 'TYPED', 0,
+            $details['bank_name'], $details['number'], $details['account_name']);
         unset($details['number']);
         return $details;
     }
@@ -629,13 +631,32 @@ class PayoutService {
                 if (is_string($plain) && preg_match('/^[0-9]{10}$/D', $plain)) {
                     $out['account'] = array('id' => (int)$row->id, 'bank_name' => (string)$row->bank_name,
                         'last4' => (string)$row->account_last4, 'verified_name' => (string)$row->verified_name,
-                        'number' => $plain);
+                        'number' => $plain,
+                        'admin_verified' => $this->matches_admin_bank_review((int)$user_id, 'PROVIDER', (int)$row->id,
+                            (string)$row->bank_name, $plain, (string)$row->verified_name));
                 }
             }
             return $out;
         } catch (Throwable $e) {
             log_message('error', 'payout account lookup failed: '.$e->getMessage());
             return null;
+        }
+    }
+
+    /** Never expose the reviewed number; compare the exact displayed destination. */
+    private function matches_admin_bank_review($user_id, $source, $account_id, $bank, $number, $holder) {
+        try {
+            if (!is_string($number) || !preg_match('/^[0-9]{10}$/D', $number)) return false;
+            $this->ci->load->library('BankVerificationService');
+            $verified = $this->ci->bankverificationservice->verified_binding($user_id,
+                $source === 'PROVIDER' ? $account_id : null);
+            return $verified && $verified['source'] === $source && (int)$verified['account_id'] === (int)$account_id
+                && hash_equals((string)$verified['number'], $number)
+                && hash_equals((string)$verified['bank_name'], (string)$bank)
+                && hash_equals((string)$verified['account_name'], (string)$holder);
+        } catch (Throwable $e) {
+            log_message('error', 'Payout review status unavailable.');
+            return false;
         }
     }
 

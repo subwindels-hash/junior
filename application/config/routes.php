@@ -495,6 +495,7 @@ $route['admin/pages/(:any)/save'] = 'admin/content/page_save/$1';
 $route['admin/pages/(:any)'] = 'admin/content/page_edit/$1';
 
 $route['admin/settings'] = 'admin/settings/index';
+$route['admin/settings/giftcard-bank-payouts'] = 'admin/settings/giftcard_payout_control';
 $route['admin/settings/save'] = 'admin/settings/save';
 $route['admin/settings/flags'] = 'admin/settings/flags';
 $route['admin/mail-queue'] = 'admin/content/mail_queue';
