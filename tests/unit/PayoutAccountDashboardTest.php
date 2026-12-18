@@ -116,9 +116,9 @@ class PayoutAccountDashboardTest extends TestCase
         // Rail off: settled trades wait as a held bank payout, and the copy
         // never promises a wallet credit any more (gift-card settlement is
         // bank-only as of the bank-settlement slice).
-        $this->assertStringContainsString('settled trades are paid by bank transfer', $view);
-        $this->assertStringContainsString('Bank payouts are switched off on this installation', $view);
-        $this->assertStringContainsString('never wallet credit', $view);
+        $this->assertStringContainsString('bank payout processing is currently unavailable', $view);
+        $this->assertStringContainsString('eligible settled sales are queued', $view);
+        $this->assertStringNotContainsString('Bank payouts are switched off on this installation', $view);
         $this->assertStringNotContainsString('are paid as wallet credit', $view);
         $this->assertStringContainsString("site_url('dashboard/earnings')", $view);
     }

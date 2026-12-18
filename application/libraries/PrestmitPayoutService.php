@@ -55,11 +55,20 @@ class PrestmitPayoutService {
     public function schema_ready() {
         return $this->ci->Giftcard_sale_model->payout_schema_ready();
     }
-    public function customer_enabled() {
+    /** Configuration prerequisites only; this is not a provider or transfer health check. */
+    public function customer_availability() {
         $this->ci->load->library('GiftcardPayoutControl');
-        return $this->schema_ready() && $this->ci->giftcardpayoutcontrol->enabled()
-            && $this->ci->config->item('prestmit_sell_enabled') === true
-            && (int)$this->ci->config->item('prestmit_sell_provider_id') > 0;
+        $checks = array(
+            'payout_schema' => (bool)$this->schema_ready(),
+            'environment' => (bool)$this->ci->giftcardpayoutcontrol->master_enabled(),
+            'dashboard' => (bool)$this->ci->giftcardpayoutcontrol->configured(),
+            'selling' => $this->ci->config->item('prestmit_sell_enabled') === true,
+            'provider_id' => (int)$this->ci->config->item('prestmit_sell_provider_id') > 0,
+        );
+        return array('enabled' => !in_array(false, $checks, true), 'checks' => $checks);
+    }
+    public function customer_enabled() {
+        return $this->customer_availability()['enabled'];
     }
     public function treasury_enabled() {
         return $this->schema_ready() && $this->ci->config->item('prestmit_treasury_payouts_enabled') === true;
