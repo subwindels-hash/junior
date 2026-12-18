@@ -12,7 +12,7 @@
 --   3. Edit .env with the database name/user/password and your domain.
 --
 -- After the import the database is fully initialised: schema, indexes,
--- foreign keys, migration bookkeeping (version 63), roles,
+-- foreign keys, migration bookkeeping (version 64), roles,
 -- permissions, settings, feature flags, payment methods, email templates,
 -- FAQs, currencies and catalogues. No user accounts are included. No migration,
 -- seed or installer command has to run afterwards.
@@ -2657,6 +2657,12 @@ ALTER TABLE shop_order_shipments MODIFY COLUMN status VARCHAR(24) NOT NULL DEFAU
 
 ALTER TABLE shop_order_shipments ADD COLUMN estimated_delivery_date DATE NULL;
 
+-- ---------------------------------------------------------------------
+-- migration 064_listing_soft_deletion
+-- ---------------------------------------------------------------------
+
+ALTER TABLE marketplace_listings ADD COLUMN deleted_at DATETIME NULL;
+
 -- ======================================================================
 -- MIGRATION BOOKKEEPING
 -- ======================================================================
@@ -2671,7 +2677,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 DELETE FROM migrations;
 
-INSERT INTO migrations (version) VALUES (63);
+INSERT INTO migrations (version) VALUES (64);
 
 -- ======================================================================
 -- CORE DATA

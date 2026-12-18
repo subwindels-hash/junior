@@ -9,9 +9,28 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
     <h1>Checkout</h1>
     <?php $this->load->view('partials/flash'); ?>
 
+    <?php if ($has_physical && !empty($shipping_methods)): ?>
+    <div class="card mb-4">
+      <h3 class="card-title">Choose shipping</h3>
+      <p class="text-sm muted">Select a flat-rate method and update the total before entering your address. Changing the method reloads checkout.</p>
+      <form method="get" action="<?=site_url('checkout')?>">
+        <label class="field"><span class="label">Shipping option</span>
+          <select class="input" name="shipping_method">
+            <?php foreach ($shipping_methods as $m): ?>
+            <option value="<?=htmlspecialchars($m->public_id)?>" <?=($shipping_method && $shipping_method->public_id === $m->public_id) ? 'selected' : ''?>><?=htmlspecialchars($m->name)?> — <?=htmlspecialchars(marvy_money($m->price, $m->currency))?></option>
+            <?php endforeach; ?>
+          </select>
+        </label>
+        <button class="btn btn-secondary btn-sm" type="submit">Update shipping and total</button>
+      </form>
+    </div>
+    <?php endif; ?>
+
     <form method="post" action="<?=site_url('checkout/place')?>">
       <?=$csrf?>
       <input type="hidden" name="idempotency_key" value="<?=htmlspecialchars((string)$checkout_token)?>">
+      <input type="hidden" name="displayed_quote_fingerprint" value="<?=htmlspecialchars((string)$displayed_quote_fingerprint)?>">
+      <?php if ($shipping_method): ?><input type="hidden" name="shipping_method" value="<?=htmlspecialchars($shipping_method->public_id)?>"><?php endif; ?>
       <div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:1.5rem">
         <div class="stack">
           <div class="card">
@@ -58,19 +77,8 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
           <?php if (!empty($shipping_unavailable)): ?>
           <div class="alert alert-warning" role="alert"><strong>Shipping is not available yet.</strong> You can save your delivery address now, but an administrator must configure a shipping method before this order can be placed. No payment will be started.</div>
           <?php endif; ?>
-          <?php if (!empty($shipping_methods)): ?>
-          <div class="card">
-            <h3 class="card-title">Shipping method</h3>
-            <p class="text-xs muted mb-3">One carrier quote is charged for this checkout, even when it contains several physical items.</p>
-            <?php foreach ($shipping_methods as $i => $m): ?>
-              <label class="row mb-2" style="gap:.5rem;align-items:flex-start">
-                <input type="radio" name="shipping_method" value="<?=htmlspecialchars($m->public_id)?>" <?=($shipping_method && $shipping_method->public_id === $m->public_id) || (!$shipping_method && $i === 0) ? 'checked' : ''?>>
-                <span><strong><?=htmlspecialchars($m->name)?></strong> — <?=marvy_money($m->price, $m->currency)?>
-                  <?php if ($m->estimated_days_min !== null): ?><span class="text-xs muted"> (<?=(int)$m->estimated_days_min?>-<?=(int)$m->estimated_days_max?> days)</span><?php endif; ?>
-                </span>
-              </label>
-            <?php endforeach; ?>
-          </div>
+          <?php if ($shipping_method): ?>
+          <p class="text-sm muted">Selected shipping: <?=htmlspecialchars($shipping_method->name)?> — <?=marvy_money($shipping_method->price, $shipping_method->currency)?>. One fee applies per checkout.</p>
           <?php endif; ?>
           <?php endif; ?>
 

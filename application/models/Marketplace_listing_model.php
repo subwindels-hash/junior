@@ -19,7 +19,7 @@ class Marketplace_listing_model extends MY_Model {
     }
 
     public function find_public($public_id, $active_only = false) {
-        $this->db->where('public_id', $public_id);
+        $this->db->where('public_id', $public_id)->where('deleted_at IS NULL', null, false);
         if ($active_only) $this->db->where('status', 'ACTIVE');
         return $this->db->get($this->table)->row();
     }
@@ -70,7 +70,16 @@ class Marketplace_listing_model extends MY_Model {
 
     public function update_fields($id, array $fields) {
         $fields['updated_at'] = $this->now_utc();
-        return $this->db->where('id', (int)$id)->update($this->table, $fields);
+        return $this->db->where('id', (int)$id)->where('deleted_at IS NULL', null, false)->update($this->table, $fields);
+    }
+
+    /** Atomically withdraw a listing without deleting order and delivery evidence. */
+    public function soft_delete($id) {
+        $now = $this->now_utc();
+        $this->db->where('id', (int)$id)->where('deleted_at IS NULL', null, false)->update($this->table, array(
+            'status' => 'ARCHIVED', 'is_featured' => 0, 'deleted_at' => $now, 'updated_at' => $now,
+        ));
+        return $this->db->affected_rows() === 1;
     }
 
     public function decrement_stock($id, $quantity) {
@@ -116,7 +125,7 @@ class Marketplace_listing_model extends MY_Model {
     }
 
     private function admin_filters(array $filters) {
-        $this->db->from($this->table);
+        $this->db->from($this->table)->where('deleted_at IS NULL', null, false);
         if (!empty($filters['status'])) {
             $this->db->where('status', strtoupper($filters['status']));
         }

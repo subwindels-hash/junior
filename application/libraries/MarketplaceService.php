@@ -1036,6 +1036,29 @@ class MarketplaceService {
         return array('ok' => true, 'listing' => $this->ci->Marketplace_listing_model->find_id($listing->id));
     }
 
+    /** Remove a listing from sale and the management list, retaining order history. */
+    public function delete_listing($public_id, $actor_id) {
+        $listing = $this->ci->Marketplace_listing_model->find_public($public_id, false);
+        if (!$listing) return $this->err('Listing not found', 'NOT_FOUND');
+        $this->ci->db->trans_begin();
+        try {
+            if (!$this->ci->Marketplace_listing_model->soft_delete($listing->id)
+                || !$this->audit($actor_id, 'marketplace.listing.deleted', 'marketplace_listing', $public_id,
+                    array('status' => $listing->status, 'is_featured' => (int)$listing->is_featured),
+                    array('status' => 'ARCHIVED', 'deleted' => true))
+                || !$this->ci->db->trans_status()) {
+                $this->ci->db->trans_rollback();
+                return $this->err('The listing could not be deleted. Please try again.', 'DELETE_FAILED');
+            }
+            $this->ci->db->trans_commit();
+            return array('ok' => true);
+        } catch (Throwable $e) {
+            $this->ci->db->trans_rollback();
+            log_message('error', 'Listing deletion failed.');
+            return $this->err('The listing could not be deleted. Please try again.', 'DELETE_FAILED');
+        }
+    }
+
     /** Toggle a listing on/off the storefront's featured shelf. */
     public function set_featured($public_id, $featured, $actor_id) {
         $listing = $this->ci->Marketplace_listing_model->find_public($public_id, false);
@@ -1226,7 +1249,7 @@ class MarketplaceService {
 
     private function audit($actor_id, $action, $resource, $resource_id, $before = null, $after = null) {
         $input = isset($this->ci->input) ? $this->ci->input : null;
-        $this->ci->Audit_log_model->record(
+        return $this->ci->Audit_log_model->record(
             $actor_id ?: null, $action, $resource, (string)$resource_id, $before, $after,
             $input ? $input->ip_address() : null,
             $input ? $input->user_agent() : null,
