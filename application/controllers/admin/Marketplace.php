@@ -60,6 +60,7 @@ class Marketplace extends Admin_Controller {
             'tab' => $tab, 'rows' => $rows, 'total' => $total,
             'analytics' => $analytics,
             'can_manage' => $this->auth->can('marketplace.manage'),
+            'listing_deletion_ready' => $tab !== 'listings' || $this->Marketplace_listing_model->deletion_schema_ready(),
             'page' => $page, 'per_page' => self::PER_PAGE, 'filters' => $filters,
         ));
     }
