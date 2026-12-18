@@ -1038,6 +1038,9 @@ class MarketplaceService {
 
     /** Remove a listing from sale and the management list, retaining order history. */
     public function delete_listing($public_id, $actor_id) {
+        if (!$this->ci->Marketplace_listing_model->deletion_schema_ready()) {
+            return $this->err('Listing deletion requires database upgrade 064. No listing was deleted.', 'UPGRADE_REQUIRED');
+        }
         $listing = $this->ci->Marketplace_listing_model->find_public($public_id, false);
         if (!$listing) return $this->err('Listing not found', 'NOT_FOUND');
         $this->ci->db->trans_begin();

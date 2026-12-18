@@ -912,6 +912,27 @@ class MarketplaceTest extends TestCase
         $this->assertStringNotContainsString('DELETE FROM marketplace_orders', $src);
     }
 
+    public function testListingsRemainUsableBeforeDeletionMigrationButDeleteFailsClosed()
+    {
+        list($app, $buyer, $admin) = $this->app();
+        unset($app->db->schema['marketplace_listings']['columns']['deleted_at']);
+        $model = $app->Marketplace_listing_model;
+        $this->assertFalse($model->deletion_schema_ready());
+        $this->assertCount(1, $model->admin_search());
+        $this->assertSame(1, $model->admin_count());
+        $listing = $model->find_public('MPL00000000000000000000001', true);
+        $this->assertNotNull($listing);
+        $this->assertTrue($app->marketplaceservice->moderate_listing($listing->public_id, 'PAUSED', $admin->id)['ok']);
+        $this->assertSame('PAUSED', $model->find_id($listing->id)->status);
+        $deleted = $app->marketplaceservice->delete_listing($listing->public_id, $admin->id);
+        $this->assertSame('UPGRADE_REQUIRED', $deleted['code']);
+        $this->assertFalse($model->soft_delete($listing->id));
+        $this->assertSame('PAUSED', $model->find_id($listing->id)->status);
+        $this->assertNotNull($model->find_public($listing->public_id));
+        $view = file_get_contents(self::$root.'/application/views/admin/marketplace/index.php');
+        $this->assertStringContainsString('Listing deletion is unavailable until database upgrade 064', $view);
+    }
+
     public function testDeletingListingKeepsOrdersAndPreventsRepublishingOrNewSales()
     {
         list($app, $buyer, $admin) = $this->app();

@@ -9,6 +9,22 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 class Marketplace_listing_model extends MY_Model {
     protected $table = 'marketplace_listings';
 
+    private $deletion_schema_ready = null;
+
+    /** Migration 064 is optional for reading legacy listings, not for deleting. */
+    public function deletion_schema_ready() {
+        if ($this->deletion_schema_ready !== null) return $this->deletion_schema_ready;
+        $fields = $this->db->field_data($this->table);
+        // An unavailable table or failed metadata read is not evidence that
+        // the column is absent. Fail closed rather than reveal deleted rows.
+        if (!is_array($fields) || !$fields) throw new RuntimeException('Marketplace listing schema could not be inspected.');
+        foreach ($fields as $field) {
+            $name = is_object($field) ? ($field->name ?? '') : ($field['name'] ?? '');
+            if (strtolower((string)$name) === 'deleted_at') return $this->deletion_schema_ready = true;
+        }
+        return $this->deletion_schema_ready = false;
+    }
+
     public function create(array $data) {
         if (!$this->db->insert($this->table, $data)) return false;
         return (int)$this->db->insert_id();
@@ -19,7 +35,9 @@ class Marketplace_listing_model extends MY_Model {
     }
 
     public function find_public($public_id, $active_only = false) {
-        $this->db->where('public_id', $public_id)->where('deleted_at IS NULL', null, false);
+        $ready = $this->deletion_schema_ready();
+        $this->db->where('public_id', $public_id);
+        if ($ready) $this->db->where('deleted_at IS NULL', null, false);
         if ($active_only) $this->db->where('status', 'ACTIVE');
         return $this->db->get($this->table)->row();
     }
@@ -70,11 +88,15 @@ class Marketplace_listing_model extends MY_Model {
 
     public function update_fields($id, array $fields) {
         $fields['updated_at'] = $this->now_utc();
-        return $this->db->where('id', (int)$id)->where('deleted_at IS NULL', null, false)->update($this->table, $fields);
+        $ready = $this->deletion_schema_ready();
+        $this->db->where('id', (int)$id);
+        if ($ready) $this->db->where('deleted_at IS NULL', null, false);
+        return $this->db->update($this->table, $fields);
     }
 
     /** Atomically withdraw a listing without deleting order and delivery evidence. */
     public function soft_delete($id) {
+        if (!$this->deletion_schema_ready()) return false;
         $now = $this->now_utc();
         $this->db->where('id', (int)$id)->where('deleted_at IS NULL', null, false)->update($this->table, array(
             'status' => 'ARCHIVED', 'is_featured' => 0, 'deleted_at' => $now, 'updated_at' => $now,
@@ -125,7 +147,9 @@ class Marketplace_listing_model extends MY_Model {
     }
 
     private function admin_filters(array $filters) {
-        $this->db->from($this->table)->where('deleted_at IS NULL', null, false);
+        $ready = $this->deletion_schema_ready();
+        $this->db->from($this->table);
+        if ($ready) $this->db->where('deleted_at IS NULL', null, false);
         if (!empty($filters['status'])) {
             $this->db->where('status', strtoupper($filters['status']));
         }
