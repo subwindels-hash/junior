@@ -27,8 +27,9 @@ class Settings extends Admin_Controller {
     }
 
     public function index() {
-        $this->load->library('GiftcardPayoutControl');
+        $this->load->library(array('GiftcardPayoutControl', 'PrestmitPayoutService'));
         $this->load->view('layouts/app_theme', array(
+            'giftcard_payout_availability' => $this->prestmitpayoutservice->customer_availability(),
             'giftcard_payout_master' => $this->giftcardpayoutcontrol->master_enabled(),
             'giftcard_payout_configured' => $this->giftcardpayoutcontrol->configured(),
             'title'        => 'Settings',

@@ -300,6 +300,34 @@ class PrestmitPayoutTest extends TestCase {
         $this->assertCount(0, $this->audits('giftcard.bank_payout_control.changed'));
     }
 
+    public function testCustomerAvailabilityExplainsEnabledDashboardAndDisabledSelling() {
+        $service = $this->svc();
+        $state = $service->customer_availability();
+        $this->assertTrue($state['enabled']);
+        $this->assertTrue($state['checks']['dashboard']);
+        $this->app->config->set_item('prestmit_sell_enabled', false);
+        $this->app->config->set_item('prestmit_sell_provider_id', 0);
+        $state = $service->customer_availability();
+        $this->assertTrue($state['checks']['environment']);
+        $this->assertTrue($state['checks']['dashboard']);
+        $this->assertFalse($state['checks']['selling']);
+        $this->assertFalse($state['checks']['provider_id']);
+        $this->assertFalse($state['enabled']);
+        $this->assertFalse($service->customer_enabled());
+        $this->app->config->set_item('prestmit_sell_enabled', true);
+        $this->app->config->set_item('prestmit_sell_provider_id', $this->provider->id);
+        $this->assertTrue($service->customer_enabled());
+        $this->app->db->where('id', 1)->update('giftcard_payout_control', array('enabled'=>0));
+        $state = $service->customer_availability();
+        $this->assertFalse($state['checks']['dashboard']);
+        $this->assertFalse($state['enabled']);
+        $this->app->db->where('id', 1)->update('giftcard_payout_control', array('enabled'=>1));
+        $this->app->config->set_item('prestmit_bank_payouts_enabled', false);
+        $state = $service->customer_availability();
+        $this->assertFalse($state['checks']['environment']);
+        $this->assertFalse($state['enabled']);
+    }
+
     public function testMasterAndDashboardControlBothGateQueuedPayouts() {
         $row = $this->queuedPayout();
         $this->app->library('GiftcardPayoutControl');

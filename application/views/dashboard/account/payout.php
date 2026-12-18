@@ -43,7 +43,7 @@ $show_manual_form   = $details_supported && !$bank_rail;
       <?php else: ?>
         Save the bank account you want to be paid into. Affiliate/earnings withdrawals
         are paid by staff, who confirm the holder name with your bank first. Gift-card
-        trades settle to a held bank payout on this installation — never wallet credit.
+        gift-card bank payouts are currently unavailable. Contact support for assistance.
       <?php endif; ?>
     </p>
 
@@ -101,9 +101,9 @@ $show_manual_form   = $details_supported && !$bank_rail;
     <h3 class="card-title">What this account is used for</h3>
     <ul class="stack text-sm" style="gap:.5rem;padding-left:1.25rem;margin:0">
       <?php if ($bank_rail): ?>
-        <li><strong>Gift-card trades</strong> — every settled sale is queued as a bank transfer to this account; it never enters your wallet.</li>
+        <li><strong>Gift-card trades</strong> — eligible settled sales are queued for staff-reviewed bank payout. A payout may be held if its account or amount is not eligible; it never enters your wallet.</li>
       <?php else: ?>
-        <li><strong>Gift-card trades</strong> — settled trades are paid by bank transfer to this account. Bank payouts are switched off on this installation right now, so trades wait in a held state until they are re-enabled.</li>
+        <li><strong>Gift-card trades</strong> — bank payout processing is currently unavailable. Contact support about your payout; it will not be credited to your wallet.</li>
       <?php endif; ?>
       <li><strong>Affiliate earnings</strong> — commissions collect in <a href="<?=site_url('dashboard/earnings')?>">Earnings</a><?=$earnings_payouts ? ', and a withdrawal request pays to this account' : ''?>.</li>
       <li>The account must be in your own name — a payout is only made to you.</li>

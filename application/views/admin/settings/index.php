@@ -115,6 +115,18 @@ $field = function ($key, $def, $value) {
   <p class="text-sm">Allow eligible, reviewed gift-card bank payouts to be sent through the existing staff queue. Enabling does not send a transfer.</p>
   <p class="text-sm">Environment master switch: <strong><?=!empty($giftcard_payout_master) ? 'On' : 'Off'?></strong> · Dashboard setting: <strong><?=!empty($giftcard_payout_configured) ? 'Enabled' : 'Disabled'?></strong></p>
   <?php if (empty($giftcard_payout_master)): ?><p class="text-sm muted">The environment switch must be enabled before the dashboard can enable payouts.</p><?php endif; ?>
+  <?php $payout_checks = $giftcard_payout_availability['checks'] ?? array(); ?>
+  <p class="text-sm">Customer bank payouts: <strong><?=!empty($giftcard_payout_availability['enabled']) ? 'Available in configuration' : 'Not available in configuration'?></strong></p>
+  <?php if (empty($giftcard_payout_availability['enabled'])): ?>
+  <ul class="text-sm" style="padding-left:1.25rem">
+    <?php if (empty($payout_checks['payout_schema'])): ?><li>Apply the pending gift-card payout database upgrades.</li><?php endif; ?>
+    <?php if (empty($payout_checks['environment'])): ?><li>The PRESTMIT_BANK_PAYOUTS_ENABLED environment switch is off.</li><?php endif; ?>
+    <?php if (empty($payout_checks['dashboard'])): ?><li>The dashboard control is disabled or its database record is unavailable (upgrade 065).</li><?php endif; ?>
+    <?php if (empty($payout_checks['selling'])): ?><li>Gift-card selling is disabled (PRESTMIT_SELL_ENABLED).</li><?php endif; ?>
+    <?php if (empty($payout_checks['provider_id'])): ?><li>No sell provider ID is configured (PRESTMIT_SELL_PROVIDER_ID).</li><?php endif; ?>
+  </ul>
+  <?php endif; ?>
+  <p class="text-xs muted">Configuration availability does not confirm provider health or approve a payout. The provider and the customer's exact bank account must still be eligible.</p>
   <p class="text-xs muted">Disabling blocks new claims; transfers already claimed or sent still require reconciliation. Held payouts remain subject to review and explicit release.</p>
   <form method="post" action="<?=site_url('admin/settings/giftcard-bank-payouts')?>" data-confirm="Change gift-card bank payout processing?">
     <?=$csrf()?>
