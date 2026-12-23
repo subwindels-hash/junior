@@ -347,6 +347,7 @@ $route['admin/marketplace/checkout-intents/(:any)'] = 'admin/marketplace/checkou
 // Catalogue: pricing and shelf control for every product domain.
 // Action routes must precede the catch-all detail route below.
 $route['admin/catalogue'] = 'admin/catalogue/index';
+$route['admin/catalogue/(:any)/bulk-delete'] = 'admin/catalogue/bulk_delete/$1';
 $route['admin/catalogue/(:any)/create'] = 'admin/catalogue/create/$1';
 $route['admin/catalogue/(:any)/(:any)/update'] = 'admin/catalogue/update/$1/$2';
 $route['admin/catalogue/(:any)/(:any)/status'] = 'admin/catalogue/status/$1/$2';
@@ -356,6 +357,7 @@ $route['admin/catalogue/(:any)'] = 'admin/catalogue/domain/$1';
 // Customer-facing SMM services. Every named mutation must precede the
 // public-id catch-all or "create" would be treated as a service ID.
 $route['admin/services'] = 'admin/services/index';
+$route['admin/services/bulk-delete'] = 'admin/services/bulk_delete';
 $route['admin/services/create'] = 'admin/services/create';
 // Synced-catalogue picker for the create form (JSON, services.view).
 $route['admin/services/provider-services'] = 'admin/services/provider_services';
