@@ -56,6 +56,7 @@ class ActivityFeed {
         'NUMBER'   => 'dashboard/numbers/',
         'IDENTITY' => 'dashboard/identity/',
         'GIFTCARD' => 'dashboard/giftcards/',
+        'WALLET'   => 'dashboard/wallet/transfer/receipt/',
     );
 
     /** ...and where staff go for the same row. */
@@ -210,6 +211,7 @@ class ActivityFeed {
         if ($domain === 'IDENTITY') return strtoupper((string)$t->service_type).' check';
         if ($domain === 'GIFTCARD') return 'Gift card';
         if ($domain === 'NUMBER')   return 'Virtual number';
+        if ($domain === 'WALLET')   return 'Wallet transfer';
         return $type !== '' ? $type : $domain;
     }
 

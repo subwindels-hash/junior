@@ -74,6 +74,243 @@ class LedgerService {
     }
 
     /**
+     * Move base-currency money from one wallet to another, atomically.
+     *
+     * This is the customer-to-customer wallet transfer (§14 of the StandardVTU
+     * directive): the sender's debit and the recipient's credit are ONE
+     * database transaction, both wallet rows locked in id order (so two
+     * opposite transfers cannot deadlock), so money can never leave the
+     * sender without arriving at the recipient, or arrive twice.
+     *
+     * Amounts follow charge()/credit(): the amount is denominated in the BASE
+     * currency and each wallet moves by its own converted amount at the rate
+     * pinned on its row. The double entry mirrors write_entries()' converted
+     * shape with a `wallet_transfers` clearing account standing in for
+     * revenue/liability: per currency the books always balance, and the
+     * clearing account nets to zero because the same base amount leaves it
+     * toward one wallet and arrives from the other.
+     *
+     * Idempotency keys are derived from the given base key (':out' / ':in'),
+     * so a retried request resolves to the original pair of movements. The
+     * caller (WalletTransferService) also guards at the service-transaction
+     * level; this is the belt behind those braces.
+     *
+     * @return array{ok:bool,...} on success: out/in wallet_transaction ids and
+     *   public ids, both balances after, both wallet-currency amounts.
+     */
+    public function transfer($from_wallet_id, $to_wallet_id, $base_amount, $reference_type=null, $reference_id=null, $idempotency_key=null, $metadata=null){
+        $from_wallet_id = (int)$from_wallet_id;
+        $to_wallet_id   = (int)$to_wallet_id;
+        if ($from_wallet_id === $to_wallet_id) {
+            return array('ok'=>FALSE,'error'=>'SAME_WALLET');
+        }
+        $amt_base = number_format((float)$base_amount, 8, '.', '');
+        if (bccomp($amt_base, '0', 8) <= 0) {
+            return array('ok'=>FALSE,'error'=>'BAD_AMOUNT');
+        }
+        $idem_out = $idempotency_key ? $idempotency_key.':out' : null;
+        $idem_in  = $idempotency_key ? $idempotency_key.':in' : null;
+
+        $this->ci->db->trans_start();
+        // Idempotency guard: the original pair, if it already exists.
+        if ($idem_out) {
+            $existing_out = $this->ci->db->where('idempotency_key', $idem_out)->get('wallet_transactions')->row();
+            if ($existing_out) {
+                $existing_in = $idem_in
+                    ? $this->ci->db->where('idempotency_key', $idem_in)->get('wallet_transactions')->row()
+                    : null;
+                $this->ci->db->trans_complete();
+                if (!$existing_in) {
+                    // The pair is written atomically, so an unpaired leg means
+                    // the stored state is corrupt — refuse rather than guess.
+                    return array('ok'=>FALSE,'error'=>'TRANSFER_INCOMPLETE','duplicate'=>TRUE);
+                }
+                return array('ok'=>TRUE,'duplicate'=>TRUE,
+                    'out_tx_id'=>(int)$existing_out->id,'in_tx_id'=>(int)$existing_in->id,
+                    'out_public_id'=>$existing_out->public_id,'in_public_id'=>$existing_in->public_id,
+                    'from_balance_after'=>$existing_out->balance_after,'from_currency'=>$existing_out->currency,
+                    'to_balance_after'=>$existing_in->balance_after,'to_currency'=>$existing_in->currency,
+                    'from_amount'=>$existing_out->amount,'to_amount'=>$existing_in->amount,
+                    'base_amount'=>$amt_base);
+            }
+        }
+
+        // Lock both wallets in a fixed order so simultaneous opposite
+        // transfers queue instead of deadlocking.
+        $first_id  = min($from_wallet_id, $to_wallet_id);
+        $second_id = max($from_wallet_id, $to_wallet_id);
+        $first  = $this->ci->db->query('SELECT * FROM wallets WHERE id=? FOR UPDATE', array($first_id))->row();
+        $second = $this->ci->db->query('SELECT * FROM wallets WHERE id=? FOR UPDATE', array($second_id))->row();
+        if (!$first || !$second) {
+            $this->ci->db->trans_rollback();
+            return array('ok'=>FALSE,'error'=>'WALLET_NOT_FOUND');
+        }
+        $from_wallet = ((int)$first->id === $from_wallet_id) ? $first : $second;
+        $to_wallet   = ((int)$first->id === $from_wallet_id) ? $second : $first;
+
+        $base    = marvy_base_currency();
+        $from_cur = strtoupper((string)$from_wallet->currency);
+        $to_cur   = strtoupper((string)$to_wallet->currency);
+
+        // Each wallet moves by the base amount expressed in its own currency,
+        // at the rate pinned on its row (current rate; a transfer is not a
+        // refund, so resolve_rate's refund replay never applies).
+        $from_fx = null; $from_converted = ($from_cur !== $base);
+        $from_amt = $amt_base;
+        if ($from_converted) {
+            $from_fx = $this->resolve_rate($from_wallet_id, 'WALLET_TRANSFER_OUT', $reference_type, $reference_id, $from_cur);
+            if ($from_fx === null) {
+                $this->ci->db->trans_rollback();
+                return array('ok'=>FALSE,'error'=>'CURRENCY_UNAVAILABLE',
+                    'error_detail'=>'The sending wallet currency '.$from_cur.' has no exchange rate configured.');
+            }
+            $from_amt = bcmul($amt_base, $from_fx, 8);
+        }
+        $to_fx = null; $to_converted = ($to_cur !== $base);
+        $to_amt = $amt_base;
+        if ($to_converted) {
+            $to_fx = $this->resolve_rate($to_wallet_id, 'WALLET_TRANSFER_IN', $reference_type, $reference_id, $to_cur);
+            if ($to_fx === null) {
+                $this->ci->db->trans_rollback();
+                return array('ok'=>FALSE,'error'=>'CURRENCY_UNAVAILABLE',
+                    'error_detail'=>'The receiving wallet currency '.$to_cur.' has no exchange rate configured.');
+            }
+            $to_amt = bcmul($amt_base, $to_fx, 8);
+        }
+
+        $from_before = $from_wallet->balance;
+        if (bccomp((string)$from_before, (string)$from_amt, 8) < 0) {
+            $this->ci->db->trans_rollback();
+            return array('ok'=>FALSE,'error'=>'INSUFFICIENT_BALANCE');
+        }
+        $from_after = bcsub((string)$from_before, (string)$from_amt, 8);
+        $to_before  = $to_wallet->balance;
+        $to_after   = bcadd((string)$to_before, (string)$to_amt, 8);
+
+        $now = gmdate('Y-m-d H:i:s');
+        $meta_out = array_merge(is_array($metadata) ? $metadata : array(),
+            array('counterparty_wallet_id'=>$to_wallet_id));
+        $meta_in = array_merge(is_array($metadata) ? $metadata : array(),
+            array('counterparty_wallet_id'=>$from_wallet_id));
+
+        $out_public = marvy_public_id();
+        $out_row = array(
+            'public_id'=>$out_public,
+            'wallet_id'=>$from_wallet_id,
+            'type'=>'WALLET_TRANSFER_OUT',
+            'direction'=>'DEBIT',
+            'amount'=>$from_amt,
+            'balance_before'=>$from_before,
+            'balance_after'=>$from_after,
+            'currency'=>$from_cur,
+            'reference_type'=>$reference_type,
+            'reference_id'=>$reference_id,
+            'idempotency_key'=>$idem_out,
+            'metadata'=>json_encode($meta_out),
+            'created_at'=>$now,
+        );
+        if ($from_converted) {
+            $out_row['fx_rate']     = number_format((float)$from_fx, 8, '.', '');
+            $out_row['base_amount'] = $amt_base;
+        }
+        $this->ci->db->insert('wallet_transactions', $out_row);
+        $out_tx_id = (int)$this->ci->db->insert_id();
+
+        $in_public = marvy_public_id();
+        $in_row = array(
+            'public_id'=>$in_public,
+            'wallet_id'=>$to_wallet_id,
+            'type'=>'WALLET_TRANSFER_IN',
+            'direction'=>'CREDIT',
+            'amount'=>$to_amt,
+            'balance_before'=>$to_before,
+            'balance_after'=>$to_after,
+            'currency'=>$to_cur,
+            'reference_type'=>$reference_type,
+            'reference_id'=>$reference_id,
+            'idempotency_key'=>$idem_in,
+            'metadata'=>json_encode($meta_in),
+            'created_at'=>$now,
+        );
+        if ($to_converted) {
+            $in_row['fx_rate']     = number_format((float)$to_fx, 8, '.', '');
+            $in_row['base_amount'] = $amt_base;
+        }
+        $this->ci->db->insert('wallet_transactions', $in_row);
+        $in_tx_id = (int)$this->ci->db->insert_id();
+
+        $this->write_transfer_entries($out_tx_id, $in_tx_id, $from_wallet_id, $to_wallet_id,
+            $from_amt, $from_cur, $to_amt, $to_cur, $amt_base, $base);
+
+        // Balances and lifetime counters move with the rows above, in the
+        // same locked transaction — exactly as move() updates them. A
+        // transfer out is money spent; a transfer in is neither a deposit
+        // nor spent money, so only the sender's total_spent moves.
+        $this->ci->db->where('id', $from_wallet_id)->update('wallets', array(
+            'balance'      => $from_after,
+            'total_spent'  => bcadd((string)($from_wallet->total_spent ?? '0'), (string)$from_amt, 8),
+            'updated_at'   => $now,
+        ));
+        $this->ci->db->where('id', $to_wallet_id)->update('wallets', array(
+            'balance'    => $to_after,
+            'updated_at' => $now,
+        ));
+        $this->ci->db->trans_complete();
+        if ($this->ci->db->trans_status()===FALSE) return array('ok'=>FALSE,'error'=>'Transaction failed');
+        return array('ok'=>TRUE,'duplicate'=>FALSE,
+            'out_tx_id'=>$out_tx_id,'in_tx_id'=>$in_tx_id,
+            'out_public_id'=>$out_public,'in_public_id'=>$in_public,
+            'from_balance_after'=>$from_after,'from_currency'=>$from_cur,'from_amount'=>$from_amt,
+            'from_fx_rate'=>$from_converted ? $out_row['fx_rate'] : null,
+            'to_balance_after'=>$to_after,'to_currency'=>$to_cur,'to_amount'=>$to_amt,
+            'to_fx_rate'=>$to_converted ? $in_row['fx_rate'] : null,
+            'base_amount'=>$amt_base,'base_currency'=>$base);
+    }
+
+    /**
+     * The ledger legs for one paired transfer.
+     *
+     * The sender's movement leaves the `wallet_transfers` clearing account
+     * and the recipient's movement arrives from it, so per currency the
+     * entries balance and the clearing account itself nets to zero. A
+     * converted leg bridges through `fx:{CODE}` exactly as write_entries()
+     * does for a converted charge/credit — the only difference is the
+     * counter account.
+     */
+    private function write_transfer_entries($out_wt_id, $in_wt_id, $from_wallet_id, $to_wallet_id,
+                                            $from_amt, $from_cur, $to_amt, $to_cur, $amt_base, $base) {
+        $clearing = 'wallet_transfers';
+        $now = gmdate('Y-m-d H:i:s');
+        $entry = function ($wt_id, $account, $direction, $amount, $currency) use ($now) {
+            $this->ci->db->insert('ledger_entries', array(
+                'wallet_transaction_id'=>$wt_id, 'account'=>$account,
+                'direction'=>$direction, 'amount'=>$amount, 'currency'=>$currency, 'created_at'=>$now));
+        };
+
+        // Sender side: the wallet is debited, the clearing account credited.
+        if ($from_cur === $base) {
+            $entry($out_wt_id, 'wallet:'.$from_wallet_id, 'DEBIT', $from_amt, $from_cur);
+            $entry($out_wt_id, $clearing, 'CREDIT', $from_amt, $base);
+        } else {
+            $entry($out_wt_id, 'wallet:'.$from_wallet_id, 'DEBIT', $from_amt, $from_cur);
+            $entry($out_wt_id, 'fx:'.$from_cur, 'CREDIT', $from_amt, $from_cur);
+            $entry($out_wt_id, 'fx:'.$from_cur, 'DEBIT', $amt_base, $base);
+            $entry($out_wt_id, $clearing, 'CREDIT', $amt_base, $base);
+        }
+
+        // Recipient side: the clearing account is debited, the wallet credited.
+        if ($to_cur === $base) {
+            $entry($in_wt_id, $clearing, 'DEBIT', $to_amt, $base);
+            $entry($in_wt_id, 'wallet:'.$to_wallet_id, 'CREDIT', $to_amt, $to_cur);
+        } else {
+            $entry($in_wt_id, $clearing, 'DEBIT', $amt_base, $base);
+            $entry($in_wt_id, 'fx:'.$to_cur, 'CREDIT', $amt_base, $base);
+            $entry($in_wt_id, 'fx:'.$to_cur, 'DEBIT', $to_amt, $to_cur);
+            $entry($in_wt_id, 'wallet:'.$to_wallet_id, 'CREDIT', $to_amt, $to_cur);
+        }
+    }
+
+    /**
      * A manual balance correction made by a member of staff.
      *
      * This is the only entry point that writes `actor_id` and `note`, the two

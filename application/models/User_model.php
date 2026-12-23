@@ -41,6 +41,32 @@ class User_model extends MY_Model {
     }
 
     /**
+     * Find an account by phone number, in any of the forms a customer types
+     * one (local 0803…, international +234…, spaces/dashes included).
+     *
+     * Stored numbers are verbatim from registration, so the lookup fans out
+     * over the equivalent writings of the same number rather than assuming
+     * one canonical format. Used by wallet transfers, where the documented
+     * recipient identifier is "username, email, or phone".
+     */
+    public function find_by_phone($phone) {
+        $clean = preg_replace('/[\s\-()]/', '', trim((string)$phone));
+        if ($clean === '') return null;
+        $candidates = array($clean);
+        if (preg_match('/^\+234(\d{10})$/', $clean, $m)) {
+            $candidates[] = '0'.$m[1];
+        } elseif (preg_match('/^234(\d{10})$/', $clean, $m)) {
+            $candidates[] = '0'.$m[1];
+            $candidates[] = '+234'.$m[1];
+        } elseif (preg_match('/^0(\d{10})$/', $clean, $m)) {
+            $candidates[] = '+234'.$m[1];
+            $candidates[] = '234'.$m[1];
+        }
+        return $this->db->where_in('phone', array_values(array_unique($candidates)))
+                        ->get($this->table)->row();
+    }
+
+    /**
      * The typed (unverified) payout bank details saved on the dashboard's
      * Payout account page — migration 052. Returns the raw row; the encrypted
      * number is decrypted by PayoutService, never here.

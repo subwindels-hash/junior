@@ -7,6 +7,7 @@
           'wallet' => $wallet, 'size' => 'sm', 'label' => 'Current balance', 'badge' => true, 'hint' => true,
       )); ?>
       <a class="btn btn-primary btn-block btn-sm mt-3" href="<?=site_url('dashboard/add-funds')?>">Add funds</a>
+      <a class="btn btn-secondary btn-block btn-sm mt-2" href="<?=site_url('dashboard/wallet/transfer')?>">Send money</a>
     </div>
   </div>
 

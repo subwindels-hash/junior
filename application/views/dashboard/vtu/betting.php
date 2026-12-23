@@ -46,6 +46,7 @@ $bet_fee = ($bet_product && $bet_product->price !== null) ? (float)$bet_product-
            min="<?=htmlspecialchars((string)$bet_min)?>" max="<?=htmlspecialchars((string)$bet_max)?>" step="1" required>
     <p class="muted text-xs mb-4" id="betting-note">
       <?=$bet_fee > 0 ? 'A flat fee of '.marvy_naira($bet_fee).' is added at checkout.' : 'No extra service fee.'?>
+      <span id="betting-total"></span>
     </p>
 
     <label class="label" for="coupon_code_<?=$tab?>">Coupon code (optional)</label>
@@ -64,6 +65,20 @@ $bet_fee = ($bet_product && $bet_product->price !== null) ? (float)$bet_product-
     network.addEventListener('change', function () {
       window.location.href = root + '/dashboard/vtu/betting?network=' + encodeURIComponent(network.value);
     });
+    var amount = document.getElementById('amount');
+    var totalOut = document.getElementById('betting-total');
+    var fee = <?=json_encode($bet_fee)?>;
+    if (!amount || !totalOut) return;
+    function calc() {
+      var value = parseFloat(amount.value);
+      if (isNaN(value) || value <= 0) { totalOut.textContent = ''; return; }
+      var total = value + fee;
+      totalOut.textContent = ' Total charged: \u20A6' + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
+        ' (\u20A6' + value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' to fund' +
+        (fee > 0 ? ' + \u20A6' + fee.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' fee' : '') + ').';
+    }
+    amount.addEventListener('input', calc);
+    calc();
   })();
   </script>
 </div>

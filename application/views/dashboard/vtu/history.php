@@ -27,7 +27,7 @@ $total_pages = max(1, (int)ceil($total / $per_page));
       <p class="muted text-sm mt-1"><?=number_format($total)?> total ·
         page <?=$page?> of <?=$total_pages?></p>
     </div>
-    <form method="get" class="row" style="gap:.5rem">
+    <form method="get" class="row" style="gap:.5rem;flex-wrap:wrap">
       <select name="type" class="select" style="width:auto" data-autosubmit >
         <?php foreach ($types as $k=>$v): ?>
           <option value="<?=htmlspecialchars($k)?>"
@@ -40,6 +40,14 @@ $total_pages = max(1, (int)ceil($total / $per_page));
             <?=(($filters['status'] ?? '')===$k)?'selected':''?>><?=htmlspecialchars($v)?></option>
         <?php endforeach; ?>
       </select>
+      <input type="date" name="from" class="input" style="width:auto"
+             value="<?=htmlspecialchars((string)($filter_inputs['from'] ?? ''))?>" aria-label="From date">
+      <input type="date" name="to" class="input" style="width:auto"
+             value="<?=htmlspecialchars((string)($filter_inputs['to'] ?? ''))?>" aria-label="To date">
+      <input type="text" name="reference" class="input" style="width:auto"
+             value="<?=htmlspecialchars((string)($filter_inputs['reference'] ?? ''))?>"
+             placeholder="Provider reference" aria-label="Provider reference">
+      <button class="btn btn-secondary btn-sm" type="submit">Filter</button>
     </form>
   </div>
 

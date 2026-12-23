@@ -47,6 +47,7 @@ $card_fee = ($card_product && $card_product->price !== null) ? (float)$card_prod
     <p class="muted text-xs mb-4">
       Your receipt displays the card reference, masked PAN and expiry.
       <?=$card_fee > 0 ? 'A creation fee of '.marvy_naira($card_fee).' is added at checkout.' : ''?>
+      <span id="card-total"></span>
     </p>
 
     <label class="label" for="coupon_code_<?=$tab?>">Coupon code (optional)</label>
@@ -65,6 +66,20 @@ $card_fee = ($card_product && $card_product->price !== null) ? (float)$card_prod
     network.addEventListener('change', function () {
       window.location.href = root + '/dashboard/vtu/virtual-card?network=' + encodeURIComponent(network.value);
     });
+    var funding = document.getElementById('initial_funding');
+    var totalOut = document.getElementById('card-total');
+    var fee = <?=json_encode($card_fee)?>;
+    if (!funding || !totalOut) return;
+    function calc() {
+      var value = parseFloat(funding.value);
+      if (isNaN(value) || value <= 0) { totalOut.textContent = ''; return; }
+      var total = value + fee;
+      totalOut.textContent = ' Total charged: \u20A6' + total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) +
+        ' (\u20A6' + value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' funding' +
+        (fee > 0 ? ' + \u20A6' + fee.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' creation fee' : '') + ').';
+    }
+    funding.addEventListener('input', calc);
+    calc();
   })();
   </script>
 </div>
