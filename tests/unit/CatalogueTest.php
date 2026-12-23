@@ -883,10 +883,35 @@ class CatalogueTest extends TestCase
             'identifier_hash' => str_repeat('a', 64), 'identifier_last4' => '1234',
             'consent_at' => $now, 'status' => 'VERIFIED', 'created_at' => $now, 'updated_at' => $now,
         ));
-        $refused = $svc->delete('identity', $nin_basic);
-        $this->assertFalse($refused['ok']);
-        $this->assertStringContainsString('identity check history', $refused['error']);
-        $this->assertNotNull($app->db->where('id', $nin_basic->id)->get('identity_products')->row());
+        $del_with_hist = $svc->delete('identity', $nin_basic);
+        $this->assertTrue($del_with_hist['ok'], $del_with_hist['error'] ?? '');
+        $this->assertSame(1, $del_with_hist['unlinked']);
+        $this->assertNull($app->db->where('id', $nin_basic->id)->get('identity_products')->row());
+        $chk_after = $app->db->where('service_transaction_id', $stx_id)->get('identity_checks')->row();
+        $this->assertNotNull($chk_after, 'identity_checks history must survive');
+        $this->assertNull($chk_after->product_id, 'identity_checks.product_id must be unlinked');
+
+        // 1b. VTU product with VTU transaction history deletes cleanly and unlinks history.
+        $vtu_prod = $app->db->limit(1)->get('vtu_products')->row();
+        $this->assertNotNull($vtu_prod);
+        $app->db->insert('service_transactions', array(
+            'public_id' => 'STX00000000000000000VTU01', 'user_id' => $user->id, 'provider_id' => $pid,
+            'service_domain' => 'VTU', 'service_type' => $vtu_prod->service_type, 'amount' => '100.00',
+            'currency' => 'NGN', 'status' => 'SUCCESSFUL', 'created_at' => $now, 'updated_at' => $now,
+        ));
+        $stx_vtu = (int)$app->db->insert_id();
+        $app->db->insert('vtu_transactions', array(
+            'service_transaction_id' => $stx_vtu, 'network_id' => $vtu_prod->network_id,
+            'product_id' => $vtu_prod->id, 'service_type' => $vtu_prod->service_type,
+            'recipient' => '08000000000', 'created_at' => $now, 'updated_at' => $now,
+        ));
+        $vtu_del_res = $svc->delete('vtu', $vtu_prod);
+        $this->assertTrue($vtu_del_res['ok'], $vtu_del_res['error'] ?? '');
+        $this->assertSame(1, $vtu_del_res['unlinked']);
+        $this->assertNull($app->db->where('id', $vtu_prod->id)->get('vtu_products')->row());
+        $vtx_after = $app->db->where('service_transaction_id', $stx_vtu)->get('vtu_transactions')->row();
+        $this->assertNotNull($vtx_after, 'vtu_transactions history must survive');
+        $this->assertNull($vtx_after->product_id, 'vtu_transactions.product_id must be unlinked');
 
         // 2. Virtual number product: delete unused succeeds; orphaned detection works.
         $app->db->insert('number_products', array(

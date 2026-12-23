@@ -215,9 +215,10 @@ class CatalogueService {
     }
 
     /**
-     * Permanently delete a catalogue product when no historical purchases or
-     * marketplace listings reference it. Returns the deleted row snapshot for
-     * auditing.
+     * Permanently delete a catalogue product. Any historical transactions,
+     * orders, or marketplace listings referencing it are preserved with their
+     * product link cleared (matching the schema's ON DELETE SET NULL FKs) so
+     * deleting a product always succeeds on every DB engine.
      */
     public function delete($domain, $product) {
         if (!self::is_domain($domain)) return $this->err('Unknown catalogue', 'NO_DOMAIN');
@@ -225,31 +226,29 @@ class CatalogueService {
 
         $id = (int)$product->id;
         $table_map = array(
-            'vtu'       => array('table' => 'vtu_products',      'history' => array(array('vtu_transactions', 'product_id', 'VTU transaction'))),
-            'numbers'   => array('table' => 'number_products',   'history' => array(array('virtual_numbers', 'product_id', 'number rental'))),
-            'identity'  => array('table' => 'identity_products', 'history' => array(array('identity_checks', 'product_id', 'identity check'))),
-            'giftcards' => array('table' => 'giftcard_products', 'history' => array(
-                array('giftcard_orders', 'product_id', 'gift card order'),
-                array('marketplace_listings', 'giftcard_product_id', 'marketplace listing'),
+            'vtu'       => array('table' => 'vtu_products',      'refs' => array(array('vtu_transactions', 'product_id'))),
+            'numbers'   => array('table' => 'number_products',   'refs' => array(array('virtual_numbers', 'product_id'))),
+            'identity'  => array('table' => 'identity_products', 'refs' => array(array('identity_checks', 'product_id'))),
+            'giftcards' => array('table' => 'giftcard_products', 'refs' => array(
+                array('giftcard_orders', 'product_id'),
+                array('marketplace_listings', 'giftcard_product_id'),
             )),
         );
         $meta = $table_map[$domain];
-        foreach ($meta['history'] as $h) {
-            list($hist_table, $col, $label) = $h;
-            if (!$this->ci->db->table_exists($hist_table)) continue;
-            if ($this->ci->db->where($col, $id)->count_all_results($hist_table) > 0) {
-                return $this->err(
-                    'Cannot delete a product that has '.$label.' history. Take it off sale instead.',
-                    'HAS_HISTORY'
-                );
-            }
-        }
-
         $before = $this->snapshot($product);
         if (!$this->ci->db->trans_begin()) {
             return $this->err('Could not start product deletion.', 'DB_ERROR');
         }
         try {
+            $unlinked = 0;
+            foreach ($meta['refs'] as $ref) {
+                list($ref_table, $col) = $ref;
+                if (!$this->ci->db->table_exists($ref_table)) continue;
+                $unlinked += (int)$this->ci->db->where($col, $id)->count_all_results($ref_table);
+                if (!$this->ci->db->where($col, $id)->update($ref_table, array($col => null))) {
+                    throw new RuntimeException('Reference unlink failed');
+                }
+            }
             if (!$this->ci->db->where('id', $id)->delete($meta['table'])
                 || $this->ci->db->trans_status() === false
                 || !$this->ci->db->trans_commit()) {
@@ -259,7 +258,7 @@ class CatalogueService {
             $this->ci->db->trans_rollback();
             return $this->err('Could not delete this product.', 'DB_ERROR');
         }
-        return array('ok' => true, 'warnings' => array(), 'before' => $before, 'product' => $product);
+        return array('ok' => true, 'warnings' => array(), 'before' => $before, 'product' => $product, 'unlinked' => $unlinked);
     }
 
     /** Starter product codes seeded with provider_id NULL (not shipped in prod zips). */
