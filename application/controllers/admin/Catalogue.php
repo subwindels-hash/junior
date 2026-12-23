@@ -141,7 +141,7 @@ class Catalogue extends Admin_Controller {
         redirect('admin/catalogue/'.$domain.'/'.$product->public_id);
     }
 
-    /** POST /admin/catalogue/:domain/:id/delete — remove an unused catalogue row. */
+    /** POST /admin/catalogue/:domain/:id/delete — delete a product and unlink past records. */
     public function delete($domain, $public_id) {
         $product = $this->guard($domain, $public_id);
 
@@ -151,11 +151,17 @@ class Catalogue extends Admin_Controller {
         }
 
         $this->audit('catalogue.deleted', $domain, $res['product'], $res['before'], null);
-        $this->flash($res, 'Product "'.$this->display_name($product).'" deleted.');
+        $msg = 'Product "'.$this->display_name($product).'" deleted.';
+        if (!empty($res['unlinked'])) {
+            $n = (int)$res['unlinked'];
+            $msg .= ' '.number_format($n).' past record'.($n === 1 ? ' keeps' : 's keep')
+                .' its history with the product link cleared.';
+        }
+        $this->flash($res, $msg);
         redirect('admin/catalogue/'.$domain);
     }
 
-    /** POST /admin/catalogue/:domain/bulk-delete — delete selected unused rows. */
+    /** POST /admin/catalogue/:domain/bulk-delete — delete selected rows and unlink past records. */
     public function bulk_delete($domain) {
         $this->guard($domain);
 

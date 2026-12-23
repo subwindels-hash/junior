@@ -146,10 +146,10 @@ $fmt_domain = function ($amt) use ($domain) {
   <form id="bulk-catalogue-delete-form" method="post"
         action="<?=site_url('admin/catalogue/'.$domain.'/bulk-delete')?>"
         class="row mb-3" style="gap:.5rem;flex-wrap:wrap;align-items:center"
-        data-confirm="Permanently delete the selected products? Products with order history will be skipped and kept.">
+        data-confirm="Permanently delete the selected products? Past transactions keep their history with the product link cleared.">
     <?=$csrf()?>
     <button class="btn btn-danger btn-sm" type="submit">Delete selected</button>
-    <span class="text-xs muted">Select rows below (or use the top checkbox to select all on this page). Products with order history are skipped.</span>
+    <span class="text-xs muted">Select rows below (or use the top checkbox to select all on this page). Past transactions keep their history with the product link cleared.</span>
   </form>
   <?php endif; ?>
   <div class="overflow-x-auto">
@@ -256,7 +256,7 @@ $fmt_domain = function ($amt) use ($domain) {
               </button>
             </form>
             <form method="post" action="<?=site_url('admin/catalogue/'.$domain.'/'.$r->public_id.'/delete')?>" style="display:inline"
-                  data-confirm="Permanently delete &quot;<?=htmlspecialchars((string)$row_name)?>&quot;? Products with order history cannot be deleted and must be taken off sale instead.">
+                  data-confirm="Permanently delete &quot;<?=htmlspecialchars((string)$row_name)?>&quot;? Past transactions keep their history with the product link cleared.">
               <?=$csrf()?>
               <button class="btn btn-danger btn-sm" type="submit">Delete</button>
             </form>

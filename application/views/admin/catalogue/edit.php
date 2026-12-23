@@ -47,7 +47,7 @@ $fmt_domain = function ($amt) use ($domain) {
       </button>
     </form>
     <form method="post" action="<?=site_url('admin/catalogue/'.$domain.'/'.$product->public_id.'/delete')?>"
-          data-confirm="Permanently delete &quot;<?=htmlspecialchars($product_label)?>&quot;? Products with order history cannot be deleted and must be taken off sale instead.">
+          data-confirm="Permanently delete &quot;<?=htmlspecialchars($product_label)?>&quot;? Past transactions keep their history with the product link cleared.">
       <?=$csrf()?>
       <button class="btn btn-danger" type="submit">Delete</button>
     </form>
