@@ -85,8 +85,9 @@ foreach (($lines ?? array()) as $line) { if (!empty($line['price_error'])) { $ha
           <div class="card">
             <h3 class="card-title">Payment</h3>
             <?php
-              $this->load->library('LedgerService');
-              $has_funds = $this->ledgerservice->covers($wallet, $total);
+              $ci = &get_instance(); // $this in a view cannot see a library loaded here
+              $ci->load->library('LedgerService');
+              $has_funds = $ci->ledgerservice->covers($wallet, $total);
               $w_cur = $wallet->currency ?? marvy_base_currency();
               $methods = isset($payment_methods) && is_array($payment_methods) ? $payment_methods : array();
               $pay_cur = isset($pay_currency) ? $pay_currency : marvy_pay_currency();

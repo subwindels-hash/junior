@@ -38,6 +38,8 @@ class Provider_manager {
             'VTPASS'       => array('VtpassAdapter', 'VtpassAdapter.php'),
             // Bestdatanig / AdaData Django REST API (Token auth, /api/* paths).
             'BESTDATA'     => array('BestdataAdapter', 'BestdataAdapter.php'),
+            // standardvtu.com.ng (Token auth, /api/* paths).
+            'STANDARDVTU_NG' => array('StandardVtuNgAdapter', 'StandardVtuNgAdapter.php'),
         ),
         self::FAMILY_NUMBER => array(
             'MOCK_NUMBER' => array('MockNumberAdapter', 'MockNumberAdapter.php'),

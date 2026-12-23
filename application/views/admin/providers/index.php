@@ -180,6 +180,15 @@ $search = $search ?? '';
       </label>
     </div>
     <details class="text-sm muted">
+      <summary>standardvtu.com.ng (STANDARDVTU_NG only)</summary>
+      <p class="text-xs muted" style="margin-top:.5rem">
+        Set the API URL to <span class="mono">https://standardvtu.com.ng/api</span> and paste
+        your secret key. Test connection reads your wallet balance. Sync services imports
+        <strong>data plans</strong> only (inactive, priced at cost); set cable and exam PIN
+        prices by hand. See <span class="mono">docs/module-standardvtu-provider.md</span>.
+      </p>
+    </details>
+    <details class="text-sm muted">
       <summary>VTpass keys (VTPASS only)</summary>
       <p class="text-xs muted" style="margin-top:.5rem">
         VTpass authenticates GET and POST with different keys, so both are required.

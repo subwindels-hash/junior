@@ -73,4 +73,22 @@ function tablesMatching(sql, names, schemaName) {
   );
 }
 
-module.exports = { likePattern, schemaMatches, tablesMatching };
+/**
+ * The result column name of a bare `SELECT COUNT(*) [AS x]`, or null when the
+ * query selects something else. PHP reads the value back by this name.
+ */
+function countAlias(sql) {
+  const m = /^\s*SELECT\s+(COUNT\s*\([^)]*\))(?:\s+(?:AS\s+)?`?(?!FROM\b)(\w+)`?)?\s+FROM\b/i.exec(String(sql));
+  return m ? m[2] || m[1] : null;
+}
+
+/** Keep the names allowed by `field = 'x'` or `field IN ('x','y')`. */
+function namesMatching(sql, field, names) {
+  const m = new RegExp(field + "\\s*(?:=\\s*('[^']*')|IN\\s*\\(([^)]*)\\))", 'i').exec(String(sql));
+  if (!m) return names.slice();
+  const wanted = (m[1] || m[2]).match(/'[^']*'/g) || [];
+  const set = new Set(wanted.map((w) => w.slice(1, -1).toLowerCase()));
+  return names.filter((n) => set.has(String(n).toLowerCase()));
+}
+
+module.exports = { likePattern, schemaMatches, tablesMatching, countAlias, namesMatching };

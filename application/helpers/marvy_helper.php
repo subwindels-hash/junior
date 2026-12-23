@@ -202,7 +202,8 @@ if (!function_exists('marvy_settings_revision')) {
         $r = new ReflectionClass('Setting_model');
         if (!$r->hasProperty('cache')) return 0;
         $p = $r->getProperty('cache');
-        $p->setAccessible(true);
+        // Required before PHP 8.1, a no-op since, and deprecated in 8.5.
+        if (PHP_VERSION_ID < 80100) $p->setAccessible(true);
         $cache = $p->getValue();
         return is_array($cache) ? count($cache) . ':' . md5(serialize($cache)) : 'none';
     }

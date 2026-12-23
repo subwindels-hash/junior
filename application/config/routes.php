@@ -245,6 +245,8 @@ $route['admin/orders/(:any)/cancel'] = 'admin/orders/cancel/$1';
 $route['admin/orders/(:any)/refund'] = 'admin/orders/refund/$1';
 $route['admin/orders/(:any)/submit'] = 'admin/orders/submit/$1';
 $route['admin/orders/(:any)'] = 'admin/orders/detail/$1';
+$route['admin/standardvtu'] = 'admin/standardvtu/index';
+$route['admin/standardvtu/send'] = 'admin/standardvtu/send';
 $route['admin/vtu'] = 'admin/vtu/index';
 // Action routes must precede the catch-all detail route below.
 $route['admin/vtu/(:any)/recheck'] = 'admin/vtu/recheck/$1';

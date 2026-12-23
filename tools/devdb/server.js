@@ -300,7 +300,7 @@ function handleAdminQuery(sql, session) {
     const names = tablesMatching(s);
     const wantsCount = /COUNT\s*\(/i.test(s);
     if (wantsCount) {
-      return { columns: [{ name: 'c', table: 'TABLES' }], rows: [[String(names.length)]] };
+      return { columns: [{ name: infoschema.countAlias(s) || 'c', table: 'TABLES' }], rows: [[String(names.length)]] };
     }
     const cols = /SELECT\s+([\s\S]*?)\s+FROM/i.exec(s)[1];
     const wanted = cols
@@ -329,6 +329,14 @@ function handleAdminQuery(sql, session) {
   if (/FROM\s+information_schema\.COLUMNS/i.test(s)) {
     const tm = /TABLE_NAME\s*=\s*'([^']*)'/i.exec(s);
     const targets = tm ? [tm[1]] : listTables();
+    const count = infoschema.countAlias(s);
+    if (count) {
+      let total = 0;
+      for (const t of targets) {
+        total += infoschema.namesMatching(s, 'COLUMN_NAME', tableColumns(t).map((c) => c.name)).length;
+      }
+      return { columns: [{ name: count, table: 'COLUMNS' }], rows: [[String(total)]] };
+    }
     const cols = /SELECT\s+([\s\S]*?)\s+FROM/i.exec(s)[1];
     const wanted = cols
       .split(',')
@@ -358,7 +366,14 @@ function handleAdminQuery(sql, session) {
     const tm = /TABLE_NAME\s*=\s*'([^']*)'/i.exec(s);
     const targets = tm ? [tm[1]] : listTables();
     const rows = [];
-    for (const t of targets) for (const i of tableIndexes(t)) rows.push([i.name]);
+    for (const t of targets) {
+      const names = tableIndexes(t).map((i) => i.name);
+      for (const n of infoschema.namesMatching(s, 'INDEX_NAME', names)) rows.push([n]);
+    }
+    const count = infoschema.countAlias(s);
+    if (count) {
+      return { columns: [{ name: count, table: 'STATISTICS' }], rows: [[String(rows.length)]] };
+    }
     return { columns: [{ name: 'INDEX_NAME', table: 'STATISTICS' }], rows };
   }
 
@@ -374,6 +389,12 @@ function handleAdminQuery(sql, session) {
       for (const d of registry.deferredForeignKeys.filter((x) => x.table === t)) {
         rows.push([`fk_${t}_${d.columns.replace(/\W+/g, '')}`, t, 'FOREIGN KEY', d.columns, d.refTable, d.refColumns]);
       }
+    }
+    const count = infoschema.countAlias(s);
+    if (count) {
+      const named = new Set(infoschema.namesMatching(s, 'CONSTRAINT_NAME', rows.map((r) => r[0])));
+      const total = rows.filter((r) => named.has(r[0])).length;
+      return { columns: [{ name: count, table: 'TABLE_CONSTRAINTS' }], rows: [[String(total)]] };
     }
     const cols = /SELECT\s+([\s\S]*?)\s+FROM/i.exec(s)[1];
     const wanted = cols
