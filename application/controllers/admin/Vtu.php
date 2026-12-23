@@ -24,7 +24,10 @@ class Vtu extends Admin_Controller {
     const DOMAIN   = 'VTU';
 
     /** Service types a VTU transaction can carry, for the filter dropdown. */
-    private $types = array('AIRTIME', 'DATA', 'CABLE', 'ELECTRICITY', 'EXAM_PIN');
+    private $types = array(
+        'AIRTIME', 'DATA', 'CABLE', 'ELECTRICITY', 'EXAM_PIN',
+        'RECHARGE_PIN', 'DATA_PIN', 'BULK_SMS', 'SMM', 'BETTING', 'VIRTUAL_CARD',
+    );
 
     public function __construct() {
         parent::__construct();
@@ -134,6 +137,35 @@ class Vtu extends Admin_Controller {
         }
         if (!in_array($status, array('SUCCESSFUL', 'FAILED'), true)) {
             return $this->fail($tx, 'The provider reported an unusable status: '.$status.'.');
+        }
+
+        // Persist delivered token/units/PINs/card metadata before closing the row,
+        // and refuse to mark a PIN purchase SUCCESSFUL if pins_pending is still set.
+        $detail = $res['detail'] ?? array();
+        if (!empty($detail)) {
+            $vtu_row = $this->Vtu_transaction_model->for_transaction($tx->id);
+            if ($vtu_row) {
+                $existing_extra = array();
+                if (!empty($vtu_row->extra)) {
+                    $decoded = json_decode((string)$vtu_row->extra, true);
+                    if (is_array($decoded)) $existing_extra = $decoded;
+                }
+                $incoming_extra = (isset($detail['extra']) && is_array($detail['extra'])) ? $detail['extra'] : array();
+                $merged_extra = $existing_extra;
+                foreach ($incoming_extra as $k => $v) $merged_extra[$k] = $v;
+                if (!empty($merged_extra['pins']) && is_array($merged_extra['pins'])) unset($merged_extra['pins_pending']);
+                if (!empty($merged_extra['card_ref']) || !empty($merged_extra['masked_pan'])) unset($merged_extra['card_pending']);
+                $patch = array();
+                if (!empty($detail['token'])) $patch['token'] = mb_substr((string)$detail['token'], 0, 128);
+                if (!empty($detail['units'])) $patch['units'] = mb_substr((string)$detail['units'], 0, 64);
+                if ($merged_extra !== $existing_extra) $patch['extra'] = json_encode($merged_extra);
+                if (!empty($patch)) $this->Vtu_transaction_model->update_for_transaction($tx->id, $patch);
+                if ($status === 'SUCCESSFUL' && !empty($merged_extra['pins_pending'])) {
+                    $this->audit('vtu.rechecked', $tx, array('status' => $tx->status), array('status' => 'PROCESSING', 'pins_pending' => true));
+                    $this->session->set_flashdata('success', 'Provider shows complete, but PINs were not returned yet — kept PROCESSING.');
+                    return redirect('admin/vtu/'.$tx->public_id);
+                }
+            }
         }
 
         // FAILED refunds automatically inside the engine.

@@ -1,8 +1,11 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
 
+require_once __DIR__.'/StandardVtuNgTools.php';
+
 /**
- * VtuService — airtime, data, cable, electricity and exam PINs (§9, §23).
+ * VtuService — airtime, data, cable, electricity, exam PINs, recharge PINs,
+ * data PINs, bulk SMS, SMM, betting wallet funding and virtual cards (§9, §23).
  *
  * Deliberately thin. All money handling — charging, refunding on rejection,
  * status history, idempotency — belongs to TransactionEngine, which every
@@ -193,19 +196,349 @@ class VtuService {
         $qty = (int)($input['quantity'] ?? 1);
         if ($qty < 1 || $qty > 10) return $this->err('Quantity must be between 1 and 10', 'BAD_QUANTITY');
 
+        $phone = $this->contact_phone($user, $input);
+
         return $this->purchase($user, array(
             'service_type' => 'EXAM_PIN',
             'network'      => $network,
             'product'      => $product,
             'amount'       => bcmul($this->money($product->price), (string)$qty, 8),
             'face_value'   => $product->face_value,
-            'recipient'    => trim((string)($input['phone'] ?? '')) ?: 'N/A',
+            'recipient'    => $this->clip($phone ?: (trim((string)($input['phone'] ?? '')) ?: 'N/A'), 64),
             'extra'        => array('quantity' => $qty),
             'input'        => $input,
             'payload'      => array('exam_code' => $network->code, 'quantity' => $qty,
                                     'variation_code' => $product->provider_code ?: $product->code,
-                                    'phone' => $this->contact_phone($user, $input)),
+                                    'phone' => $phone),
             'call'         => 'education',
+        ));
+    }
+
+    /**
+     * Buy recharge card PINs (VTU print).
+     *
+     * @param array $input network (MTN-RPIN|...), product (face-value row), quantity (1-20)
+     */
+    public function recharge_pin($user, array $input) {
+        $network = $this->resolve_network($input, 'RECHARGE_PIN');
+        if (!$network) return $this->err('Unknown network', 'NO_NETWORK');
+
+        $product = $this->resolve_product($input, $network->id, 'RECHARGE_PIN');
+        if (!$product) return $this->err('That recharge PIN denomination is unavailable', 'NO_PRODUCT');
+        if ($product->price === null) return $this->err('That recharge PIN has no price', 'NO_PRICE');
+
+        $qty = (int)($input['quantity'] ?? 1);
+        if ($qty < 1 || $qty > 20) return $this->err('Quantity must be between 1 and 20', 'BAD_QUANTITY');
+
+        $face = $product->face_value !== null ? $this->money($product->face_value) : $this->money($product->provider_code ?: $product->price);
+        $allowed_faces = array(50, 100, 200, 300, 500, 1000);
+        if (!in_array((int)round((float)$face), $allowed_faces, true)) {
+            return $this->err('Face value must be 50, 100, 200, 300, 500 or 1000', 'BAD_AMOUNT');
+        }
+
+        return $this->purchase($user, array(
+            'service_type' => 'RECHARGE_PIN',
+            'network'      => $network,
+            'product'      => $product,
+            'amount'       => bcmul($this->money($product->price), (string)$qty, 8),
+            'face_value'   => $face,
+            'recipient'    => $network->name.' ₦'.(int)round((float)$face).' x'.$qty,
+            'extra'        => array('quantity' => $qty, 'face_value' => (int)round((float)$face)),
+            'input'        => $input,
+            'payload'      => array(
+                'network_code' => $network->code,
+                'amount'       => (int)round((float)$face),
+                'quantity'     => $qty,
+            ),
+            'call'         => 'recharge_pin',
+        ));
+    }
+
+    /**
+     * Buy data PINs / vouchers.
+     *
+     * @param array $input network (MTN-DPIN|...), product (plan row), quantity (1-20), business_name?
+     */
+    public function data_pin($user, array $input) {
+        $network = $this->resolve_network($input, 'DATA_PIN');
+        if (!$network) return $this->err('Unknown network', 'NO_NETWORK');
+
+        $product = $this->resolve_product($input, $network->id, 'DATA_PIN');
+        if (!$product) return $this->err('That data PIN plan is unavailable', 'NO_PRODUCT');
+        if ($product->price === null) return $this->err('That data PIN plan has no price', 'NO_PRICE');
+
+        $qty = (int)($input['quantity'] ?? 1);
+        if ($qty < 1 || $qty > 20) return $this->err('Quantity must be between 1 and 20', 'BAD_QUANTITY');
+
+        $business_name = trim((string)($input['business_name'] ?? ''));
+        if ($this->text_len($business_name) > 64) {
+            return $this->err('Business name must be 64 characters or fewer', 'BAD_INPUT');
+        }
+
+        $plan_code = (string)($product->provider_code ?: $product->code);
+        $extra = array('quantity' => $qty, 'plan_code' => $plan_code);
+        if ($business_name !== '') $extra['business_name'] = $business_name;
+
+        return $this->purchase($user, array(
+            'service_type' => 'DATA_PIN',
+            'network'      => $network,
+            'product'      => $product,
+            'amount'       => bcmul($this->money($product->price), (string)$qty, 8),
+            'face_value'   => $product->face_value,
+            'recipient'    => $plan_code.' x'.$qty,
+            'extra'        => $extra,
+            'input'        => $input,
+            'payload'      => array(
+                'network_code'  => $network->code,
+                'plan_code'     => $plan_code,
+                'quantity'      => $qty,
+                'business_name' => $business_name,
+            ),
+            'call'         => 'data_pin',
+        ));
+    }
+
+    /**
+     * Send bulk SMS.
+     *
+     * Price on vtu_products is per SMS page per recipient. Server computes
+     * recipient_count and message_pages and never trusts a client amount.
+     *
+     * @param array $input network (BULK-SMS), product?, sender_name, recipients, message, subject?
+     */
+    public function bulk_sms($user, array $input) {
+        $network = $this->resolve_network($input, 'BULK_SMS');
+        if (!$network) return $this->err('Bulk SMS is unavailable right now', 'NO_NETWORK');
+
+        $product = !empty($input['product'])
+            ? $this->resolve_product($input, $network->id, 'BULK_SMS')
+            : $this->variable_product($network->id, 'BULK_SMS');
+        if (!$product) return $this->err('Bulk SMS is unavailable right now', 'NO_PRODUCT');
+        if ($product->price === null) return $this->err('Bulk SMS has no price configured', 'NO_PRICE');
+
+        $sender_name = trim((string)($input['sender_name'] ?? ''));
+        $sender_len = $this->text_len($sender_name);
+        if ($sender_len < 2 || $sender_len > 11) {
+            return $this->err('Sender ID must be between 2 and 11 characters', 'BAD_SENDER');
+        }
+
+        $parsed = StandardVtuNgTools::parse_recipients($input['recipients'] ?? '');
+        if (empty($parsed['ok'])) {
+            return $this->err($parsed['error'], 'BAD_RECIPIENTS');
+        }
+
+        $message = trim((string)($input['message'] ?? ''));
+        $msg_len = $this->text_len($message);
+        if ($msg_len < 1 || $msg_len > 918) {
+            return $this->err('Message must be between 1 and 918 characters', 'BAD_MESSAGE');
+        }
+
+        $subject = trim((string)($input['subject'] ?? ''));
+        if ($this->text_len($subject) > 64) {
+            return $this->err('Subject must be 64 characters or fewer', 'BAD_SUBJECT');
+        }
+
+        $pages = StandardVtuNgTools::sms_pages($message);
+        $units = $parsed['count'] * $pages;
+        $charge = bcmul($this->money($product->price), (string)$units, 8);
+        if (bccomp($charge, '0', 8) <= 0) {
+            return $this->err('Order total must be greater than zero', 'BAD_AMOUNT');
+        }
+
+        $extra = array(
+            'sender_name'     => $sender_name,
+            'recipient_count' => $parsed['count'],
+            'message_pages'   => $pages,
+            'recipients'      => $parsed['recipients'],
+            'message'         => $message,
+        );
+        if ($subject !== '') $extra['subject'] = $subject;
+
+        return $this->purchase($user, array(
+            'service_type' => 'BULK_SMS',
+            'network'      => $network,
+            'product'      => $product,
+            'amount'       => $charge,
+            'face_value'   => $charge,
+            'recipient'    => $sender_name.' ('.$parsed['count'].' recipients, '.$pages.' pg)',
+            'extra'        => $extra,
+            'input'        => $input,
+            'payload'      => array(
+                'sender_name'   => $sender_name,
+                'recipients'    => $parsed['recipients'],
+                'message'       => $message,
+                'subject'       => $subject,
+                'message_pages' => $pages,
+            ),
+            'call'         => 'bulk_sms',
+        ));
+    }
+
+    /**
+     * Place a social media engagement order via VTU provider (/api/smm).
+     *
+     * Price on vtu_products is per 1,000 units.
+     *
+     * @param array $input network (SVT-IG|...), product (followers|likes|views|subscribers), link, quantity
+     */
+    public function smm($user, array $input) {
+        $network = $this->resolve_network($input, 'SMM');
+        if (!$network) return $this->err('Unknown platform', 'NO_NETWORK');
+
+        $product = $this->resolve_product($input, $network->id, 'SMM');
+        if (!$product) return $this->err('That social media service is unavailable', 'NO_PRODUCT');
+        if ($product->price === null) return $this->err('That service has no price', 'NO_PRICE');
+
+        $link = trim((string)($input['link'] ?? ''));
+        if ($this->text_len($link) < 8 || $this->text_len($link) > 255
+                || !preg_match('~^https?://[^\s/$.?#].[^\s]*$~i', $link)) {
+            return $this->err('Enter a valid URL starting with http:// or https://', 'BAD_LINK');
+        }
+
+        $qty = (int)($input['quantity'] ?? 0);
+        if ($qty < 10 || $qty > 100000) {
+            return $this->err('Quantity must be between 10 and 100,000', 'BAD_QUANTITY');
+        }
+
+        $charge = bcdiv(bcmul($this->money($product->price), (string)$qty, 8), '1000', 8);
+        if (bccomp($charge, '0', 8) <= 0) {
+            return $this->err('Order total must be greater than zero', 'BAD_AMOUNT');
+        }
+
+        $service_key = strtolower((string)($product->provider_code ?: $product->code));
+        return $this->purchase($user, array(
+            'service_type' => 'SMM',
+            'network'      => $network,
+            'product'      => $product,
+            'amount'       => $charge,
+            'face_value'   => $charge,
+            'recipient'    => $this->clip($link, 64),
+            'extra'        => array(
+                'platform' => $network->code,
+                'service'  => $service_key,
+                'link'     => $link,
+                'quantity' => $qty,
+            ),
+            'input'        => $input,
+            'payload'      => array(
+                'network_code'   => $network->code,
+                'variation_code' => $service_key,
+                'link'           => $link,
+                'quantity'       => $qty,
+            ),
+            'call'         => 'smm',
+        ));
+    }
+
+    /**
+     * Fund a sportsbook betting wallet.
+     *
+     * Variable amount between min_amount and max_amount, plus flat surcharge
+     * stored in vtu_products.price (may be 0).
+     *
+     * @param array $input network (BET9JA|SPORTYBET|1XBET|BETWAY), customer_id, amount
+     */
+    public function betting($user, array $input) {
+        $network = $this->resolve_network($input, 'BETTING');
+        if (!$network) return $this->err('Unknown betting platform', 'NO_NETWORK');
+
+        $product = $this->variable_product($network->id, 'BETTING');
+        if (!$product) return $this->err('That betting platform is unavailable', 'NO_PRODUCT');
+
+        $customer_id = trim((string)($input['customer_id'] ?? ''));
+        $cid_len = $this->text_len($customer_id);
+        if ($cid_len < 2 || $cid_len > 64) {
+            return $this->err('Enter a valid betting customer ID or username', 'BAD_CUSTOMER_ID');
+        }
+
+        $face = $this->money($input['amount'] ?? 0);
+        $bounds = $this->check_bounds($face, $product);
+        if ($bounds) return $this->err($bounds, 'BAD_AMOUNT');
+        if (bccomp($face, '100', 8) < 0 || bccomp($face, '100000', 8) > 0) {
+            return $this->err('Amount must be between '.marvy_naira(100).' and '.marvy_naira(100000), 'BAD_AMOUNT');
+        }
+
+        $surcharge = $product->price !== null ? $this->money($product->price) : '0.00000000';
+        $charge = bcadd($face, $surcharge, 8);
+
+        return $this->purchase($user, array(
+            'service_type' => 'BETTING',
+            'network'      => $network,
+            'product'      => $product,
+            'amount'       => $charge,
+            'face_value'   => $face,
+            'recipient'    => $this->clip($customer_id, 64),
+            'extra'        => array(
+                'provider'      => strtolower($network->code),
+                'customer_id'   => $customer_id,
+                'amount_funded' => (float)$face,
+                'surcharge'     => (float)$surcharge,
+            ),
+            'input'        => $input,
+            'payload'      => array(
+                'network_code' => $network->code,
+                'provider'     => strtolower($network->code),
+                'customer_id'  => $customer_id,
+                'amount'       => $face,
+            ),
+            'call'         => 'betting',
+        ));
+    }
+
+    /**
+     * Create a USD or NGN virtual card.
+     *
+     * Initial funding is chosen by the customer within min_amount..max_amount;
+     * vtu_products.price is the card creation fee added on top.
+     *
+     * @param array $input network (VCARD-USD|VCARD-NGN), card_holder, amount (initial_funding)
+     */
+    public function virtual_card($user, array $input) {
+        $network = $this->resolve_network($input, 'VIRTUAL_CARD');
+        if (!$network) return $this->err('Unknown card type', 'NO_NETWORK');
+
+        $product = $this->variable_product($network->id, 'VIRTUAL_CARD');
+        if (!$product) return $this->err('That virtual card is unavailable', 'NO_PRODUCT');
+
+        $card_holder = trim((string)($input['card_holder'] ?? ''));
+        $holder_len = $this->text_len($card_holder);
+        if ($holder_len < 2 || $holder_len > 64) {
+            return $this->err('Enter the cardholder name (2 to 64 characters)', 'BAD_HOLDER');
+        }
+
+        $funding = $this->money($input['initial_funding'] ?? $input['amount'] ?? 0);
+        $bounds = $this->check_bounds($funding, $product);
+        if ($bounds) return $this->err($bounds, 'BAD_AMOUNT');
+        if (bccomp($funding, '2000', 8) < 0 || bccomp($funding, '200000', 8) > 0) {
+            return $this->err('Initial funding must be between '.marvy_naira(2000).' and '.marvy_naira(200000), 'BAD_AMOUNT');
+        }
+
+        $creation_fee = $product->price !== null ? $this->money($product->price) : '0.00000000';
+        $charge = bcadd($funding, $creation_fee, 8);
+        $card_type = strtoupper($network->code) === 'VCARD-NGN' ? 'naira' : 'virtual';
+
+        return $this->purchase($user, array(
+            'service_type' => 'VIRTUAL_CARD',
+            'network'      => $network,
+            'product'      => $product,
+            'amount'       => $charge,
+            'face_value'   => $funding,
+            'recipient'    => $this->clip($card_holder, 64),
+            'recipient_name' => $this->clip($card_holder, 128),
+            'extra'        => array(
+                'card_type'       => $card_type,
+                'card_holder'     => $card_holder,
+                'initial_funding' => (float)$funding,
+                'creation_fee'    => (float)$creation_fee,
+            ),
+            'input'        => $input,
+            'payload'      => array(
+                'network_code'    => $network->code,
+                'card_type'       => $card_type,
+                'card_holder'     => $card_holder,
+                'initial_funding' => $funding,
+            ),
+            'call'         => 'virtual_card',
         ));
     }
 
@@ -241,15 +574,16 @@ class VtuService {
 
     /* ------------------------------------------------------------------ */
 
-    /** Everything shared by the five purchase types. */
+    /** Everything shared by all VTU purchase types. */
     private function purchase($user, array $s) {
-        $provider = $this->provider_for($s['network'], $s['product']);
-        if (!$provider) return $this->err('No provider configured for that service', 'NO_PROVIDER');
+        $call = $s['call'];
+        $provider = $this->provider_for($s['network'], $s['product'], $call);
+        if (!$provider) return $this->err('No active provider supports this service right now', 'NO_PROVIDER');
 
         $product = $s['product'];
         $network = $s['network'];
-        $call    = $s['call'];
         $payload = $s['payload'];
+        $base_extra = !empty($s['extra']) && is_array($s['extra']) ? $s['extra'] : array();
 
         // VTU products and variable airtime/electricity amounts are always
         // denominated in NGN (₦). Convert into the panel's base accounting
@@ -270,8 +604,21 @@ class VtuService {
         $provider_cost = null;
         if (isset($product->provider_cost) && $product->provider_cost !== null) {
             $provider_cost = $this->money($product->provider_cost);
-            if ($s['service_type'] === 'EXAM_PIN' && isset($s['extra']['quantity'])) {
-                $provider_cost = bcmul($provider_cost, (string)$s['extra']['quantity'], 8);
+            if (in_array($s['service_type'], array('EXAM_PIN', 'RECHARGE_PIN', 'DATA_PIN'), true)
+                && isset($base_extra['quantity'])) {
+                $provider_cost = bcmul($provider_cost, (string)$base_extra['quantity'], 8);
+            } elseif ($s['service_type'] === 'BULK_SMS'
+                && isset($base_extra['recipient_count'], $base_extra['message_pages'])) {
+                $provider_cost = bcmul(
+                    $provider_cost,
+                    (string)((int)$base_extra['recipient_count'] * (int)$base_extra['message_pages']),
+                    8
+                );
+            } elseif ($s['service_type'] === 'SMM' && isset($base_extra['quantity'])) {
+                $provider_cost = bcdiv(bcmul($provider_cost, (string)$base_extra['quantity'], 8), '1000', 8);
+            } elseif (in_array($s['service_type'], array('BETTING', 'VIRTUAL_CARD'), true)
+                && isset($s['face_value'])) {
+                $provider_cost = bcadd($this->money($s['face_value']), $provider_cost, 8);
             }
         }
 
@@ -295,26 +642,30 @@ class VtuService {
 
             // Domain detail row, written before the provider is called so a
             // failed purchase still shows what was attempted.
-            'detail' => function ($tx_id) use ($s, $network, $product, $tx_model) {
+            'detail' => function ($tx_id) use ($s, $network, $product, $tx_model, $base_extra) {
                 $tx_model->create(array(
                     'service_transaction_id' => $tx_id,
                     'network_id'     => $network->id,
                     'product_id'     => $product->id,
                     'service_type'   => $s['service_type'],
-                    'recipient'      => $s['recipient'],
-                    'recipient_name' => $s['recipient_name'] ?? null,
+                    'recipient'      => $this->clip((string)$s['recipient'], 64),
+                    'recipient_name' => isset($s['recipient_name']) && $s['recipient_name'] !== null
+                        ? $this->clip((string)$s['recipient_name'], 128) : null,
                     'variation_code' => $product->provider_code ?: $product->code,
                     'face_value'     => $s['face_value'] ?? null,
-                    'extra'          => !empty($s['extra']) ? json_encode($s['extra']) : null,
+                    'extra'          => $base_extra ? json_encode($base_extra) : null,
                     'created_at'     => gmdate('Y-m-d H:i:s'),
                 ));
             },
 
             'dispatch' => function ($tx) use ($manager, $provider, $call, $payload,
-                                              $tx_model, $provider_log) {
+                                              $tx_model, $provider_log, $base_extra) {
                 $payload['reference'] = $tx->public_id;
                 $started = microtime(true);
                 $adapter = $manager->adapter($provider, Provider_manager::FAMILY_VTU);
+                if (!is_callable(array($adapter, $call))) {
+                    return array('ok' => false, 'error' => 'Selected provider does not support this service.');
+                }
                 $res = $adapter->$call($payload);
                 $latency = (int)round((microtime(true) - $started) * 1000);
 
@@ -329,30 +680,63 @@ class VtuService {
                     'error'                  => $res['error'] ?? null,
                 ));
 
-                // Tokens and units arrive with the purchase response.
-                if (!empty($res['ok']) && !empty($res['detail'])) {
-                    $tx_model->update_for_transaction($tx->id, array_intersect_key(
-                        $res['detail'], array('token' => 1, 'units' => 1)));
+                // Tokens, units, PIN arrays and vendor response metadata.
+                if (!empty($res['ok']) && !empty($res['detail']) && is_array($res['detail'])) {
+                    $update = array();
+                    if (!empty($res['detail']['token'])) {
+                        $update['token'] = substr((string)$res['detail']['token'], 0, 128);
+                    }
+                    if (!empty($res['detail']['units'])) {
+                        $update['units'] = substr((string)$res['detail']['units'], 0, 64);
+                    }
+                    if (!empty($res['detail']['extra']) && is_array($res['detail']['extra'])) {
+                        $update['extra'] = json_encode(array_merge($base_extra, $res['detail']['extra']));
+                    }
+                    if ($update) {
+                        $tx_model->update_for_transaction($tx->id, $update);
+                    }
                 }
                 return $res;
             },
         ));
     }
 
-    /** The provider that should handle this product. */
-    private function provider_for($network, $product = null) {
+    /** The provider that should handle this product (and optional method). */
+    private function provider_for($network, $product = null, $required_method = null) {
         if ($product && !empty($product->provider_id)) {
             $p = $this->ci->Provider_model->find_by_id($product->provider_id);
-            if ($p && $p->status === 'ACTIVE') return $p;
+            if ($p && $p->status === 'ACTIVE') {
+                if ($required_method === null || $this->supports($p, $required_method)) return $p;
+                return null;
+            }
         }
         $rows = $this->ci->Provider_model->find_by(array('status' => 'ACTIVE'));
+        $supported = Provider_manager::supported_types(Provider_manager::FAMILY_VTU);
         foreach ($rows as $row) {
-            if (in_array(strtoupper($row->api_type),
-                         Provider_manager::supported_types(Provider_manager::FAMILY_VTU), true)) {
+            if (!in_array(strtoupper($row->api_type), $supported, true)) continue;
+            if ($required_method === null || $this->supports($row, $required_method)) {
                 return $row;
             }
         }
         return null;
+    }
+
+    private function supports($provider, $method) {
+        try {
+            $adapter = $this->ci->provider_manager->adapter($provider, Provider_manager::FAMILY_VTU);
+            return is_callable(array($adapter, $method));
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    private function text_len($value) {
+        return function_exists('mb_strlen') ? mb_strlen((string)$value, 'UTF-8') : strlen((string)$value);
+    }
+
+    private function clip($value, $max) {
+        $value = (string)$value;
+        return function_exists('mb_substr') ? mb_substr($value, 0, $max, 'UTF-8') : substr($value, 0, $max);
     }
 
     private function resolve_network(array $input, $service_type) {
@@ -492,11 +876,29 @@ class VtuService {
             return array('ok' => true, 'matched' => true, 'settled' => false, 'status' => $status);
         }
 
-        if ($status === 'SUCCESSFUL' && !empty($res['detail']) && is_array($res['detail'])
-            && isset($this->ci->Vtu_transaction_model)) {
-            $tokens = array_intersect_key($res['detail'], array('token' => 1, 'units' => 1));
-            if ($tokens) {
-                $this->ci->Vtu_transaction_model->update_for_transaction($tx->id, $tokens);
+        if ($status === 'SUCCESSFUL' && isset($this->ci->Vtu_transaction_model)) {
+            $existing = $this->ci->Vtu_transaction_model->for_transaction($tx->id);
+            $prev = ($existing && !empty($existing->extra)) ? json_decode((string)$existing->extra, true) : array();
+            if (!is_array($prev)) $prev = array();
+            $has_new_pins = !empty($res['detail']['token']) || !empty($res['detail']['extra']['pins']);
+            if (!empty($prev['pins_pending']) && !$has_new_pins) {
+                return array('ok' => true, 'matched' => true, 'settled' => false, 'status' => 'PROCESSING');
+            }
+            if (!empty($res['detail']) && is_array($res['detail'])) {
+                $update = array();
+                if (!empty($res['detail']['token'])) {
+                    $update['token'] = substr((string)$res['detail']['token'], 0, 128);
+                }
+                if (!empty($res['detail']['units'])) {
+                    $update['units'] = substr((string)$res['detail']['units'], 0, 64);
+                }
+                if (!empty($res['detail']['extra']) && is_array($res['detail']['extra'])) {
+                    unset($prev['pins_pending'], $prev['card_pending']);
+                    $update['extra'] = json_encode(array_merge($prev, $res['detail']['extra']));
+                }
+                if ($update) {
+                    $this->ci->Vtu_transaction_model->update_for_transaction($tx->id, $update);
+                }
             }
         }
 

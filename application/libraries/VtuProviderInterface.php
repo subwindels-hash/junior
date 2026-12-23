@@ -34,6 +34,19 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  * These two are documented here rather than added to the interface method list
  * so a third-party adapter written against the original eight purchase/lookup
  * methods still loads; the sync checks the capability at runtime.
+ *
+ * Extended VTU services (optional capability methods). Adapters that support
+ * additional vendor products implement any subset of:
+ *
+ *     public function recharge_pin(array $payload);
+ *     public function data_pin(array $payload);
+ *     public function bulk_sms(array $payload);
+ *     public function smm(array $payload);
+ *     public function betting(array $payload);
+ *     public function virtual_card(array $payload);
+ *
+ * VtuService checks `is_callable()` before dispatch and picks the active VTU
+ * provider that supports the requested capability.
  */
 interface VtuProviderInterface {
 

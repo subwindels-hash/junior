@@ -359,8 +359,8 @@ class Providers extends Admin_Controller {
         $msg = 'Deleted '.$provider->name.' and '.$counts['synced_services']
             .' synced service'.($counts['synced_services'] === 1 ? '' : 's').'.';
         if ($counts['panel_services'] > 0) {
-            $msg .= ' '.$counts['panel_services'].' panel service'.($counts['panel_services'] === 1 ? ' was' : 's were')
-                .' kept and unlinked.';
+            $msg .= ' '.$counts['panel_services'].' panel service'
+                .($counts['panel_services'] === 1 ? ' was' : 's were').' deleted.';
         }
         if ($counts['orders'] > 0) {
             $msg .= ' '.$counts['orders'].' past order'.($counts['orders'] === 1 ? ' keeps' : 's keep')

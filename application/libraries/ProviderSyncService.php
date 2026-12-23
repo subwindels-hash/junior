@@ -455,7 +455,10 @@ class ProviderSyncService {
             try {
                 $declared = $adapter->catalogue_types();
                 if (is_array($declared)) {
-                    $known = array('AIRTIME', 'DATA', 'CABLE', 'ELECTRICITY', 'EXAM_PIN');
+                    $known = array(
+                        'AIRTIME', 'DATA', 'CABLE', 'ELECTRICITY', 'EXAM_PIN',
+                        'RECHARGE_PIN', 'DATA_PIN', 'BULK_SMS', 'SMM', 'BETTING', 'VIRTUAL_CARD',
+                    );
                     $clean = array_values(array_intersect(
                         array_filter($declared, 'is_string'), $known));
                     if ($clean) $types = $clean;
@@ -1030,21 +1033,21 @@ class ProviderSyncService {
      * What goes, what stays — spelled out because both halves are surprising:
      *
      *   - **Gone:** the provider row, its synced catalogue (provider_services),
-     *     its sync/health logs, its provider_orders mapping rows and its
-     *     provider_transactions ledger. These are mirrors of the upstream
-     *     account and mean nothing without it.
-     *   - **Kept, unlinked:** panel services sourced from the provider (they
-     *     keep selling at their current rate, with auto-price-sync off since
-     *     there is nothing to sync from), and past orders (history is history;
-     *     they lose their provider link, exactly what the schema's
-     *     ON DELETE SET NULL always said would happen).
+     *     its panel services (`services` rows linked via `provider_id`, plus
+     *     their dependent pricing/favorite rows), its sync/health logs, its
+     *     provider_orders mapping rows and its provider_transactions ledger.
+     *     Nothing is left orphaned.
+     *   - **Kept, unlinked:** past orders (and refills, cancellation requests,
+     *     subscriptions, service transactions, and non-SMM catalogue rows) stay
+     *     intact with `provider_id` set to NULL.
+     *   - **Protected:** if any of this provider's `services` rows is already
+     *     referenced by `orders`, `dripfeed_orders`, or `subscriptions`, the
+     *     entire delete rolls back with an actionable error so historical
+     *     records remain intact (matching MySQL's `ON DELETE RESTRICT` FKs).
      *
-     * The explicit child deletes and NULL-outs below match the schema's FK
-     * actions one-for-one. On MySQL they are redundant with the cascades that
-     * fire on the final DELETE; doing them explicitly means the same routine
-     * is also correct on engines without enforced foreign keys (the dev
-     * harness), and the counts it reports are counts of rows it actually
-     * handled.
+     * Every step runs inside one database transaction under a `FOR UPDATE` lock
+     * on the provider row, so either the provider and all of its services are
+     * removed together or neither is.
      *
      * @return array{ok:bool, error?:string, counts?:array}
      */
@@ -1086,13 +1089,40 @@ class ProviderSyncService {
                 return array('ok' => false, 'error' => 'This provider has gift-card sale history and cannot be deleted. Disable it instead.');
             }
 
+            $service_ids = array();
+            if ($this->ci->db->table_exists('services')) {
+                $rows = $this->ci->db->select('id')->where('provider_id', $id)->get('services')->result();
+                foreach ($rows as $row) {
+                    $service_ids[] = (int)$row->id;
+                }
+            }
+            if (!empty($service_ids)) {
+                foreach (array(
+                    'orders'          => 'order',
+                    'dripfeed_orders' => 'drip-feed',
+                    'subscriptions'   => 'subscription',
+                ) as $hist_table => $label) {
+                    if (!$this->ci->db->table_exists($hist_table)) continue;
+                    if ($this->ci->db->where_in('service_id', $service_ids)->count_all_results($hist_table) > 0) {
+                        $this->ci->db->trans_rollback();
+                        return array(
+                            'ok'    => false,
+                            'error' => 'This provider has services with '.$label
+                                .' history and cannot be deleted without losing history. Disable it instead.',
+                        );
+                    }
+                }
+            }
+
             $counts = array(
-                'synced_services' => (int)$this->ci->db->where('provider_id', $id)->count_all_results('provider_services'),
-                'panel_services'  => (int)$this->ci->db->where('provider_id', $id)->count_all_results('services'),
-                'orders'          => (int)$this->ci->db->where('provider_id', $id)->count_all_results('orders'),
+                'synced_services' => $this->ci->db->table_exists('provider_services')
+                    ? (int)$this->ci->db->where('provider_id', $id)->count_all_results('provider_services') : 0,
+                'panel_services'  => count($service_ids),
+                'orders'          => $this->ci->db->table_exists('orders')
+                    ? (int)$this->ci->db->where('provider_id', $id)->count_all_results('orders') : 0,
             );
-            // Mirrors are removed; customer history and panel products are
-            // kept but unlinked, matching the schema's FK actions.
+            // Mirrors and linked panel services are removed; customer history
+            // and non-SMM catalogue rows stay intact with provider_id unlinked.
             foreach (array('provider_services', 'provider_sync_logs', 'provider_health_logs',
                            'provider_orders', 'provider_transactions') as $table) {
                 if (!$this->ci->db->table_exists($table)) continue;
@@ -1105,9 +1135,21 @@ class ProviderSyncService {
                     throw new RuntimeException('Unlink failed');
                 }
             }
-            if (!$this->ci->db->where('provider_id', $id)->update('services', array(
-                    'provider_id' => null, 'auto_price_sync' => 0))
-                || !$this->ci->db->where('id', $id)->delete('providers')
+            // Clear service-level child rows explicitly so engines without FK
+            // cascades (e.g. SQLite/FakeDb) leave no orphaned rows either.
+            if (!empty($service_ids)) {
+                foreach (array('service_prices', 'user_service_prices', 'service_favorites') as $child_table) {
+                    if (!$this->ci->db->table_exists($child_table)) continue;
+                    if (!$this->ci->db->where_in('service_id', $service_ids)->delete($child_table)) {
+                        throw new RuntimeException('Service child delete failed');
+                    }
+                }
+            }
+            if ($this->ci->db->table_exists('services')
+                && !$this->ci->db->where('provider_id', $id)->delete('services')) {
+                throw new RuntimeException('Service delete failed');
+            }
+            if (!$this->ci->db->where('id', $id)->delete('providers')
                 || $this->ci->db->trans_status() === false || !$this->ci->db->trans_commit()) {
                 throw new RuntimeException('Delete failed');
             }

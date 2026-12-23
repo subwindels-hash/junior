@@ -11,6 +11,8 @@ $terminal    = in_array($tx->status, array('FAILED','CANCELLED','REFUNDED'), tru
 $can_recheck = !$terminal && $tx->status === 'PROCESSING' && $tx->provider_reference;
 $can_refund  = !$terminal && bccomp((string)$tx->refunded_amount, (string)$tx->amount, 8) < 0;
 $outstanding = bcsub((string)$tx->amount, (string)$tx->refunded_amount, 8);
+$extra = ($detail && !empty($detail->extra)) ? json_decode((string)$detail->extra, true) : array();
+if (!is_array($extra)) $extra = array();
 ?>
 <div class="row justify-between mb-4" style="align-items:flex-start;flex-wrap:wrap;gap:.75rem">
   <div>
@@ -49,6 +51,44 @@ $outstanding = bcsub((string)$tx->amount, (string)$tx->refunded_amount, 8);
         <tr><th>Token / PIN</th><td class="mono"><?=htmlspecialchars((string)$detail->token)?>
             <?php if ($detail->units): ?><span class="muted text-xs"><?=htmlspecialchars((string)$detail->units)?> units</span><?php endif; ?></td></tr>
         <?php endif; ?>
+        <?php if (!empty($extra['pins_pending'])): ?>
+        <tr><th>PIN delivery</th><td><span class="badge badge-warning">Pending PINs</span></td></tr>
+        <?php endif; ?>
+        <?php if (!empty($extra['card_pending'])): ?>
+        <tr><th>Card details</th><td><span class="badge badge-warning">Pending card metadata</span></td></tr>
+        <?php endif; ?>
+        <?php foreach (array(
+            'quantity'        => 'Quantity',
+            'plan_code'       => 'Plan code',
+            'business_name'   => 'Business name',
+            'sender_name'     => 'Sender ID',
+            'subject'         => 'Subject',
+            'recipient_count' => 'Recipients',
+            'message_pages'   => 'SMS pages',
+            'platform'        => 'Platform',
+            'service'         => 'SMM service',
+            'link'            => 'Target link',
+            'provider'        => 'Bookmaker',
+            'customer_id'     => 'Customer ID',
+            'amount_funded'   => 'Amount funded',
+            'surcharge'       => 'Surcharge',
+            'card_ref'        => 'Card reference',
+            'card_type'       => 'Card type',
+            'masked_pan'      => 'Masked PAN',
+            'expiry'          => 'Expiry',
+            'card_holder'     => 'Cardholder',
+            'initial_funding' => 'Initial funding',
+            'creation_fee'    => 'Creation fee',
+        ) as $ekey => $elabel): if (!isset($extra[$ekey]) || $extra[$ekey] === '' || !is_scalar($extra[$ekey])) continue; ?>
+        <tr><th><?=htmlspecialchars($elabel)?></th>
+            <td class="<?=in_array($ekey, array('card_ref','masked_pan','expiry','customer_id','plan_code'), true) ? 'mono' : ''?>">
+              <?php if (in_array($ekey, array('amount_funded','surcharge','initial_funding','creation_fee'), true) && is_numeric($extra[$ekey])): ?>
+                <?=marvy_naira($extra[$ekey])?>
+              <?php else: ?>
+                <?=htmlspecialchars((string)$extra[$ekey])?>
+              <?php endif; ?>
+            </td></tr>
+        <?php endforeach; ?>
         <?php endif; ?>
         <tr><th>Charged</th><td class="mono"><?=marvy_money($tx->amount, $tx->currency)?></td></tr>
         <?php if ($tx->provider_cost !== null): ?>
@@ -71,6 +111,25 @@ $outstanding = bcsub((string)$tx->amount, (string)$tx->refunded_amount, 8);
         <?php endif; ?>
       </tbody>
     </table>
+    <?php if (!empty($extra['pins']) && is_array($extra['pins'])): ?>
+      <div class="mt-4">
+        <h4 class="text-sm font-semibold mb-2">Issued PINs</h4>
+        <div class="overflow-x-auto">
+          <table class="table">
+            <thead><tr><th>#</th><th>Serial</th><th>PIN</th></tr></thead>
+            <tbody>
+            <?php foreach ($extra['pins'] as $idx => $pin): if (!is_array($pin)) continue; ?>
+              <tr>
+                <td><?=(int)$idx + 1?></td>
+                <td class="mono text-xs"><?=htmlspecialchars((string)($pin['serial'] ?? '—'))?></td>
+                <td class="mono"><strong><?=htmlspecialchars((string)($pin['pin'] ?? ''))?></strong></td>
+              </tr>
+            <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    <?php endif; ?>
   </div>
 
   <div class="card">

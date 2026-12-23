@@ -24,6 +24,7 @@
 | **`upgrade-063-shipment-progress.sql`** | Existing installs at 062 → 063: expanded shipment progress and estimated delivery date. |
 | **`upgrade-064-listing-soft-deletion.sql`** | Existing installs at 063 → 064: retain order history when listings are deleted. |
 | **`upgrade-065-giftcard-payout-control.sql`** | Existing installs at 064 → 065: off-by-default gift-card bank payout control. |
+| **`upgrade-066-standardvtu-services.sql`** | Existing installs at 065 → 066: inactive StandardVTU extended VTU catalogue rows (IBEDC, KEDCO, NABTEB, recharge PINs, data PINs, bulk SMS, SMM, betting, virtual cards). |
 | **`schema_verification.php`** | Read-only comparison of a live database with `marvysocials.sql`: every table, column/type, index, and foreign key. The same checks run in the browser at `/deploy-verify.php`. |
 | `README.md` | This file. |
 
@@ -56,7 +57,8 @@ phpMyAdmin-only upgrade at version 044 or later, import 046 (from 044/045),
 `upgrade-062-customer-saved-addresses.sql` (from 061), and
 `upgrade-063-shipment-progress.sql` (from 062), and
 `upgrade-064-listing-soft-deletion.sql` (from 063), and
-`upgrade-065-giftcard-payout-control.sql` (from 064) in order
+`upgrade-065-giftcard-payout-control.sql` (from 064), and
+`upgrade-066-standardvtu-services.sql` (from 065) in order
 as needed. Check the resulting migration version after each
 import; out-of-order scripts deliberately do nothing. Older databases must
 apply every missing migration through 044 first. Update all application

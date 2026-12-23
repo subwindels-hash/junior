@@ -15,11 +15,17 @@ class Vtu extends Auth_Controller {
 
     /** tab => [service_type, view, human label] */
     private static $tabs = array(
-        'airtime'     => array('AIRTIME',     'airtime',     'Airtime'),
-        'data'        => array('DATA',        'data',        'Data'),
-        'cable'       => array('CABLE',       'cable',       'Cable TV'),
-        'electricity' => array('ELECTRICITY', 'electricity', 'Electricity'),
-        'education'   => array('EXAM_PIN',    'education',   'Exam PINs'),
+        'airtime'      => array('AIRTIME',      'airtime',      'Airtime'),
+        'data'         => array('DATA',         'data',         'Data'),
+        'cable'        => array('CABLE',        'cable',        'Cable TV'),
+        'electricity'  => array('ELECTRICITY',  'electricity',  'Electricity'),
+        'education'    => array('EXAM_PIN',     'education',    'Exam PINs'),
+        'recharge-pin' => array('RECHARGE_PIN', 'recharge_pin', 'Recharge PIN'),
+        'data-pin'     => array('DATA_PIN',     'data_pin',     'Data PIN'),
+        'bulk-sms'     => array('BULK_SMS',     'bulk_sms',     'Bulk SMS'),
+        'smm'          => array('SMM',          'smm',          'SMM Boost'),
+        'betting'      => array('BETTING',      'betting',      'Betting'),
+        'virtual-card' => array('VIRTUAL_CARD', 'virtual_card', 'Virtual Card'),
     );
 
     public function __construct() {
@@ -33,42 +39,59 @@ class Vtu extends Auth_Controller {
 
     public function index() { $this->airtime(); }
 
-    public function airtime()     { $this->render('airtime'); }
-    public function data()        { $this->render('data'); }
-    public function cable()       { $this->render('cable'); }
-    public function electricity() { $this->render('electricity'); }
-    public function education()   { $this->render('education'); }
+    public function airtime()      { $this->render('airtime'); }
+    public function data()         { $this->render('data'); }
+    public function cable()        { $this->render('cable'); }
+    public function electricity()  { $this->render('electricity'); }
+    public function education()    { $this->render('education'); }
+    public function recharge_pin() { $this->render('recharge-pin'); }
+    public function data_pin()     { $this->render('data-pin'); }
+    public function bulk_sms()     { $this->render('bulk-sms'); }
+    public function smm()          { $this->render('smm'); }
+    public function betting()      { $this->render('betting'); }
+    public function virtual_card() { $this->render('virtual-card'); }
 
     /* ------------------------------ actions ----------------------------- */
 
-    /** POST — buy. One entry point for all five types. */
+    /** POST — buy. One entry point for all VTU service types. */
     public function buy($tab) {
         if (!isset(self::$tabs[$tab])) show_404();
         if ($this->input->method() !== 'post') show_404();
 
         $input = array(
-            'network'    => $this->input->post('network', true),
-            'product'    => $this->input->post('product', true),
-            'msisdn'     => $this->input->post('msisdn', true),
-            'smartcard'  => $this->input->post('smartcard', true),
-            'meter'      => $this->input->post('meter', true),
-            'meter_type' => $this->input->post('meter_type', true),
-            'amount'     => $this->input->post('amount', true),
-            'quantity'   => $this->input->post('quantity', true),
-            'phone'      => $this->input->post('phone', true),
-            'customer_name' => $this->input->post('customer_name', true),
+            'network'         => $this->input->post('network', true),
+            'product'         => $this->input->post('product', true),
+            'msisdn'          => $this->input->post('msisdn', true),
+            'smartcard'       => $this->input->post('smartcard', true),
+            'meter'           => $this->input->post('meter', true),
+            'meter_type'      => $this->input->post('meter_type', true),
+            'amount'          => $this->input->post('amount', true),
+            'initial_funding' => $this->input->post('initial_funding', true),
+            'quantity'        => $this->input->post('quantity', true),
+            'phone'           => $this->input->post('phone', true),
+            'customer_name'   => $this->input->post('customer_name', true),
+            'business_name'   => $this->input->post('business_name', true),
+            'sender_name'     => $this->input->post('sender_name', true),
+            'recipients'      => $this->input->post('recipients', true),
+            // Unfiltered so SMS text, subjects and URL query strings are not mangled.
+            // VtuService validates every field strictly and views escape on output.
+            'message'         => $this->input->post('message'),
+            'subject'         => $this->input->post('subject'),
+            'link'            => $this->input->post('link'),
+            'customer_id'     => $this->input->post('customer_id', true),
+            'card_holder'     => $this->input->post('card_holder', true),
             // Scoped to the user so one customer's retry key cannot collide
             // with another's, and a double-click cannot double-charge. A
             // MISSING token yields null, not a hash of the empty string: that
             // hash was the same for every tokenless purchase, so a client
             // without the hidden field could buy exactly once and every later
             // attempt silently resolved to that first purchase.
-            'coupon_code' => $this->input->post('coupon_code', true),
+            'coupon_code'     => $this->input->post('coupon_code', true),
             'idempotency_key' => $this->purchase_key(),
-            'source'     => 'WEB',
+            'source'          => 'WEB',
         );
 
-        $method = self::$tabs[$tab][1] === 'education' ? 'education' : self::$tabs[$tab][1];
+        $method = self::$tabs[$tab][1];
         $result = $this->vtuservice->$method($this->current_user, $input);
 
         if (empty($result['ok'])) {
@@ -124,8 +147,11 @@ class Vtu extends Auth_Controller {
                     'price' => $p->price,
                     // Preformatted so the dropdown JS does not have to know
                     // about currencies — same text the server renders.
+                    'price'      => $p->price !== null ? (string)(float)$p->price : null,
                     'price_text' => $p->price !== null ? marvy_naira($p->price) : null,
-                    'validity' => $p->validity,
+                    'validity'   => $p->validity,
+                    'min_amount' => $p->min_amount,
+                    'max_amount' => $p->max_amount,
                 );
             }
         }

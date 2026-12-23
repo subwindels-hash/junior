@@ -40,11 +40,16 @@
         product.appendChild(optionEl('', 'No options available for this network'));
       } else {
         rows.forEach(function (p) {
-          product.appendChild(optionEl(p.code,
-            p.price_text ? p.name + ' — ' + p.price_text : p.name));
+          var opt = optionEl(p.code,
+            p.price_text ? p.name + ' — ' + p.price_text : p.name);
+          if (p.price !== null && p.price !== undefined) opt.dataset.price = p.price;
+          product.appendChild(opt);
         });
       }
       product.disabled = false;
+      var submitBtn = network.form ? network.form.querySelector('button[type="submit"]') : null;
+      if (submitBtn) submitBtn.disabled = !(rows && rows.length);
+      product.dispatchEvent(new Event('change'));
     }).catch(function () {
       // No-JS-grade fallback: reload with ?network=CODE, which the server
       // honours when rendering the product list, so the dropdown still

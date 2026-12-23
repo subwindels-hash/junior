@@ -37,6 +37,10 @@
     <label class="label" for="quantity">Quantity</label>
     <input class="input mb-4" id="quantity" name="quantity" type="number"
            min="1" max="10" value="1" required>
+
+    <label class="label" for="phone">Recipient phone (optional)</label>
+    <input class="input mb-4" id="phone" name="phone" inputmode="tel"
+           placeholder="08031234567">
     <?php // Module 36: one code works on every purchase in the panel. ?>
     <label class="label" for="coupon_code_<?=$tab?>">Coupon code (optional)</label>
     <input class="input mb-4" id="coupon_code_<?=$tab?>" name="coupon_code" maxlength="32"

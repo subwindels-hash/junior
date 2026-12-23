@@ -2652,4 +2652,8 @@ CREATE TABLE IF NOT EXISTS giftcard_payout_control (
 
 INSERT IGNORE INTO giftcard_payout_control (id, enabled) VALUES (1, 0);
 
+-- ---------------------------------------------------------------------
+-- migration 066_standardvtu_services
+-- ---------------------------------------------------------------------
+
 SET FOREIGN_KEY_CHECKS = 1;

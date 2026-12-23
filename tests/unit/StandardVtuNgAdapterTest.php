@@ -15,7 +15,7 @@ class StandardVtuNgAdapterTest extends TestCase
         require_once $root.'/application/libraries/StandardVtuNgAdapter.php';
     }
 
-    private function adapter($code, $body, &$http = null)
+    private function adapter($code, $body, &$http = null, $retry_policy = null)
     {
         $http = new class($code, $body) {
             public $calls = array();
@@ -37,7 +37,7 @@ class StandardVtuNgAdapterTest extends TestCase
             public function open($v) { return $v; }
         });
         return new StandardVtuNgAdapter((object)array(
-            'api_key_encrypted' => 'secret', 'retry_policy' => null, 'timeout_ms' => 15000), $http);
+            'api_key_encrypted' => 'secret', 'retry_policy' => $retry_policy, 'timeout_ms' => 15000), $http);
     }
 
     private function payload($disco = 'IKEDC')
@@ -91,7 +91,7 @@ class StandardVtuNgAdapterTest extends TestCase
         $adapter = $this->adapter(200, array('status' => 'success'), $http);
         $this->assertFalse($adapter->electricity($this->payload('PHED'))['ok']);
         $this->assertFalse($adapter->education(array('exam_code' => 'JAMB', 'quantity' => 1))['ok']);
-        $this->assertFalse($adapter->education(array('exam_code' => 'WAEC', 'quantity' => 5))['ok']);
+        $this->assertFalse($adapter->education(array('exam_code' => 'WAEC', 'quantity' => 11))['ok']);
         $this->assertCount(0, $http->calls);
     }
 
@@ -212,5 +212,128 @@ class StandardVtuNgAdapterTest extends TestCase
             $this->assertFalse($adapter->order($case[0], $case[1], 'SVT-1')['ok']);
         }
         $this->assertCount(0, $http->calls);
+    }
+
+    public function testApiVersionIsAllowListedAndNewDiscosMap()
+    {
+        $this->adapter(200, array('status' => 'success'), $h1, json_encode(array('standardvtu_ng' => array('api_version' => 'v1'))))
+            ->balance();
+        $this->assertSame('https://standardvtu.com.ng/api/v1/balance', $h1->calls[0]['url']);
+
+        $this->adapter(200, array('status' => 'success'), $h2, json_encode(array('standardvtu_ng' => array('api_version' => 'v2'))))
+            ->balance();
+        $this->assertSame('https://standardvtu.com.ng/api/v2/balance', $h2->calls[0]['url']);
+
+        $this->adapter(200, array('status' => 'success'), $h3, json_encode(array('standardvtu_ng' => array('api_version' => 'evil/path'))))
+            ->balance();
+        $this->assertSame('https://standardvtu.com.ng/api/balance', $h3->calls[0]['url']);
+
+        $this->adapter(200, array('status' => 'success'), $h4)->electricity($this->payload('IBEDC'));
+        $this->adapter(200, array('status' => 'success'), $h5)->electricity($this->payload('KEDCO'));
+        $this->assertSame('ibadan', json_decode($h4->calls[0]['data'], true)['disco']);
+        $this->assertSame('kano', json_decode($h5->calls[0]['data'], true)['disco']);
+    }
+
+    public function testTenExamPinsStoreFullExtraAndClipLegacyToken()
+    {
+        $pins = array();
+        for ($i = 0; $i < 10; $i++) $pins[] = array('serial' => 'NABTEB000'.$i, 'pin' => '98765432100'.$i);
+        $res = $this->adapter(200, array('status' => 'success', 'pins' => $pins))
+            ->education(array('exam_code' => 'NABTEB', 'quantity' => 10, 'phone' => '08031230000'));
+        $this->assertSame('SUCCESSFUL', $res['status']);
+        $this->assertLessThanOrEqual(128, strlen($res['detail']['token']));
+        $this->assertCount(10, $res['detail']['extra']['pins']);
+    }
+
+    public function testExtendedCustomerMethodsAndPendingGuards()
+    {
+        $pins = array(array('serial' => 'S1', 'pin' => '111122223333'));
+
+        $rpin = $this->adapter(200, array('status' => 'success', 'reference' => 'RP1', 'pins' => $pins), $h1)
+            ->recharge_pin(array('network_code' => 'MTN-RPIN', 'amount' => 100, 'quantity' => 1, 'reference' => 'REF-RP'));
+        $this->assertSame('SUCCESSFUL', $rpin['status']);
+        $this->assertCount(1, $rpin['detail']['extra']['pins']);
+        $this->assertSame('https://standardvtu.com.ng/api/recharge-pin', $h1->calls[0]['url']);
+
+        $rpin_missing = $this->adapter(200, array('status' => 'success', 'reference' => 'RP2'))
+            ->recharge_pin(array('network_code' => 'MTN-RPIN', 'amount' => 100, 'quantity' => 1, 'reference' => 'REF-RP2'));
+        $this->assertSame('PROCESSING', $rpin_missing['status']);
+        $this->assertTrue($rpin_missing['detail']['extra']['pins_pending']);
+
+        $dpin = $this->adapter(200, array('status' => 'success', 'reference' => 'DP1', 'pins' => $pins), $h2)
+            ->data_pin(array('network_code' => 'GLO-DPIN', 'plan_code' => 'glo-1gb', 'quantity' => 1, 'business_name' => 'Shop', 'reference' => 'REF-DP'));
+        $this->assertSame('SUCCESSFUL', $dpin['status']);
+        $this->assertSame('glo', json_decode($h2->calls[0]['data'], true)['network']);
+        $this->assertSame('Shop', json_decode($h2->calls[0]['data'], true)['business_name']);
+
+        $dpin_missing = $this->adapter(200, array('status' => 'success', 'reference' => 'DP2'))
+            ->data_pin(array('network_code' => 'GLO-DPIN', 'plan_code' => 'glo-1gb', 'quantity' => 1, 'reference' => 'REF-DP2'));
+        $this->assertSame('PROCESSING', $dpin_missing['status']);
+        $this->assertTrue($dpin_missing['detail']['extra']['pins_pending']);
+
+        $sms = $this->adapter(200, array('status' => 'success', 'reference' => 'SMS1'), $h3)
+            ->bulk_sms(array('sender_name' => 'MYAPP', 'recipients' => '08031230000, 08031230001', 'message' => 'Hello', 'reference' => 'REF-SMS'));
+        $this->assertSame('SUCCESSFUL', $sms['status']);
+        $this->assertSame('https://standardvtu.com.ng/api/bulk-sms', $h3->calls[0]['url']);
+
+        $smm = $this->adapter(200, array('status' => 'success', 'reference' => 'SMM1'), $h4)
+            ->smm(array('network_code' => 'SVT-IG', 'variation_code' => 'followers', 'link' => 'https://instagram.com/test', 'quantity' => 100, 'reference' => 'REF-SMM'));
+        $this->assertSame('SUCCESSFUL', $smm['status']);
+        $this->assertSame('instagram', json_decode($h4->calls[0]['data'], true)['platform']);
+
+        $bet = $this->adapter(200, array('status' => 'success', 'reference' => 'BET1'), $h5)
+            ->betting(array('network_code' => 'BET9JA', 'customer_id' => 'USER1', 'amount' => '1500', 'reference' => 'REF-BET'));
+        $this->assertSame('SUCCESSFUL', $bet['status']);
+        $this->assertSame('bet9ja', json_decode($h5->calls[0]['data'], true)['provider']);
+
+        $card = $this->adapter(200, array('status' => 'success', 'reference' => 'VC1', 'card_ref' => 'CARD-123', 'masked_pan' => '4111****1111', 'expiry' => '08/29'), $h6)
+            ->virtual_card(array('card_type' => 'virtual', 'card_holder' => 'Ada Okafor', 'initial_funding' => '10000', 'reference' => 'REF-VC'));
+        $this->assertSame('SUCCESSFUL', $card['status']);
+        $this->assertSame('CARD-123', $card['detail']['extra']['card_ref']);
+
+        $card_missing = $this->adapter(200, array('status' => 'success', 'reference' => 'VC2'))
+            ->virtual_card(array('card_type' => 'naira', 'card_holder' => 'Ada Okafor', 'initial_funding' => '5000', 'reference' => 'REF-VC2'));
+        $this->assertSame('PROCESSING', $card_missing['status']);
+        $this->assertTrue($card_missing['detail']['extra']['card_pending']);
+    }
+
+    public function testProfilePlansAndFilteredTransactions()
+    {
+        $this->adapter(200, array('status' => 'success', 'data' => array('username' => 'ops')), $hp)->profile();
+        $this->assertSame('https://standardvtu.com.ng/api/profile', $hp->calls[0]['url']);
+
+        $this->adapter(200, array('status' => 'success', 'data' => array()), $hpl)->plans('mtn');
+        $this->assertSame('https://standardvtu.com.ng/api/plans?network=mtn', $hpl->calls[0]['url']);
+
+        $this->adapter(200, array('status' => 'success', 'data' => array()), $ht)
+            ->read('transactions', array('status' => 'successful', 'service' => 'betting', 'page' => 2, 'limit' => 250));
+        $this->assertSame(
+            'https://standardvtu.com.ng/api/transactions?status=successful&service=betting&page=2&limit=100',
+            $ht->calls[0]['url']
+        );
+
+        $this->adapter(200, array('status' => 'success', 'data' => array()), $ht2)
+            ->read('transactions', array('status' => 'invalid', 'service' => 'bogus', 'page' => 0, 'limit' => 0));
+        $this->assertSame('https://standardvtu.com.ng/api/transactions?limit=20', $ht2->calls[0]['url']);
+    }
+
+    public function testToolsHelpersEnforceTransferAdminOnlyAndSmsRules()
+    {
+        $services = StandardVtuNgTools::services();
+        $this->assertTrue(!empty($services['transfer']['admin_only']));
+
+        $parsed = StandardVtuNgTools::parse_recipients("0803 123 0000, 08031230000\n0805-123-0001");
+        $this->assertTrue($parsed['ok']);
+        $this->assertSame(2, $parsed['count']);
+        $this->assertSame('08031230000,08051230001', $parsed['recipients']);
+
+        $many = array();
+        for ($i = 0; $i < 501; $i++) $many[] = '0803'.str_pad((string)$i, 7, '0', STR_PAD_LEFT);
+        $this->assertFalse(StandardVtuNgTools::parse_recipients(implode(',', $many))['ok']);
+
+        $this->assertSame(1, StandardVtuNgTools::sms_pages(str_repeat('a', 160)));
+        $this->assertSame(2, StandardVtuNgTools::sms_pages(str_repeat('a', 161)));
+        $this->assertSame(1, StandardVtuNgTools::sms_pages(str_repeat('é', 70)));
+        $this->assertSame(2, StandardVtuNgTools::sms_pages(str_repeat('é', 71)));
     }
 }

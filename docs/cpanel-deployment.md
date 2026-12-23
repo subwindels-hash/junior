@@ -52,6 +52,8 @@ updates use the included release-specific upgrade files described below.
    - 063 → `database/upgrade-064-listing-soft-deletion.sql` → 064
    - 064 → `database/upgrade-065-giftcard-payout-control.sql` → 065
      (adds durable claims for eligible checkout execution; it moves no money during migration)
+   - 065 → `database/upgrade-066-standardvtu-services.sql` → 066
+     (adds inactive StandardVTU extended VTU catalogue rows; no schema DDL and no money moves)
 
    Read each file's result and confirm the resulting migration version before
    proceeding; an out-of-sequence script deliberately does nothing. Older

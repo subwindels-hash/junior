@@ -103,10 +103,29 @@ class CronWorkers {
             if ($status === 'PROCESSING' || $status === $tx->status) continue;
 
             if (in_array($status, array('SUCCESSFUL', 'FAILED'), true)) {
-                if ($status === 'SUCCESSFUL' && !empty($res['detail']) && is_array($res['detail'])) {
-                    $tokens = array_intersect_key($res['detail'], array('token' => 1, 'units' => 1));
-                    if ($tokens) {
-                        $this->ci->Vtu_transaction_model->update_for_transaction($tx->id, $tokens);
+                if ($status === 'SUCCESSFUL') {
+                    $existing = $this->ci->Vtu_transaction_model->for_transaction($tx->id);
+                    $prev = ($existing && !empty($existing->extra)) ? json_decode((string)$existing->extra, true) : array();
+                    if (!is_array($prev)) $prev = array();
+                    $has_new_pins = !empty($res['detail']['token']) || !empty($res['detail']['extra']['pins']);
+                    if (!empty($prev['pins_pending']) && !$has_new_pins) {
+                        continue;
+                    }
+                    if (!empty($res['detail']) && is_array($res['detail'])) {
+                        $update = array();
+                        if (!empty($res['detail']['token'])) {
+                            $update['token'] = substr((string)$res['detail']['token'], 0, 128);
+                        }
+                        if (!empty($res['detail']['units'])) {
+                            $update['units'] = substr((string)$res['detail']['units'], 0, 64);
+                        }
+                        if (!empty($res['detail']['extra']) && is_array($res['detail']['extra'])) {
+                            unset($prev['pins_pending'], $prev['card_pending']);
+                            $update['extra'] = json_encode(array_merge($prev, $res['detail']['extra']));
+                        }
+                        if ($update) {
+                            $this->ci->Vtu_transaction_model->update_for_transaction($tx->id, $update);
+                        }
                     }
                 }
                 // FAILED refunds automatically inside the engine.

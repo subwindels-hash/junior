@@ -22,6 +22,14 @@ $money = function ($column) use ($p) {
 $cur = CatalogueService::currency($domain);
 $cur_label = $domain === 'vtu' ? 'NGN · ₦' : $cur;
 $variable_vtu = $domain === 'vtu' && $p && in_array($p->service_type, array('AIRTIME','ELECTRICITY'), true);
+$fee_range_vtu = $domain === 'vtu' && $p && in_array($p->service_type, array('BETTING','VIRTUAL_CARD'), true);
+$price_hint = 'What the customer pays. Required before it can go on sale.';
+if ($domain === 'vtu' && $p) {
+    if ($p->service_type === 'BULK_SMS') $price_hint = 'Price per SMS page per recipient.';
+    elseif ($p->service_type === 'SMM') $price_hint = 'Price per 1,000 units.';
+    elseif ($p->service_type === 'BETTING') $price_hint = 'Flat surcharge fee added to the funding amount (0 allowed).';
+    elseif ($p->service_type === 'VIRTUAL_CARD') $price_hint = 'Card creation fee added to the initial funding amount (0 allowed).';
+}
 ?>
 
 <?php if ($domain === 'vtu'): ?>
@@ -178,10 +186,10 @@ $variable_vtu = $domain === 'vtu' && $p && in_array($p->service_type, array('AIR
   </div>
 <?php else: ?>
   <div class="row" style="gap:.75rem">
-    <label class="field" style="flex:1"><span class="label">Price (<?=htmlspecialchars($cur_label)?>)</span>
+    <label class="field" style="flex:1"><span class="label"><?=$fee_range_vtu ? ($p->service_type === 'VIRTUAL_CARD' ? 'Creation fee' : 'Surcharge fee') : 'Price'?> (<?=htmlspecialchars($cur_label)?>)</span>
       <input class="input" type="number" step="0.01" min="0" name="price"
              value="<?=htmlspecialchars($money('price'))?>">
-      <span class="text-xs muted">What the customer pays. Required before it can go on sale.</span>
+      <span class="text-xs muted"><?=htmlspecialchars($price_hint)?></span>
     </label>
     <label class="field" style="flex:1"><span class="label">Vendor cost (<?=htmlspecialchars($cur_label)?>)</span>
       <input class="input" type="number" step="0.01" min="0" name="provider_cost"
@@ -189,6 +197,18 @@ $variable_vtu = $domain === 'vtu' && $p && in_array($p->service_type, array('AIR
       <span class="text-xs muted">Only when the vendor bills in <?=htmlspecialchars($cur)?>.</span>
     </label>
   </div>
+  <?php if ($fee_range_vtu): ?>
+  <div class="row" style="gap:.75rem">
+    <label class="field" style="flex:1"><span class="label">Minimum amount (<?=htmlspecialchars($cur_label)?>)</span>
+      <input class="input" type="number" step="0.01" min="0" name="min_amount"
+             value="<?=htmlspecialchars($money('min_amount'))?>">
+    </label>
+    <label class="field" style="flex:1"><span class="label">Maximum amount (<?=htmlspecialchars($cur_label)?>)</span>
+      <input class="input" type="number" step="0.01" min="0" name="max_amount"
+             value="<?=htmlspecialchars($money('max_amount'))?>">
+    </label>
+  </div>
+  <?php endif; ?>
 <?php endif; ?>
 
 <?php if ($domain === 'numbers'): ?>

@@ -6,6 +6,14 @@ $csrf  = function () { return '<input type="hidden" name="'.htmlspecialchars($th
 $can_price = $has('pricing.manage');
 
 $variable = $domain === 'vtu' && in_array($product->service_type, array('AIRTIME','ELECTRICITY'), true);
+$fee_range = $domain === 'vtu' && in_array($product->service_type, array('BETTING','VIRTUAL_CARD'), true);
+$price_label = 'Price';
+if ($domain === 'vtu') {
+    if ($product->service_type === 'BULK_SMS') $price_label = 'Price / SMS page';
+    elseif ($product->service_type === 'SMM') $price_label = 'Price / 1,000 units';
+    elseif ($product->service_type === 'BETTING') $price_label = 'Surcharge fee';
+    elseif ($product->service_type === 'VIRTUAL_CARD') $price_label = 'Creation fee';
+}
 $margin = ($product->price !== null && $product->provider_cost !== null)
     ? bcsub((string)$product->price, (string)$product->provider_cost, 8) : null;
 $fmt_domain = function ($amt) use ($domain) {
@@ -53,9 +61,16 @@ $fmt_domain = function ($amt) use ($domain) {
             <?=$product->max_amount === null ? 'no maximum' : $fmt_domain($product->max_amount)?>
           </td></tr>
         <?php else: ?>
-          <tr><th>Price</th><td class="mono">
+          <tr><th><?=htmlspecialchars($price_label)?></th><td class="mono">
             <?=$product->price === null ? '<span class="badge badge-warning">not set</span>' : $fmt_domain($product->price)?>
           </td></tr>
+          <?php if ($fee_range): ?>
+          <tr><th>Limits</th><td class="mono">
+            <?=$product->min_amount === null ? 'no minimum' : $fmt_domain($product->min_amount)?>
+            –
+            <?=$product->max_amount === null ? 'no maximum' : $fmt_domain($product->max_amount)?>
+          </td></tr>
+          <?php endif; ?>
           <tr><th>Vendor cost</th><td class="mono">
             <?=$product->provider_cost === null ? '—' : $fmt_domain($product->provider_cost)?>
           </td></tr>

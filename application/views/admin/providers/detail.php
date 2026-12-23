@@ -118,16 +118,15 @@ $has = function ($permission) use ($permissions) {
                   data-confirm="<?=htmlspecialchars('Delete '.($p->name).' and its '
                     .number_format($total).' synced service'.($total === 1 ? '' : 's').'?'
                     .((int)$linked_panel_services > 0
-                        ? ' '.number_format((int)$linked_panel_services).' panel service'
-                          .((int)$linked_panel_services === 1 ? ' stays' : 's stay')
-                          .' sellable but unlinked.'
+                        ? ' '.number_format((int)$linked_panel_services).' linked panel service'
+                          .((int)$linked_panel_services === 1 ? ' will also be permanently deleted.' : 's will also be permanently deleted.')
                         : '')
                     .((int)$linked_orders > 0
                         ? ' '.number_format((int)$linked_orders).' past order'
                           .((int)$linked_orders === 1 ? ' keeps' : 's keep')
                           .' its history with the provider link removed.'
                         : '')
-                    .' This cannot be undone.')?>">✕ Delete provider and its synced services</button>
+                    .' This cannot be undone.')?>">✕ Delete provider and its services</button>
         </form>
       </div>
       <?php endif; ?>

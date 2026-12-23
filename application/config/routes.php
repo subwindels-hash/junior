@@ -138,6 +138,12 @@ $route['dashboard/vtu/data'] = 'dashboard/vtu/data';
 $route['dashboard/vtu/cable'] = 'dashboard/vtu/cable';
 $route['dashboard/vtu/electricity'] = 'dashboard/vtu/electricity';
 $route['dashboard/vtu/education'] = 'dashboard/vtu/education';
+$route['dashboard/vtu/recharge-pin'] = 'dashboard/vtu/recharge_pin';
+$route['dashboard/vtu/data-pin'] = 'dashboard/vtu/data_pin';
+$route['dashboard/vtu/bulk-sms'] = 'dashboard/vtu/bulk_sms';
+$route['dashboard/vtu/smm'] = 'dashboard/vtu/smm';
+$route['dashboard/vtu/betting'] = 'dashboard/vtu/betting';
+$route['dashboard/vtu/virtual-card'] = 'dashboard/vtu/virtual_card';
 // Virtual numbers (§10, §11). Same rule as VTU: named segments first, or
 // 'history' would be read as a reservation public_id.
 $route['dashboard/numbers'] = 'dashboard/numbers/index';

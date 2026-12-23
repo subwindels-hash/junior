@@ -390,8 +390,8 @@ class AdminVtuTest extends TestCase
     {
         $src = $this->controller();
         $this->assertStringContainsString('Audit_log_model', $src);
-        // Both mutations record, including the "nothing changed" re-check.
-        $this->assertSame(3, substr_count($src, '$this->audit('),
+        // Every mutation outcome records, including unchanged re-check and pins_pending hold.
+        $this->assertSame(4, substr_count($src, '$this->audit('),
             'every mutation outcome that changes or confirms state must be audited');
     }
 

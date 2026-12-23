@@ -8,8 +8,14 @@ require_once __DIR__.'/StandardVtuNgTools.php';
 /**
  * StandardVtuNgAdapter — standardvtu.com.ng (not the generic STANDARD_VTU).
  *
- * Airtime, data, cable TV, electricity and exam PINs, from the vendor's
- * developer documentation. See docs/module-standardvtu-provider.md.
+ * Implements every documented StandardVTU endpoint:
+ *   - GET  /balance, /profile, /transactions, /plans, /status
+ *   - GET  /cable-tv/validate, /electricity/validate
+ *   - POST /airtime, /data, /cable-tv, /electricity, /exam-pin
+ *   - POST /recharge-pin, /data-pin, /bulk-sms, /smm, /betting, /virtual-card
+ *   - POST /transfer (admin-only through order(), never exposed to customers)
+ *
+ * See docs/module-standardvtu-provider.md.
  *
  * Money safety: VtuService refunds whenever a purchase returns ok:false, so
  * ok:false is reserved for outcomes where nothing was bought. A timeout, a 5xx
@@ -19,6 +25,12 @@ require_once __DIR__.'/StandardVtuNgTools.php';
 class StandardVtuNgAdapter implements VtuProviderInterface {
 
     const API_BASE = 'https://standardvtu.com.ng/api';
+
+    /** Allow-listed API version suffixes (v1/v2 switcher in vendor docs). */
+    private static $api_versions = array(
+        'v1' => '/v1',
+        'v2' => '/v2',
+    );
 
     /**
      * Our disco codes -> vendor names. Only those the documentation names
@@ -32,12 +44,28 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
 
     private static $exam_types = array('WAEC' => 'waec', 'NECO' => 'neco', 'NABTEB' => 'nabteb');
 
-    /** vtu_transactions.token is VARCHAR(128): four serial/PIN pairs fit. */
-    const MAX_PINS = 4;
+    private static $smm_platforms = array(
+        'SVT-IG'    => 'instagram', 'INSTAGRAM' => 'instagram',
+        'SVT-FB'    => 'facebook',  'FACEBOOK'  => 'facebook',
+        'SVT-YT'    => 'youtube',   'YOUTUBE'   => 'youtube',
+        'SVT-TT'    => 'tiktok',    'TIKTOK'    => 'tiktok',
+    );
+
+    private static $card_types = array(
+        'VCARD-USD' => 'virtual', 'VIRTUAL' => 'virtual', 'USD' => 'virtual',
+        'VCARD-NGN' => 'naira',   'NAIRA'   => 'naira',   'NGN' => 'naira',
+    );
+
+    /** Documented /exam-pin maximum; full PIN list is stored in vtu_transactions.extra. */
+    const MAX_PINS = 10;
+
+    /** vtu_transactions.token column limit. */
+    const TOKEN_MAX_LEN = 128;
 
     private $provider;
     private $http;
     private $discos_map;
+    private $api_base;
 
     public function __construct($provider_row, $http = null) {
         $this->provider = $provider_row;
@@ -45,13 +73,24 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         $this->http = $http ?: new SecureHttpClient(array('timeout' => $timeout));
 
         $this->discos_map = self::$discos;
+        $this->api_base = self::API_BASE;
         $cfg = json_decode((string)($provider_row->retry_policy ?? ''), true);
-        $ids = $cfg['standardvtu_ng']['disco_ids'] ?? null;
-        if (is_array($ids)) {
-            foreach ($ids as $code => $name) {
-                $this->discos_map[strtoupper((string)$code)] = (string)$name;
+        if (is_array($cfg) && isset($cfg['standardvtu_ng']) && is_array($cfg['standardvtu_ng'])) {
+            $svt = $cfg['standardvtu_ng'];
+            if (isset($svt['disco_ids']) && is_array($svt['disco_ids'])) {
+                foreach ($svt['disco_ids'] as $code => $name) {
+                    $this->discos_map[strtoupper((string)$code)] = (string)$name;
+                }
+            }
+            $ver = isset($svt['api_version']) ? strtolower(trim((string)$svt['api_version'])) : '';
+            if (isset(self::$api_versions[$ver])) {
+                $this->api_base = self::API_BASE.self::$api_versions[$ver];
             }
         }
+    }
+
+    public function base_url() {
+        return $this->api_base;
     }
 
     public function airtime(array $p) {
@@ -107,11 +146,164 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
             'phone'     => (string)($p['phone'] ?? ''),
         ), $p, false);
         // "Success" without the PINs is not a delivery.
-        if (!empty($res['ok']) && $res['status'] === 'SUCCESSFUL' && empty($res['detail']['token'])) {
+        if (!empty($res['ok']) && $res['status'] === 'SUCCESSFUL'
+                && empty($res['detail']['token']) && empty($res['detail']['extra']['pins'])) {
             $res['status'] = 'PROCESSING';
+            $res['detail']['extra']['pins_pending'] = true;
         }
         return $res;
     }
+
+    /* ----------------------- extended VTU services ----------------------- */
+
+    /** POST /recharge-pin — recharge card PIN printing. */
+    public function recharge_pin(array $p) {
+        $valid = StandardVtuNgTools::validate('recharge-pin', array(
+            'network'  => $this->network($p['network_code'] ?? ''),
+            'amount'   => (string)(isset($p['amount']) ? (int)round((float)$p['amount']) : ''),
+            'quantity' => (string)($p['quantity'] ?? ''),
+        ));
+        if (empty($valid['ok'])) return $valid;
+
+        $res = $this->purchase('/recharge-pin', $valid['body'], $p);
+        return $this->require_pins_or_processing($res, array(
+            'network'    => $valid['body']['network'],
+            'face_value' => $valid['body']['amount'],
+            'quantity'   => $valid['body']['quantity'],
+        ));
+    }
+
+    /** POST /data-pin — data PIN / voucher printing. */
+    public function data_pin(array $p) {
+        $valid = StandardVtuNgTools::validate('data-pin', array(
+            'network'       => $this->network($p['network_code'] ?? ''),
+            'plan_code'     => (string)($p['plan_code'] ?? $p['variation_code'] ?? ''),
+            'quantity'      => (string)($p['quantity'] ?? ''),
+            'business_name' => (string)($p['business_name'] ?? ''),
+        ));
+        if (empty($valid['ok'])) return $valid;
+
+        $res = $this->purchase('/data-pin', $valid['body'], $p);
+        $meta = array(
+            'network'   => $valid['body']['network'],
+            'plan_code' => $valid['body']['plan_code'],
+            'quantity'  => $valid['body']['quantity'],
+        );
+        if (isset($valid['body']['business_name'])) {
+            $meta['business_name'] = $valid['body']['business_name'];
+        }
+        return $this->require_pins_or_processing($res, $meta);
+    }
+
+    /** POST /bulk-sms — send SMS to up to 500 recipients. */
+    public function bulk_sms(array $p) {
+        $valid = StandardVtuNgTools::validate('bulk-sms', array(
+            'sender_name' => (string)($p['sender_name'] ?? ''),
+            'recipients'  => (string)($p['recipients'] ?? ''),
+            'message'     => (string)($p['message'] ?? ''),
+            'subject'     => (string)($p['subject'] ?? ''),
+        ));
+        if (empty($valid['ok'])) return $valid;
+
+        $res = $this->purchase('/bulk-sms', $valid['body'], $p);
+        if (!empty($res['ok'])) {
+            $res['detail']['extra'] = array_merge(
+                array(
+                    'sender_name' => $valid['body']['sender_name'],
+                ),
+                isset($valid['body']['subject']) ? array('subject' => $valid['body']['subject']) : array(),
+                $res['detail']['extra'] ?? array()
+            );
+        }
+        return $res;
+    }
+
+    /** POST /smm — social media engagement order. */
+    public function smm(array $p) {
+        $raw_platform = strtoupper(trim((string)($p['platform'] ?? $p['network_code'] ?? '')));
+        $platform = isset(self::$smm_platforms[$raw_platform])
+            ? self::$smm_platforms[$raw_platform] : strtolower($raw_platform);
+        $service = strtolower(trim((string)($p['service'] ?? $p['variation_code'] ?? '')));
+
+        $valid = StandardVtuNgTools::validate('smm', array(
+            'platform' => $platform,
+            'service'  => $service,
+            'link'     => (string)($p['link'] ?? ''),
+            'quantity' => (string)($p['quantity'] ?? ''),
+        ));
+        if (empty($valid['ok'])) return $valid;
+
+        $res = $this->purchase('/smm', $valid['body'], $p);
+        if (!empty($res['ok'])) {
+            $res['detail']['extra'] = array_merge(
+                $valid['body'],
+                $res['detail']['extra'] ?? array()
+            );
+        }
+        return $res;
+    }
+
+    /** POST /betting — fund a sportsbook betting wallet. */
+    public function betting(array $p) {
+        $valid = StandardVtuNgTools::validate('betting', array(
+            'provider'    => strtolower(trim((string)($p['provider'] ?? $p['network_code'] ?? ''))),
+            'customer_id' => (string)($p['customer_id'] ?? ''),
+            'amount'      => (string)(isset($p['amount']) ? rtrim(rtrim(number_format((float)$p['amount'], 2, '.', ''), '0'), '.') : ''),
+        ));
+        if (empty($valid['ok'])) return $valid;
+
+        $res = $this->purchase('/betting', $valid['body'], $p);
+        if (!empty($res['ok'])) {
+            $res['detail']['extra'] = array_merge(
+                array(
+                    'provider'    => $valid['body']['provider'],
+                    'customer_id' => $valid['body']['customer_id'],
+                ),
+                $res['detail']['extra'] ?? array()
+            );
+        }
+        return $res;
+    }
+
+    /** POST /virtual-card — create a USD (virtual) or NGN (naira) virtual card. */
+    public function virtual_card(array $p) {
+        $raw_type = strtoupper(trim((string)($p['card_type'] ?? $p['network_code'] ?? '')));
+        $card_type = isset(self::$card_types[$raw_type])
+            ? self::$card_types[$raw_type] : strtolower($raw_type);
+        $funding = $p['initial_funding'] ?? $p['amount'] ?? '';
+        $valid = StandardVtuNgTools::validate('virtual-card', array(
+            'card_type'       => $card_type,
+            'card_holder'     => (string)($p['card_holder'] ?? ''),
+            'initial_funding' => is_numeric($funding) ? rtrim(rtrim(number_format((float)$funding, 2, '.', ''), '0'), '.') : (string)$funding,
+        ));
+        if (empty($valid['ok'])) return $valid;
+
+        $res = $this->purchase('/virtual-card', $valid['body'], $p);
+        if (!empty($res['ok'])) {
+            $extra = $res['detail']['extra'] ?? array();
+            if ($res['status'] === 'SUCCESSFUL' && empty($extra['card_ref']) && empty($extra['masked_pan'])) {
+                $res['status'] = 'PROCESSING';
+                $extra['card_pending'] = true;
+            }
+            $res['detail']['extra'] = array_merge(
+                array(
+                    'card_holder'     => $valid['body']['card_holder'],
+                    'requested_type'  => $valid['body']['card_type'],
+                    'initial_funding' => $valid['body']['initial_funding'],
+                ),
+                $extra
+            );
+            if (empty($res['detail']['token'])) {
+                $summary = trim((string)($extra['masked_pan'] ?? $extra['card_ref'] ?? ''));
+                if ($summary !== '') {
+                    $res['detail']['token'] = $this->clip_token($summary);
+                }
+            }
+        }
+        return $res;
+    }
+
+    /* ------------------------------ lookups ------------------------------ */
 
     /** The vendor's reply format is not documented, so parsing is tolerant. */
     public function verify(array $p) {
@@ -168,7 +360,16 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         $status = 'PROCESSING';
         if (in_array($raw, array('successful', 'success'), true)) $status = 'SUCCESSFUL';
         if (in_array($raw, array('failed', 'reversed'), true)) $status = 'FAILED';
-        return array('ok' => true, 'status' => $status, 'reference' => $reference);
+
+        $out = array('ok' => true, 'status' => $status, 'reference' => $reference);
+        if ($status === 'SUCCESSFUL') {
+            $detail = $this->extract_detail($row);
+            if ($detail) $out['detail'] = $detail;
+        }
+        if (isset($row['failure_reason']) && is_string($row['failure_reason']) && $row['failure_reason'] !== '') {
+            $out['failure_reason'] = $row['failure_reason'];
+        }
+        return $out;
     }
 
     public function balance() {
@@ -187,14 +388,10 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
 
     public function variations($network_code) {
         $network = $this->network($network_code);
-        $res = $this->get('/plans', array('network' => $network));
-        if (isset($res['error'])) return $res;
-        $rows = $res['data']['data'] ?? null;
-        if ($res['code'] !== 200 || $this->word($res['data']['status'] ?? null) !== 'success' || !is_array($rows)) {
-            return $this->fail($this->message($res['data'], 'Could not list data plans'), $res['code']);
-        }
+        $res = $this->plans($network);
+        if (empty($res['ok'])) return $res;
         $out = array();
-        foreach ($rows as $row) {
+        foreach ($res['data'] as $row) {
             if (!is_array($row) || empty($row['plan_code'])
                     || $this->word($row['network'] ?? $network) !== $network) continue;
             $out[] = array(
@@ -210,6 +407,24 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         return array('ok' => true, 'service_id' => $network, 'variations' => $out);
     }
 
+    /** GET /plans with optional network filter (omitting returns all plans). */
+    public function plans($network = null) {
+        $query = array();
+        $clean = $network !== null ? $this->network($network) : '';
+        if ($clean !== '') $query['network'] = $clean;
+        return $this->read('plans', $query);
+    }
+
+    /** GET /profile — vendor account details. */
+    public function profile() {
+        return $this->read('profile');
+    }
+
+    /** GET /transactions — filtered and paginated vendor history. */
+    public function transactions(array $filters = array()) {
+        return $this->read('transactions', $filters);
+    }
+
     /* ----------------------------- admin tools --------------------------- */
 
     /**
@@ -223,21 +438,59 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         return $this->purchase('/'.$service, $valid['body'], array('reference' => $reference), $send);
     }
 
-    /** The vendor's profile or recent transactions. */
-    public function read($what) {
-        $paths = array('profile' => array('/profile', array()),
-                       'transactions' => array('/transactions', array('limit' => 20)));
-        if (!isset($paths[$what])) return $this->fail('Unknown request');
-        $res = $this->get($paths[$what][0], $paths[$what][1]);
+    /** Read profile, transactions (with filters/pagination), or plans. */
+    public function read($what, array $query = array()) {
+        if ($what === 'profile') {
+            $path = '/profile';
+            $params = array();
+        } elseif ($what === 'transactions') {
+            $path = '/transactions';
+            $params = $this->transaction_query($query);
+        } elseif ($what === 'plans') {
+            $path = '/plans';
+            $params = array();
+            if (!empty($query['network']) && is_scalar($query['network'])) {
+                $net = $this->network($query['network']);
+                if (in_array($net, array('mtn', 'airtel', 'glo', '9mobile'), true)) {
+                    $params['network'] = $net;
+                }
+            }
+        } else {
+            return $this->fail('Unknown request');
+        }
+
+        $res = $this->get($path, $params);
         if (isset($res['error'])) return $res;
         if ($res['code'] !== 200 || $this->word($res['data']['status'] ?? null) !== 'success'
                 || !is_array($res['data']['data'] ?? null)) {
             return $this->fail($this->message($res['data'], 'Could not read from StandardVTU'), $res['code']);
         }
-        return array('ok' => true, 'data' => $res['data']['data']);
+        $out = array('ok' => true, 'data' => $res['data']['data']);
+        if (isset($res['data']['pagination']) && is_array($res['data']['pagination'])) {
+            $out['pagination'] = $res['data']['pagination'];
+        }
+        return $out;
     }
 
     /* ------------------------------ internals ---------------------------- */
+
+    private function transaction_query(array $q) {
+        $params = array();
+        $status = $this->word($q['status'] ?? null);
+        if ($status !== '' && in_array($status, StandardVtuNgTools::transaction_statuses(), true)) {
+            $params['status'] = $status;
+        }
+        $service = $this->word($q['service'] ?? null);
+        if ($service !== '' && in_array($service, StandardVtuNgTools::transaction_services(), true)) {
+            $params['service'] = $service;
+        }
+        if (isset($q['page']) && is_numeric($q['page']) && (int)$q['page'] >= 1) {
+            $params['page'] = (int)$q['page'];
+        }
+        $raw_limit = isset($q['limit']) && is_numeric($q['limit']) ? (int)$q['limit'] : 0;
+        $params['limit'] = $raw_limit > 0 ? min(100, $raw_limit) : 20;
+        return $params;
+    }
 
     private function purchase($path, array $body, array $p, $send_reference = true) {
         $key = $this->api_key();
@@ -247,7 +500,7 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
 
         try {
             // One attempt and no redirects: a repeated POST could buy twice.
-            $res = $this->http->post(self::API_BASE.$path, json_encode($body),
+            $res = $this->http->post($this->api_base.$path, json_encode($body),
                 $this->headers($key, true), array('max_retries' => 0, 'follow_redirects' => false));
         } catch (Exception $e) {
             log_message('error', 'StandardVTU purchase transport error');
@@ -278,7 +531,7 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
     private function get($path, array $query = array()) {
         $key = $this->api_key();
         if ($key === '') return $this->no_key();
-        $url = self::API_BASE.$path.($query ? '?'.http_build_query($query) : '');
+        $url = $this->api_base.$path.($query ? '?'.http_build_query($query) : '');
         try {
             $res = $this->http->get($url, $this->headers($key), array('sensitive_query' => true));
         } catch (Exception $e) {
@@ -300,17 +553,96 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         if (isset($data['amount_charged']) && is_numeric($data['amount_charged'])) {
             $out['cost'] = (string)$data['amount_charged'];
         }
-        foreach (array('token', 'units') as $key) {
-            if (!empty($data[$key]) && is_scalar($data[$key])) $out['detail'][$key] = (string)$data[$key];
-        }
-        if (!empty($data['pins']) && is_array($data['pins'])) {
-            $pins = array();
-            foreach ($data['pins'] as $pin) {
-                if (!empty($pin['pin'])) $pins[] = $pin['pin'].(empty($pin['serial']) ? '' : ' ('.$pin['serial'].')');
-            }
-            if ($pins) $out['detail']['token'] = implode('; ', $pins);
-        }
+        $detail = $this->extract_detail($data);
+        if ($detail) $out['detail'] = $detail;
         return $out;
+    }
+
+    /** Extract token, units, PIN list, and structured metadata from a vendor reply. */
+    private function extract_detail(array $data) {
+        $detail = array();
+        $extra = array();
+
+        foreach (array('token', 'units') as $key) {
+            if (!empty($data[$key]) && is_scalar($data[$key])) {
+                $detail[$key] = $key === 'token' ? $this->clip_token((string)$data[$key]) : (string)$data[$key];
+            }
+        }
+
+        foreach (array('pins', 'cards', 'epins') as $pin_key) {
+            if (!empty($data[$pin_key]) && is_array($data[$pin_key])) {
+                $pins = array();
+                $formatted = array();
+                foreach ($data[$pin_key] as $pin) {
+                    if (is_array($pin) && !empty($pin['pin'])) {
+                        $entry = array('pin' => (string)$pin['pin']);
+                        if (!empty($pin['serial']) && is_scalar($pin['serial'])) {
+                            $entry['serial'] = (string)$pin['serial'];
+                        }
+                        $pins[] = $entry;
+                        $formatted[] = $entry['pin'].(isset($entry['serial']) ? ' ('.$entry['serial'].')' : '');
+                    } elseif (is_scalar($pin) && trim((string)$pin) !== '') {
+                        $pstr = trim((string)$pin);
+                        $pins[] = array('pin' => $pstr);
+                        $formatted[] = $pstr;
+                    }
+                }
+                if ($pins) {
+                    $extra['pins'] = $pins;
+                    if (empty($detail['token'])) {
+                        $detail['token'] = $this->join_tokens($formatted);
+                    }
+                }
+                break;
+            }
+        }
+
+        foreach (array(
+            'network', 'plan_code', 'data_size', 'face_value', 'quantity',
+            'recipient_count', 'message_pages', 'platform', 'service',
+            'provider', 'customer_id', 'amount_funded', 'surcharge',
+            'card_ref', 'card_type', 'masked_pan', 'expiry',
+            'initial_funding', 'creation_fee', 'amount_charged', 'balance_after',
+            'phone', 'smartcard_number', 'meter_number', 'disco',
+        ) as $meta_key) {
+            if (array_key_exists($meta_key, $data) && $data[$meta_key] !== null && is_scalar($data[$meta_key]) && $data[$meta_key] !== '') {
+                $extra[$meta_key] = $data[$meta_key];
+            }
+        }
+
+        if ($extra) $detail['extra'] = $extra;
+        return $detail;
+    }
+
+    private function require_pins_or_processing(array $res, array $meta) {
+        if (!empty($res['ok'])) {
+            $extra = array_merge($meta, $res['detail']['extra'] ?? array());
+            if ($res['status'] === 'SUCCESSFUL' && empty($extra['pins']) && empty($res['detail']['token'])) {
+                $res['status'] = 'PROCESSING';
+                $extra['pins_pending'] = true;
+                $extra['vendor_status'] = 'success';
+            }
+            $res['detail']['extra'] = $extra;
+        }
+        return $res;
+    }
+
+    private function join_tokens(array $items) {
+        $joined = implode('; ', $items);
+        if (strlen($joined) <= self::TOKEN_MAX_LEN) return $joined;
+        $kept = array();
+        $len = 0;
+        foreach ($items as $item) {
+            $add = ($kept ? 2 : 0) + strlen($item);
+            if ($len + $add > self::TOKEN_MAX_LEN - 4) break;
+            $kept[] = $item;
+            $len += $add;
+        }
+        return $kept ? implode('; ', $kept).' ...' : substr($joined, 0, self::TOKEN_MAX_LEN);
+    }
+
+    private function clip_token($value) {
+        return strlen($value) <= self::TOKEN_MAX_LEN ? $value : substr($value, 0, self::TOKEN_MAX_LEN);
     }
 
     /** Outcome unknown: keep the charge, never auto-refund. */
@@ -318,9 +650,9 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         return $this->result('PROCESSING', $data, $ours);
     }
 
-    /** Data networks are stored as MTN-DATA etc.; the vendor wants "mtn". */
+    /** Data/PIN networks are stored as MTN-DATA / MTN-RPIN / MTN-DPIN; vendor wants "mtn". */
     private function network($code) {
-        return strtolower(preg_replace('/-DATA$/i', '', (string)$code));
+        return strtolower(preg_replace('/-(DATA|RPIN|DPIN)$/i', '', (string)$code));
     }
 
     private function disco(array $p) {
