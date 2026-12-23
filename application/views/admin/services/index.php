@@ -42,12 +42,37 @@ $csrf_hash = $this->security->get_csrf_hash();
 
 <div class="card overflow-x-auto">
   <?php if (!$services): ?><p class="muted">No services match these filters.</p><?php else: ?>
+  <?php if ($can_manage): ?>
+  <form id="bulk-services-delete-form" method="post"
+        action="<?=site_url('admin/services/bulk-delete')?>"
+        class="row mb-3" style="gap:.5rem;flex-wrap:wrap;align-items:center"
+        data-confirm="Permanently delete the selected services? Archived services or services with order history will be skipped and kept.">
+    <input type="hidden" name="<?=htmlspecialchars($csrf_name)?>" value="<?=htmlspecialchars($csrf_hash)?>">
+    <button class="btn btn-danger btn-sm" type="submit">Delete selected</button>
+    <span class="text-xs muted">Select rows below (or use the top checkbox to select all deletable services on this page). Archived services and services with order history are skipped.</span>
+  </form>
+  <?php endif; ?>
   <table class="table">
-    <thead><tr><th>Service</th><th>Category</th><th>Provider</th><th>Selling rate</th><th>Limits</th><th>Status</th><th></th></tr></thead>
+    <thead><tr>
+      <?php if ($can_manage): ?>
+        <th style="width:1.5rem"><input type="checkbox" data-check-all=".service-check" aria-label="Select all deletable services on this page"></th>
+      <?php endif; ?>
+      <th>Service</th><th>Category</th><th>Provider</th><th>Selling rate</th><th>Limits</th><th>Status</th><th></th>
+    </tr></thead>
     <tbody>
     <?php foreach ($services as $service):
       $status_class = $service->status === 'ACTIVE' ? 'badge-success' : ($service->status === 'ARCHIVED' ? 'badge-danger' : 'badge-default'); ?>
       <tr>
+        <?php if ($can_manage): ?>
+          <td>
+            <?php if ($service->status !== 'ARCHIVED'): ?>
+              <input class="service-check" type="checkbox" name="service_ids[]"
+                     value="<?=htmlspecialchars((string)$service->public_id)?>"
+                     form="bulk-services-delete-form"
+                     aria-label="Select <?=htmlspecialchars((string)$service->name)?>">
+            <?php endif; ?>
+          </td>
+        <?php endif; ?>
         <td><div class="font-medium"><?=htmlspecialchars($service->name)?></div><div class="mono text-xs muted"><?=htmlspecialchars($service->public_id)?> · <?=htmlspecialchars($service->service_type)?></div></td>
         <td><?=htmlspecialchars($service->category_name ?? '—')?></td>
         <td>

@@ -155,6 +155,57 @@ class Catalogue extends Admin_Controller {
         redirect('admin/catalogue/'.$domain);
     }
 
+    /** POST /admin/catalogue/:domain/bulk-delete — delete selected unused rows. */
+    public function bulk_delete($domain) {
+        $this->guard($domain);
+
+        $raw = $this->input->post('product_ids', true);
+        if (!is_array($raw)) $raw = array();
+        $ids = array();
+        foreach ($raw as $value) {
+            if (!is_string($value) && !is_int($value)) continue;
+            $clean = trim((string)$value);
+            if ($clean !== '') $ids[$clean] = $clean;
+        }
+        $ids = array_slice(array_values($ids), 0, 100);
+        if (!$ids) {
+            return $this->fail($domain, 'Select at least one product to delete.');
+        }
+
+        $deleted = 0;
+        $skipped = 0;
+        $reasons = array();
+        foreach ($ids as $public_id) {
+            $product = $this->catalogueservice->find($domain, $public_id);
+            if (!$product) {
+                $skipped++;
+                $reasons[] = $public_id.' (not found)';
+                continue;
+            }
+            $res = $this->catalogueservice->delete($domain, $product);
+            if (empty($res['ok'])) {
+                $skipped++;
+                $reasons[] = $this->display_name($product).' ('.$res['error'].')';
+                continue;
+            }
+            $this->audit('catalogue.deleted', $domain, $res['product'], $res['before'], null);
+            $deleted++;
+        }
+
+        if ($deleted > 0) {
+            $this->session->set_flashdata('success',
+                'Deleted '.number_format($deleted).' product'.($deleted === 1 ? '' : 's').'.');
+        }
+        if ($skipped > 0) {
+            $detail = implode(' ', array_slice($reasons, 0, 3))
+                .($skipped > 3 ? ' (+'.($skipped - 3).' more)' : '');
+            $msg = number_format($skipped).' product'.($skipped === 1 ? '' : 's')
+                .' could not be deleted: '.$detail;
+            $this->session->set_flashdata($deleted > 0 ? 'warning' : 'error', $msg);
+        }
+        redirect('admin/catalogue/'.$domain);
+    }
+
     /* ----------------------------- helpers ----------------------------- */
 
     private function filters($domain) {

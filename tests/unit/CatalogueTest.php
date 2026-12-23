@@ -723,14 +723,14 @@ class CatalogueTest extends TestCase
     public function testEveryMutationIsPostOnlyAndGuarded()
     {
         $src = $this->controller();
-        foreach (array('domain','edit','create','update','status','delete') as $action) {
+        foreach (array('domain','edit','create','update','status','delete','bulk_delete') as $action) {
             $this->assertStringContainsString('function '.$action.'(', $src,
                 "admin/Catalogue.php must define {$action}()");
         }
         $this->assertStringContainsString("method(true) !== 'POST') show_404()", $src,
             'admin/Catalogue.php must reject non-POST mutations');
-        $this->assertSame(4, substr_count($src, '$this->guard('),
-            'create, update, status and delete must each go through guard()');
+        $this->assertSame(5, substr_count($src, '$this->guard('),
+            'create, update, status, delete and bulk_delete must each go through guard()');
     }
 
     /**
@@ -764,8 +764,8 @@ class CatalogueTest extends TestCase
     {
         $src = $this->controller();
         $this->assertStringContainsString('Audit_log_model', $src);
-        $this->assertSame(4, substr_count($src, '$this->audit('),
-            'create, update, status and delete must each record what they did');
+        $this->assertSame(5, substr_count($src, '$this->audit('),
+            'create, update, status, delete and bulk_delete must each record what they did');
         // The whole row, before and after: "who dropped the price on Steam
         // cards" has to be answerable months later.
         $this->assertStringContainsString('get_object_vars', $src);
@@ -813,8 +813,15 @@ class CatalogueTest extends TestCase
                 "the {$action} route must precede the (:any)/(:any) detail route");
         }
         $grid = strpos($routes, "\$route['admin/catalogue/(:any)']");
+        $this->assertLessThan($grid, strpos($routes, "\$route['admin/catalogue/(:any)/bulk-delete']"),
+            'the bulk-delete route must precede the single-segment grid route');
         $this->assertLessThan($grid, strpos($routes, "\$route['admin/catalogue/(:any)/create']"),
             'the create route must precede the single-segment grid route');
+
+        $svc_detail = strpos($routes, "\$route['admin/services/(:any)']");
+        $this->assertNotFalse($svc_detail);
+        $this->assertLessThan($svc_detail, strpos($routes, "\$route['admin/services/bulk-delete']"),
+            'the services bulk-delete route must precede the detail catch-all');
 
         $layout = ShellSource::app(self::$root);
         $this->assertStringContainsString('admin/catalogue', $layout);
@@ -937,6 +944,14 @@ class CatalogueTest extends TestCase
             $grid_d = $svc->grid($d, array(), 5, 0);
             $this->assertIsArray($grid_d['rows']);
         }
+
+        // Verify bulk-select + delete-all-at-once markup on catalogue index.
+        $cat_index = file_get_contents(self::$root.'/application/views/admin/catalogue/index.php');
+        $this->assertStringContainsString('id="bulk-catalogue-delete-form"', $cat_index);
+        $this->assertStringContainsString('admin/catalogue/\'.$domain.\'/bulk-delete', $cat_index);
+        $this->assertStringContainsString('data-check-all=".catalogue-check"', $cat_index);
+        $this->assertStringContainsString('name="product_ids[]"', $cat_index);
+        $this->assertStringContainsString('form="bulk-catalogue-delete-form"', $cat_index);
     }
 
     /** An icon the whitelist does not define renders an empty box. */

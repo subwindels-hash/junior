@@ -142,10 +142,23 @@ $fmt_domain = function ($amt) use ($domain) {
       <?php endif; ?>
     </p>
   <?php else: ?>
+  <?php if ($can_price): ?>
+  <form id="bulk-catalogue-delete-form" method="post"
+        action="<?=site_url('admin/catalogue/'.$domain.'/bulk-delete')?>"
+        class="row mb-3" style="gap:.5rem;flex-wrap:wrap;align-items:center"
+        data-confirm="Permanently delete the selected products? Products with order history will be skipped and kept.">
+    <?=$csrf()?>
+    <button class="btn btn-danger btn-sm" type="submit">Delete selected</button>
+    <span class="text-xs muted">Select rows below (or use the top checkbox to select all on this page). Products with order history are skipped.</span>
+  </form>
+  <?php endif; ?>
   <div class="overflow-x-auto">
     <table class="table">
       <thead>
         <tr>
+          <?php if ($can_price): ?>
+            <th style="width:1.5rem"><input type="checkbox" data-check-all=".catalogue-check" aria-label="Select all products on this page"></th>
+          <?php endif; ?>
           <th>Product</th>
           <th><?=$domain === 'vtu' ? 'Network' : ($domain === 'numbers' ? 'Country / service'
               : ($domain === 'giftcards' ? 'Brand' : 'ID type'))?></th>
@@ -164,8 +177,14 @@ $fmt_domain = function ($amt) use ($domain) {
             ? bcsub((string)$r->price, (string)$r->provider_cost, 8) : null;
       ?>
         <tr>
+          <?php $row_name = (isset($r->name) && (string)$r->name !== '') ? $r->name : ($r->service_name ?? $r->code); ?>
+          <?php if ($can_price): ?>
+            <td><input class="catalogue-check" type="checkbox" name="product_ids[]"
+                       value="<?=htmlspecialchars((string)$r->public_id)?>"
+                       form="bulk-catalogue-delete-form"
+                       aria-label="Select <?=htmlspecialchars((string)$row_name)?>"></td>
+          <?php endif; ?>
           <td>
-            <?php $row_name = (isset($r->name) && (string)$r->name !== '') ? $r->name : ($r->service_name ?? $r->code); ?>
             <a href="<?=site_url('admin/catalogue/'.$domain.'/'.$r->public_id)?>"><?=htmlspecialchars((string)$row_name)?></a>
             <div class="mono text-xs muted"><?=htmlspecialchars((string)$r->code)?></div>
           </td>

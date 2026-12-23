@@ -252,6 +252,16 @@ class ProviderDeleteTest extends TestCase
         $svc_view = file_get_contents(self::$root.'/application/views/admin/services/index.php');
         $this->assertStringContainsString('empty($service->provider_id) && !empty($service->provider_service_id)', $svc_view);
         $this->assertStringContainsString('>Orphaned<', $svc_view);
+        $this->assertStringContainsString('id="bulk-services-delete-form"', $svc_view);
+        $this->assertStringContainsString('admin/services/bulk-delete', $svc_view);
+        $this->assertStringContainsString('data-check-all=".service-check"', $svc_view);
+        $this->assertStringContainsString('name="service_ids[]"', $svc_view);
+        $this->assertStringContainsString('form="bulk-services-delete-form"', $svc_view);
+
+        $svc_ctrl = file_get_contents(self::$root.'/application/controllers/admin/Services.php');
+        $this->assertStringContainsString('public function bulk_delete()', $svc_ctrl);
+        $this->assertStringContainsString("guard('services.manage')", $svc_ctrl);
+        $this->assertStringContainsString("array_slice(array_values(\$ids), 0, 100)", $svc_ctrl);
     }
 
     public function testDeleteRemovesNonSmmCatalogueProductsOwnedByProviderAndKeepsManualProducts()
