@@ -158,6 +158,62 @@ class Vtu extends Auth_Controller {
         $this->output->set_content_type('application/json')->set_output(json_encode($rows));
     }
 
+    /**
+     * POST — re-check one of the customer's own settling purchases against
+     * the provider (GET /api/status upstream). The provider is ASKED, never
+     * told: VtuService::settle_from_provider_update() takes only the
+     * reference from us and settles through the same TransactionEngine
+     * transition the cron uses, so a customer click and a cron tick can
+     * never disagree about what a status means — and a FAILED answer refunds
+     * exactly as the worker's would. Scoped to the customer's own rows, and
+     * throttled so the button cannot become a provider-hammering loop; the
+     * cron sweep keeps working regardless.
+     */
+    public function recheck($public_id) {
+        if ($this->input->method(true) !== 'post') show_404();
+        $tx = $this->Service_transaction_model->find_public_for_user(
+            $public_id, $this->current_user->id);
+        if (!$tx || ($tx->service_domain ?? '') !== 'VTU') show_404();
+
+        $dest = 'dashboard/vtu/receipt/'.$tx->public_id;
+        if (!in_array($tx->status, array('PENDING', 'PROCESSING'), true)) {
+            $this->session->set_flashdata('info', 'This purchase is already '.$tx->status.'.');
+            redirect($dest);
+            return;
+        }
+        if (empty($tx->provider_reference)) {
+            $this->session->set_flashdata('error',
+                'This purchase has no provider reference yet, so its status cannot be re-checked. '
+                .'It is being settled automatically — please check back shortly.');
+            redirect($dest);
+            return;
+        }
+
+        $throttle_key = 'vtu_recheck_'.$tx->id;
+        $last = (int)$this->session->userdata($throttle_key);
+        if ($last > 0 && (time() - $last) < 30) {
+            $this->session->set_flashdata('info',
+                'We just checked this purchase moments ago. Please wait a little before checking again.');
+            redirect($dest);
+            return;
+        }
+        $this->session->set_userdata($throttle_key, time());
+
+        $res = $this->vtuservice->settle_from_provider_update((string)$tx->provider_reference);
+        if (!empty($res['settled'])) {
+            $this->session->set_flashdata('success', 'Status updated: '.$res['status']
+                (($res['status'] ?? '') === 'FAILED' ? ' — the charge was refunded to your wallet.' : '.'));
+        } elseif (!empty($res['error'])) {
+            $this->session->set_flashdata('error',
+                'The provider could not confirm this purchase yet: '.$res['error']
+                .' It stays in PROCESSING and will be checked automatically.');
+        } else {
+            $this->session->set_flashdata('info',
+                'The provider still reports this purchase as in progress. It will settle automatically.');
+        }
+        redirect($dest);
+    }
+
     public function receipt($public_id) {
         $tx = $this->Service_transaction_model->find_public_for_user(
             $public_id, $this->current_user->id);
@@ -173,11 +229,25 @@ class Vtu extends Auth_Controller {
     public function history() {
         $page = max(1, (int)$this->input->get('page'));
         $offset = ($page - 1) * self::PER_PAGE;
+        // Date bounds arrive as Y-m-d from the filter form and become the
+        // model's created_at bounds; an unparseable date is ignored rather
+        // than turning the page into a database error.
+        $from = $this->date_bound($this->input->get('from', true), false);
+        $to   = $this->date_bound($this->input->get('to', true), true);
         $filters = array_filter(array(
-            'domain' => 'VTU',
-            'type'   => $this->input->get('type', true),
-            'status' => $this->input->get('status', true),
+            'domain'    => 'VTU',
+            'type'      => $this->input->get('type', true),
+            'status'    => $this->input->get('status', true),
+            'from'      => $from,
+            'to'        => $to,
+            'reference' => trim((string)$this->input->get('reference', true)),
         ));
+        // The raw Y-m-d values, for re-displaying the filter form as typed.
+        $filter_inputs = array(
+            'from'      => $from ? substr($from, 0, 10) : '',
+            'to'        => $to ? substr($to, 0, 10) : '',
+            'reference' => $filters['reference'] ?? '',
+        );
 
         $this->view('history', 'VTU History', array(
             'transactions' => $this->Service_transaction_model->history_for_user(
@@ -187,7 +257,17 @@ class Vtu extends Auth_Controller {
             'page'    => $page,
             'per_page'=> self::PER_PAGE,
             'filters' => $filters,
+            'filter_inputs' => $filter_inputs,
         ));
+    }
+
+    /** Y-m-d → start/end-of-day UTC bound, or null when it is not a real date. */
+    private function date_bound($raw, $end_of_day) {
+        $raw = trim((string)$raw);
+        if ($raw === '') return null;
+        $dt = DateTime::createFromFormat('!Y-m-d', $raw);
+        if (!$dt || $dt->format('Y-m-d') !== $raw) return null;
+        return $raw.($end_of_day ? ' 23:59:59' : ' 00:00:00');
     }
 
     /* ------------------------------ render ------------------------------ */

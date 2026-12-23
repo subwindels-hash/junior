@@ -74,6 +74,7 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
 
         $this->discos_map = self::$discos;
         $this->api_base = self::API_BASE;
+        $version_pinned = false;
         $cfg = json_decode((string)($provider_row->retry_policy ?? ''), true);
         if (is_array($cfg) && isset($cfg['standardvtu_ng']) && is_array($cfg['standardvtu_ng'])) {
             $svt = $cfg['standardvtu_ng'];
@@ -85,6 +86,27 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
             $ver = isset($svt['api_version']) ? strtolower(trim((string)$svt['api_version'])) : '';
             if (isset(self::$api_versions[$ver])) {
                 $this->api_base = self::API_BASE.self::$api_versions[$ver];
+                $version_pinned = true;
+            }
+        }
+        // The provider row's API URL field is the operator-visible base URL
+        // (Admin > Providers). The vendor documentation is inconsistent
+        // about it — /api/v1 in the switcher header, bare /api in every
+        // example — so an allow-listed StandardVTU path typed there is
+        // honoured, and anything else (another host, an unknown version)
+        // is ignored in favour of the documented example paths. An explicit
+        // retry_policy api_version above still wins: it is the deliberate
+        // override, this is the form field.
+        if (!$version_pinned && isset($provider_row->api_url) && is_string($provider_row->api_url)) {
+            $parts = parse_url(trim($provider_row->api_url));
+            if (is_array($parts) && isset($parts['host'], $parts['path'])
+                    && strtolower((string)$parts['host']) === 'standardvtu.com.ng') {
+                $path = rtrim((string)$parts['path'], '/');
+                if ($path === '/api') {
+                    $this->api_base = self::API_BASE;
+                } elseif ($path === '/api/v1' || $path === '/api/v2') {
+                    $this->api_base = self::API_BASE.substr($path, 4);
+                }
             }
         }
     }

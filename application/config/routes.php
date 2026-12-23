@@ -131,6 +131,7 @@ $route['dashboard/vtu'] = 'dashboard/vtu/index';
 $route['dashboard/vtu/history'] = 'dashboard/vtu/history';
 $route['dashboard/vtu/verify'] = 'dashboard/vtu/verify';
 $route['dashboard/vtu/buy/(:any)'] = 'dashboard/vtu/buy/$1';
+$route['dashboard/vtu/recheck/(:any)'] = 'dashboard/vtu/recheck/$1';
 $route['dashboard/vtu/products/(:any)/(:any)'] = 'dashboard/vtu/products/$1/$2';
 $route['dashboard/vtu/receipt/(:any)'] = 'dashboard/vtu/receipt/$1';
 $route['dashboard/vtu/airtime'] = 'dashboard/vtu/airtime';
@@ -200,6 +201,12 @@ $route['dashboard/wallet/deposits'] = 'dashboard/wallet/deposits';
 $route['dashboard/wallet/deposits/(:any)/card'] = 'dashboard/wallet/card/$1';
 $route['dashboard/wallet/deposits/(:any)'] = 'dashboard/wallet/deposits/$1';
 $route['dashboard/transactions'] = 'dashboard/wallet/transactions';
+// Wallet transfers (customer to customer). Named segments first, same
+// reason as the VTU routes above.
+$route['dashboard/wallet/transfer'] = 'dashboard/wallet/transfer';
+$route['dashboard/wallet/transfer/send'] = 'dashboard/wallet/send_transfer';
+$route['dashboard/wallet/transfer/lookup'] = 'dashboard/wallet/lookup_recipient';
+$route['dashboard/wallet/transfer/receipt/(:any)'] = 'dashboard/wallet/transfer_receipt/$1';
 
 $route['dashboard/tickets'] = 'dashboard/tickets/index';
 $route['dashboard/tickets/create'] = 'dashboard/tickets/create';

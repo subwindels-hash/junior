@@ -103,6 +103,16 @@ $is_pin_type = in_array(($tx->service_type ?? ''), array('EXAM_PIN', 'RECHARGE_P
     </div>
   <?php endif; ?>
 
+  <?php if (in_array($tx->status, array('PENDING', 'PROCESSING'), true)): ?>
+    <form method="post" action="<?=site_url('dashboard/vtu/recheck/'.$tx->public_id)?>" class="mt-4">
+      <input type="hidden" name="<?=$this->security->get_csrf_token_name()?>"
+             value="<?=$this->security->get_csrf_hash()?>">
+      <p class="muted text-sm mb-2">Still settling with the provider? Ask for a fresh status now —
+        if the provider reports a failure, your charge is refunded automatically.</p>
+      <button class="btn btn-secondary btn-sm" type="submit">Check status now</button>
+    </form>
+  <?php endif; ?>
+
   <div class="row mt-4" style="gap:.5rem">
     <a class="btn btn-ghost btn-sm" href="<?=site_url('dashboard/vtu/history')?>">History</a>
     <a class="btn btn-primary btn-sm" href="<?=site_url('dashboard/vtu')?>">Buy again</a>

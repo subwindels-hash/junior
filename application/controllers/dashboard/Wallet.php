@@ -35,6 +35,94 @@ class Wallet extends Auth_Controller {
         ));
     }
 
+    /**
+     * GET — the send-money form. Amounts are denominated in the panel base
+     * currency, like every other charge in the panel; WalletTransferService
+     * converts per wallet at the ledger.
+     */
+    public function transfer() {
+        $wallet = $this->Wallet_model->for_user($this->current_user->id);
+        $this->load->view('layouts/app', array(
+            'title' => 'Send money',
+            'nav_active' => 'dashboard/transfer',
+            'content_view' => 'dashboard/wallet/transfer',
+            'current_user' => $this->current_user,
+            'permissions' => $this->auth->permissions(),
+            'wallet' => $wallet,
+            'base_currency' => marvy_base_currency(),
+        ));
+    }
+
+    /**
+     * POST — send a wallet transfer. The money path is
+     * WalletTransferService → LedgerService::transfer (one atomic paired
+     * movement); this controller only shapes input and redirects, exactly
+     * like the VTU purchase actions.
+     */
+    public function send_transfer() {
+        if ($this->input->method(true) !== 'POST') show_404();
+        $this->load->library('WalletTransferService');
+        $res = $this->wallettransferservice->transfer($this->current_user, array(
+            'recipient'       => $this->input->post('recipient', true),
+            'amount'          => $this->input->post('amount', true),
+            // Narration is free text and is escaped on every receipt that
+            // shows it; the service trims and length-checks it.
+            'narration'       => $this->input->post('narration'),
+            'idempotency_key' => $this->transfer_key(),
+            'source'          => 'WEB',
+        ));
+        if (empty($res['ok'])) {
+            $this->session->set_flashdata('error', $res['error']);
+            redirect('dashboard/wallet/transfer');
+            return;
+        }
+        $this->session->set_flashdata('success', 'Transfer sent to '
+            .htmlspecialchars((string)$res['recipient_username']).'.');
+        redirect('dashboard/wallet/transfer/receipt/'.$res['transaction']->public_id);
+    }
+
+    /**
+     * POST (AJAX) — resolve a recipient username, email or phone to the
+     * account name, so the sender confirms against a person, not a string.
+     * Returns the username and display name only, never contact details.
+     */
+    public function lookup_recipient() {
+        if ($this->input->method(true) !== 'POST') show_404();
+        $this->load->library('WalletTransferService');
+        $res = $this->wallettransferservice->find_recipient(
+            $this->input->post('recipient', true), $this->current_user->id);
+        $this->output
+             ->set_content_type('application/json')
+             ->set_output(json_encode($res));
+    }
+
+    /** GET — one sent transfer's receipt (the sender's own record). */
+    public function transfer_receipt($public_id) {
+        $this->load->model('Service_transaction_model');
+        $tx = $this->Service_transaction_model->find_public_for_user(
+            $public_id, $this->current_user->id);
+        if (!$tx || ($tx->service_domain ?? '') !== 'WALLET' || ($tx->service_type ?? '') !== 'TRANSFER') {
+            show_404();
+        }
+        $meta = json_decode((string)($tx->metadata ?? ''), true);
+        $this->load->view('layouts/app', array(
+            'title' => 'Transfer receipt',
+            'nav_active' => 'dashboard/transfer',
+            'content_view' => 'dashboard/wallet/transfer_receipt',
+            'current_user' => $this->current_user,
+            'permissions' => $this->auth->permissions(),
+            'tx' => $tx,
+            'meta' => is_array($meta) ? $meta : array(),
+        ));
+    }
+
+    /** The double-send key for one attempt, or null when none was supplied. */
+    private function transfer_key() {
+        $token = trim((string)$this->input->post('form_token', true));
+        if ($token === '') return null;
+        return 'wallet-transfer:'.$this->current_user->id.':'.substr(sha1($token), 0, 32);
+    }
+
     public function add_funds() {
         $wallet = $this->Wallet_model->for_user($this->current_user->id);
         // Only methods whose gateway is actually configured: an active row with

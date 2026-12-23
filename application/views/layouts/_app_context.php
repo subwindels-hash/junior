@@ -131,6 +131,7 @@ $nav_groups = $is_admin ? array(
     )),
     array('Wallet', array(
         array('dashboard/add-funds', 'Add funds',  null, 'wallet'),
+        array('dashboard/wallet/transfer', 'Send money', null, 'wallet'),
         array('dashboard/transactions','Transactions', null, 'list'),
     )),
     array('Services', array(

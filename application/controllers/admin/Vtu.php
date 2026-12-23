@@ -47,6 +47,31 @@ class Vtu extends Admin_Controller {
             'type'   => $this->input->get('type', true),
             'search' => $this->input->get('q', true),
         );
+        // Date range and customer filters (directive §8: filter by service,
+        // customer, reference and date). The model already speaks from/to/
+        // user_id; this resolves the customer's typed identifier to an id.
+        // An identifier that matches no account filters to user_id -1 —
+        // an empty queue honestly labelled — rather than being dropped and
+        // quietly showing every customer.
+        $from_raw = trim((string)$this->input->get('from', true));
+        $to_raw   = trim((string)$this->input->get('to', true));
+        $from = $this->date_bound($from_raw, false);
+        $to   = $this->date_bound($to_raw, true);
+        if ($from !== null) $filters['from'] = $from;
+        if ($to !== null)   $filters['to'] = $to;
+        $customer = trim((string)$this->input->get('customer', true));
+        $owner = null;
+        if ($customer !== '') {
+            $this->load->model('User_model');
+            $owner = $this->User_model->find_by_identifier($customer);
+            $filters['user_id'] = $owner ? (int)$owner->id : -1;
+        }
+        $filters['from_input']     = $from !== null ? $from_raw : '';
+        $filters['to_input']       = $to !== null ? $to_raw : '';
+        $filters['customer']       = $customer;
+        // NOTE: user_id -1 (no match) is truthy in PHP, so "found" must be
+        // tracked from the lookup itself, never inferred from the filter.
+        $filters['customer_found'] = $customer === '' || $owner !== null;
         $page  = max(1, (int)$this->input->get('page'));
         $limit = self::PER_PAGE;
 
@@ -207,6 +232,15 @@ class Vtu extends Admin_Controller {
     }
 
     /* ----------------------------- helpers ----------------------------- */
+
+    /** Y-m-d → start/end-of-day UTC bound, or null when it is not a real date. */
+    private function date_bound($raw, $end_of_day) {
+        $raw = trim((string)$raw);
+        if ($raw === '') return null;
+        $dt = DateTime::createFromFormat('!Y-m-d', $raw);
+        if (!$dt || $dt->format('Y-m-d') !== $raw) return null;
+        return $raw.($end_of_day ? ' 23:59:59' : ' 00:00:00');
+    }
 
     /** POST-only + permission + existence, shared by every mutation. */
     private function guard($public_id, $perm) {

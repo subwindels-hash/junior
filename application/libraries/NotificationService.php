@@ -60,6 +60,9 @@ class NotificationService {
         // half — a seeded, operator-editable template.
         'shop.digital_ready' => array('Your download is ready', 'shop.digital_ready'),
         'payment.credited' => array('Wallet credited',        'payment.credited'),
+        // A customer-to-customer wallet transfer: the recipient is told money
+        // arrived from a named sender, in-app only (no email template).
+        'wallet.transfer_received' => array('Money received', null),
         // Selling a gift card is a wait of minutes to hours while staff and
         // the trading partner review it. Every ending is announced, and a
         // bank payout is announced again when the money actually moves.

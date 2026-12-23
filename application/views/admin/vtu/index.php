@@ -3,11 +3,17 @@ $perms = $permissions ?? array();
 $has   = function ($k) use ($perms) { return in_array('*', $perms, true) || in_array($k, $perms, true); };
 $statuses = array('PENDING','PROCESSING','SUCCESSFUL','FAILED','CANCELLED','REFUNDED');
 $qs = function (array $over = array()) use ($filters, $page) {
-    $base = array('status'=>$filters['status'], 'type'=>$filters['type'], 'q'=>$filters['search'], 'page'=>$page);
+    $base = array('status'=>$filters['status'], 'type'=>$filters['type'], 'q'=>$filters['search'],
+                  'customer'=>($filters['customer'] ?? ''), 'from'=>($filters['from_input'] ?? ''),
+                  'to'=>($filters['to_input'] ?? ''), 'page'=>$page);
     $merged = array_filter(array_merge($base, $over), function ($v) { return $v !== null && $v !== ''; });
     return $merged ? '?'.http_build_query($merged) : '';
 };
 ?>
+<?php if (!empty($filters['customer']) && empty($filters['customer_found'])): ?>
+<div class="alert alert-info mb-4">No account matches “<?=htmlspecialchars((string)$filters['customer'])?>”, so this view shows no purchases. Check the username, email or phone and search again.</div>
+<?php endif; ?>
+
 <div class="row justify-between mb-4" style="align-items:flex-start;flex-wrap:wrap;gap:.75rem">
   <div>
     <h2 class="mb-0" style="font-size:1.4rem;font-weight:600">VTU purchases</h2>
@@ -23,6 +29,12 @@ $qs = function (array $over = array()) use ($filters, $page) {
     </select>
     <input class="input" name="q" value="<?=htmlspecialchars((string)$filters['search'])?>"
            placeholder="Transaction or provider reference" aria-label="Search VTU purchases" style="min-width:15rem">
+    <input class="input" name="customer" value="<?=htmlspecialchars((string)($filters['customer'] ?? ''))?>"
+           placeholder="Customer username, email or phone" aria-label="Filter by customer" style="min-width:13rem">
+    <input type="date" class="input" name="from" value="<?=htmlspecialchars((string)($filters['from_input'] ?? ''))?>"
+           aria-label="From date">
+    <input type="date" name="to" class="input" value="<?=htmlspecialchars((string)($filters['to_input'] ?? ''))?>"
+           aria-label="To date">
     <button class="btn btn-secondary btn-sm" type="submit">Search</button>
   </form>
 </div>

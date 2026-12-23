@@ -119,6 +119,8 @@ class DashboardStats {
             'REFUND'         => 'Refund',
             'REFERRAL_BONUS' => 'Referral bonus',
             'ADJUSTMENT'     => 'Adjustment',
+            'WALLET_TRANSFER_OUT' => 'Sent wallet transfer',
+            'WALLET_TRANSFER_IN'  => 'Received wallet transfer',
         );
         $type = $tx->type ?? '';
         return $map[$type] ?? ucwords(strtolower(str_replace('_', ' ', $type)));

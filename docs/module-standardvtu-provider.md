@@ -8,11 +8,15 @@ the generic adapter.
 
 1. Admin > Providers: add type `STANDARDVTU_NG`, API URL
    `https://standardvtu.com.ng/api` (or `https://standardvtu.com.ng/api/v1`),
-   and your secret key.
+   and your secret key. An allow-listed `standardvtu.com.ng` path (`/api`,
+   `/api/v1`, `/api/v2`) in that field is honoured; any other host or version
+   is ignored in favour of the documented example paths (`/api`).
 2. Optionally set `{"standardvtu_ng": {"api_version": "v1"}}` (or `"v2"`) in
-   `retry_policy` to target `https://standardvtu.com.ng/api/v1` or `/v2`. When
-   omitted, requests use `https://standardvtu.com.ng/api` (the example paths in
-   the documentation). Any other value is ignored.
+   `retry_policy` to target `https://standardvtu.com.ng/api/v1` or `/v2`; when
+   set it overrides the API URL field. When neither is set, requests use
+   `https://standardvtu.com.ng/api`. Any other value is ignored. Confirm the
+   deployed version in the StandardVTU dashboard — the documentation ships
+   both spellings (see docs/standardvtu-parity-audit-2026-12-23.md).
 3. **Test connection** reads your wallet balance (`GET /balance`).
 4. **Sync services** imports data plans (`GET /plans`), inactive and priced at
    cost. An existing product with the same code is updated and paused if cost
@@ -38,6 +42,12 @@ Auth: `Authorization: Token <key>`.
   `POST /bulk-sms`, `POST /smm`, `POST /betting`, `POST /virtual-card`.
 - Super-admin only: `POST /transfer` (never exposed to customers because it
   transfers funds out of the operator's StandardVTU vendor wallet).
+- Customers also get a **native platform wallet transfer** — money between
+  two panel wallets, not a vendor call: `/dashboard/wallet/transfer`
+  (Wallet → Send money), via `WalletTransferService` +
+  `LedgerService::transfer()` (one atomic paired ledger movement, recorded
+  as a `WALLET`/`TRANSFER` service transaction with its own receipt). The
+  recipient is found by username, email or phone; see the parity audit.
 
 Webhooks are marked "coming soon" by StandardVTU; no unsigned placeholder
 endpoint is exposed.
@@ -68,7 +78,10 @@ endpoint is exposed.
 Both `CronWorkers::vtu_status()` and manual `POST /admin/vtu/:id/recheck`
 preserve and merge `detail['extra']`, clear `pins_pending` / `card_pending` when
 data arrives, and refuse to mark a `pins_pending` order `SUCCESSFUL` without
-PINs.
+PINs. Customers can also ask for a fresh status from their own receipt
+(`POST /dashboard/vtu/recheck/:id`, throttled): the provider is asked through
+its status endpoint and settled through the same engine transition, never on
+the customer's word.
 
 ## Limits and assumptions
 
@@ -91,3 +104,10 @@ reference status lookup, and direct vendor-wallet ordering including
 `POST /transfer`. Every order requires `SUPER_ADMIN`, `providers.manage`, CSRF,
 a single-use session token, a confirmation checkbox, and before/after audit log
 entries.
+
+The customer-facing queue is `/admin/vtu` (`vtu.view` to read, `vtu.manage` to
+re-check, `vtu.refund` to refund): filter by service type, status, transaction
+or provider reference, customer (username/email/phone) and date range; counts
+per status head the page. Native wallet transfers are visible there through
+the cross-domain admin feed and in Admin → Wallets (both ledger legs), and
+customer wallet transfers appear in each customer's Transactions list.
