@@ -632,22 +632,55 @@ class SmmServiceAdminService {
             'warnings' => array());
     }
 
-    public function delete($public_id) {
-        $service = $this->find($public_id);
-        if (!$service) return array('ok' => false, 'error' => 'Service not found');
+    /**
+     * Permanently delete a panel service when no historical orders, drip-feeds,
+     * or subscriptions reference it. Accepts either a service row or its public_id.
+     */
+    public function delete($service_or_public_id) {
+        $service = is_object($service_or_public_id)
+            ? $service_or_public_id
+            : $this->find($service_or_public_id);
+        if (!$service || empty($service->id)) {
+            return array('ok' => false, 'error' => 'Service not found.');
+        }
         if ($service->status === 'ARCHIVED') {
             return array('ok' => false, 'error' => 'Cannot delete an archived service. Unarchive it first.');
         }
-        // Check for active orders using this service
-        $order_count = $this->ci->db->where('service_id', $service->id)->where('status !=', 'ARCHIVED')->count_all_results('orders');
-        if ($order_count > 0) {
-            return array('ok' => false, 'error' => 'Cannot delete service that has active orders. Archive or reassign orders first.');
+        foreach (array(
+            'orders'          => 'order',
+            'dripfeed_orders' => 'drip-feed',
+            'subscriptions'   => 'subscription',
+        ) as $hist_table => $label) {
+            if (!$this->ci->db->table_exists($hist_table)) continue;
+            if ($this->ci->db->where('service_id', (int)$service->id)->count_all_results($hist_table) > 0) {
+                return array(
+                    'ok'    => false,
+                    'error' => 'Cannot delete a service that has '.$label.' history. Archive or disable it instead.',
+                );
+            }
         }
         $before = get_object_vars($service);
-        $this->ci->db->where('id', $service->id)->delete('services');
-        $this->ci->db->where('service_id', $service->id)->delete('service_prices'); // remove pricing
-        $this->audit('service.deleted', $service, $before, null);
-        return array('ok' => true, 'before' => $before, 'service' => null, 'warnings' => array());
+        if (!$this->ci->db->trans_begin()) {
+            return array('ok' => false, 'error' => 'Could not start service deletion.');
+        }
+        try {
+            foreach (array('service_prices', 'user_service_prices', 'service_favorites') as $child_table) {
+                if (!$this->ci->db->table_exists($child_table)) continue;
+                if (!$this->ci->db->where('service_id', (int)$service->id)->delete($child_table)) {
+                    throw new RuntimeException('Child delete failed');
+                }
+            }
+            if (!$this->ci->db->where('id', (int)$service->id)->delete('services')
+                || $this->ci->db->trans_status() === false
+                || !$this->ci->db->trans_commit()) {
+                throw new RuntimeException('Service delete failed');
+            }
+        } catch (Throwable $e) {
+            $this->ci->db->trans_rollback();
+            return array('ok' => false, 'error' => 'Could not delete this service.');
+        }
+        // Return the deleted row object so Admin/Services::delete() can audit its ID.
+        return array('ok' => true, 'before' => $before, 'service' => $service, 'warnings' => array());
     }
 
     public function group_rates($service_id) {

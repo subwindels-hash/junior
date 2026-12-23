@@ -2656,4 +2656,28 @@ INSERT IGNORE INTO giftcard_payout_control (id, enabled) VALUES (1, 0);
 -- migration 066_standardvtu_services
 -- ---------------------------------------------------------------------
 
+-- ---------------------------------------------------------------------
+-- migration 067_provider_services_cascade
+-- ---------------------------------------------------------------------
+
+ALTER TABLE services DROP FOREIGN KEY fk_svc_provider;
+
+ALTER TABLE services ADD CONSTRAINT fk_svc_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE CASCADE;
+
+ALTER TABLE vtu_products DROP FOREIGN KEY fk_vprod_provider;
+
+ALTER TABLE vtu_products ADD CONSTRAINT fk_vprod_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE CASCADE;
+
+ALTER TABLE number_products DROP FOREIGN KEY fk_nprod_provider;
+
+ALTER TABLE number_products ADD CONSTRAINT fk_nprod_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE CASCADE;
+
+ALTER TABLE identity_products DROP FOREIGN KEY fk_idprod_provider;
+
+ALTER TABLE identity_products ADD CONSTRAINT fk_idprod_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE CASCADE;
+
+ALTER TABLE giftcard_products DROP FOREIGN KEY fk_gcprod_provider;
+
+ALTER TABLE giftcard_products ADD CONSTRAINT fk_gcprod_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE CASCADE;
+
 SET FOREIGN_KEY_CHECKS = 1;

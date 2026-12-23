@@ -149,6 +149,7 @@ $fmt_domain = function ($amt) use ($domain) {
           <th>Product</th>
           <th><?=$domain === 'vtu' ? 'Network' : ($domain === 'numbers' ? 'Country / service'
               : ($domain === 'giftcards' ? 'Brand' : 'ID type'))?></th>
+          <th>Provider</th>
           <th class="text-right">Price</th>
           <th class="text-right">Cost</th>
           <th class="text-right">Margin</th>
@@ -190,6 +191,15 @@ $fmt_domain = function ($amt) use ($domain) {
               <div class="text-xs muted">by <?=htmlspecialchars(strtolower((string)$r->lookup_field))?></div>
             <?php endif; ?>
           </td>
+          <td class="text-sm">
+            <?php if (CatalogueService::is_orphaned($domain, $r)): ?>
+              <span class="badge badge-danger">Orphaned</span>
+            <?php elseif (!empty($r->provider_name)): ?>
+              <?=htmlspecialchars((string)$r->provider_name)?>
+            <?php else: ?>
+              <span class="muted">Unassigned</span>
+            <?php endif; ?>
+          </td>
           <td class="text-right mono">
             <?php if ($variable): ?>
               <span class="muted text-xs">customer names it</span>
@@ -218,13 +228,18 @@ $fmt_domain = function ($amt) use ($domain) {
             <?php endif; ?>
           </td>
           <?php if ($can_price): ?>
-          <td class="text-right">
-            <form method="post" action="<?=site_url('admin/catalogue/'.$domain.'/'.$r->public_id.'/status')?>">
+          <td class="text-right" style="white-space:nowrap">
+            <form method="post" action="<?=site_url('admin/catalogue/'.$domain.'/'.$r->public_id.'/status')?>" style="display:inline">
               <?=$csrf()?>
               <input type="hidden" name="is_active" value="<?=$r->is_active ? '0' : '1'?>">
               <button class="btn btn-ghost btn-sm" type="submit">
                 <?=$r->is_active ? 'Take off sale' : 'Put on sale'?>
               </button>
+            </form>
+            <form method="post" action="<?=site_url('admin/catalogue/'.$domain.'/'.$r->public_id.'/delete')?>" style="display:inline"
+                  data-confirm="Permanently delete &quot;<?=htmlspecialchars((string)$row_name)?>&quot;? Products with order history cannot be deleted and must be taken off sale instead.">
+              <?=$csrf()?>
+              <button class="btn btn-danger btn-sm" type="submit">Delete</button>
             </form>
           </td>
           <?php endif; ?>

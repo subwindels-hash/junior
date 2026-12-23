@@ -49,8 +49,11 @@ class Identity_product_model extends MY_Model {
      */
     public function admin_search(array $filters, $limit = 25, $offset = 0){
         $this->admin_filters($filters);
-        return $this->db->order_by('sorting','ASC')->order_by('name','ASC')
-                        ->limit($limit, $offset)->get()->result();
+        return $this->db
+            ->select('identity_products.*, providers.name AS provider_name', false)
+            ->join('providers', 'providers.id = identity_products.provider_id', 'left')
+            ->order_by('identity_products.sorting','ASC')->order_by('identity_products.name','ASC')
+            ->limit($limit, $offset)->get()->result();
     }
 
     public function admin_count(array $filters){

@@ -121,6 +121,10 @@ $has = function ($permission) use ($permissions) {
                         ? ' '.number_format((int)$linked_panel_services).' linked panel service'
                           .((int)$linked_panel_services === 1 ? ' will also be permanently deleted.' : 's will also be permanently deleted.')
                         : '')
+                    .(!empty($linked_catalogue_products)
+                        ? ' '.number_format((int)$linked_catalogue_products).' linked catalogue product'
+                          .((int)$linked_catalogue_products === 1 ? ' will also be permanently deleted.' : 's will also be permanently deleted.')
+                        : '')
                     .((int)$linked_orders > 0
                         ? ' '.number_format((int)$linked_orders).' past order'
                           .((int)$linked_orders === 1 ? ' keeps' : 's keep')

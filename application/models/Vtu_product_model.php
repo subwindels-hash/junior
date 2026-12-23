@@ -55,8 +55,10 @@ class Vtu_product_model extends MY_Model {
         $this->admin_filters($filters);
         return $this->db
             ->select('vtu_products.*, vtu_networks.name AS network_name,
-                      vtu_networks.code AS network_code', false)
+                      vtu_networks.code AS network_code,
+                      providers.name AS provider_name', false)
             ->join('vtu_networks', 'vtu_networks.id = vtu_products.network_id', 'left')
+            ->join('providers', 'providers.id = vtu_products.provider_id', 'left')
             ->order_by('vtu_products.service_type','ASC')
             ->order_by('vtu_products.sorting','ASC')
             ->order_by('vtu_products.name','ASC')

@@ -50,7 +50,14 @@ $csrf_hash = $this->security->get_csrf_hash();
       <tr>
         <td><div class="font-medium"><?=htmlspecialchars($service->name)?></div><div class="mono text-xs muted"><?=htmlspecialchars($service->public_id)?> · <?=htmlspecialchars($service->service_type)?></div></td>
         <td><?=htmlspecialchars($service->category_name ?? '—')?></td>
-        <td><div><?=htmlspecialchars($service->provider_name ?? 'Manual')?></div><?php if ($service->provider_service_id): ?><div class="mono text-xs muted">#<?=htmlspecialchars($service->provider_service_id)?></div><?php endif; ?></td>
+        <td>
+          <?php if (empty($service->provider_id) && !empty($service->provider_service_id)): ?>
+            <div><span class="badge badge-danger">Orphaned</span></div>
+          <?php else: ?>
+            <div><?=htmlspecialchars($service->provider_name ?? 'Manual')?></div>
+          <?php endif; ?>
+          <?php if ($service->provider_service_id): ?><div class="mono text-xs muted">#<?=htmlspecialchars($service->provider_service_id)?></div><?php endif; ?>
+        </td>
         <td class="mono"><?=htmlspecialchars($service->rate)?></td>
         <td class="mono text-xs"><?=number_format((int)$service->min_quantity)?>–<?=number_format((int)$service->max_quantity)?></td>
         <td><span class="badge <?=$status_class?>"><?=htmlspecialchars($service->status)?></span><?php if ((int)$service->auto_price_sync): ?><div class="text-xs muted mt-1">auto-price</div><?php endif; ?></td>

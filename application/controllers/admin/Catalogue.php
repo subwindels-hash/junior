@@ -74,9 +74,15 @@ class Catalogue extends Admin_Controller {
         $product = $this->catalogueservice->find($domain, $public_id);
         if (!$product) show_404();
 
+        $provider_name = null;
+        if (!empty($product->provider_id)) {
+            $prov = $this->Provider_model->find_by_id((int)$product->provider_id);
+            $provider_name = $prov ? $prov->name : null;
+        }
         $this->render($domain, 'admin/catalogue/edit', $this->display_name($product), array(
-            'product' => $product,
-            'options' => $this->catalogueservice->options($domain),
+            'product'       => $product,
+            'provider_name' => $provider_name,
+            'options'       => $this->catalogueservice->options($domain),
         ));
     }
 
@@ -133,6 +139,20 @@ class Catalogue extends Admin_Controller {
             ? '"'.$this->display_name($product).'" is now on sale.'
             : '"'.$this->display_name($product).'" has been taken off sale.');
         redirect('admin/catalogue/'.$domain.'/'.$product->public_id);
+    }
+
+    /** POST /admin/catalogue/:domain/:id/delete — remove an unused catalogue row. */
+    public function delete($domain, $public_id) {
+        $product = $this->guard($domain, $public_id);
+
+        $res = $this->catalogueservice->delete($domain, $product);
+        if (empty($res['ok'])) {
+            return $this->fail($domain, $res['error'], $product);
+        }
+
+        $this->audit('catalogue.deleted', $domain, $res['product'], $res['before'], null);
+        $this->flash($res, 'Product "'.$this->display_name($product).'" deleted.');
+        redirect('admin/catalogue/'.$domain);
     }
 
     /* ----------------------------- helpers ----------------------------- */

@@ -251,7 +251,7 @@ class AdminPanelTest extends TestCase
             'Payments.php' => array('approve','reject'),
             'Tickets.php'  => array('reply','assign','status','priority','message_reply'),
             // Catalogue changes a price, which is money by another name.
-            'Catalogue.php'=> array('create','update','status'),
+            'Catalogue.php'=> array('create','update','status','delete'),
             // Users suspends accounts, grants roles, adjusts balances, starts
             // an explicitly guarded read-only support session, and resets
             // credentials (reset only — a PIN or password can never be read).
