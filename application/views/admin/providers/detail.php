@@ -28,6 +28,9 @@ $has = function ($permission) use ($permissions) {
         ?>
         <span class="badge <?=$hcls?> badge-dot" style="align-self:flex-start"><?=htmlspecialchars($h ?: 'UNKNOWN')?></span>
       </div>
+      <?php if (strtoupper((string)$p->api_type) === 'STANDARDVTU_NG'): ?>
+      <p><a class="btn btn-ghost btn-sm" href="<?=site_url('admin/standardvtu')?>">StandardVTU services (PINs, SMS, SMM, betting, cards, transfer)</a></p>
+      <?php endif; ?>
       <?php if (stripos((string)$p->api_url, 'app.bestdatanig.com.ng') !== false): ?>
       <p class="hint text-xs muted mt-3 mb-0">
         This is the Bestdatanig <strong>website</strong>, not its API. The BESTDATA
