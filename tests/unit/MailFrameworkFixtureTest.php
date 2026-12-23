@@ -62,6 +62,10 @@ class MailFrameworkFixtureTest extends TestCase
         if (!class_exists('ZipArchive')) {
             $this->markTestSkipped('ZipArchive is unavailable in this PHP build');
         }
+        // Gitignored build artifact: CI builds it before running the suite.
+        if (!is_file(self::$root.'/application-deployment.zip')) {
+            $this->markTestSkipped('application-deployment.zip is not built; run: bash tools/build_deployment_package.sh');
+        }
         $zip = new ZipArchive();
         $this->assertTrue($zip->open(self::$root.'/application-deployment.zip') === true);
         $shipped = $zip->getFromName('system/libraries/Email.php');

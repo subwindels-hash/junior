@@ -157,8 +157,9 @@ elseif ($svc) $selected = $svc->public_id;
           'wallet' => $wallet, 'size' => 'sm', 'label' => 'Wallet balance', 'badge' => true, 'hint' => true,
       )); ?>
       <?php
-        $this->load->library('LedgerService');
-        $has_wallet_funds = $this->ledgerservice->covers($wallet, '0.01');
+        $ci = &get_instance(); // $this in a view cannot see a library loaded here
+        $ci->load->library('LedgerService');
+        $has_wallet_funds = $ci->ledgerservice->covers($wallet, '0.01');
       ?>
       <?php if (!$has_wallet_funds): ?>
         <div class="alert alert-warning mt-3 mb-0">Your wallet is empty. Add funds before placing an order.</div>

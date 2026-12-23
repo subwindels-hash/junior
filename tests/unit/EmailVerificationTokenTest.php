@@ -257,6 +257,9 @@ class VerificationHarness
     public $session;
     public $input;
     public $inner;
+    public $signedtoken;
+    public $encryptionservice;
+    public $totp;
 
     public function __construct()
     {

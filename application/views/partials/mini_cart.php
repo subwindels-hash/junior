@@ -5,9 +5,12 @@ $mini_user = $current_user ?? null;
 $mini_view = null;
 $mini_error = false;
 try {
-    $this->load->library('CartService');
+    // A library loaded from inside a view is attached to the controller, not
+    // to the view's own $this, so it has to be reached through the instance.
+    $ci = &get_instance();
+    $ci->load->library('CartService');
     $mini_view = $mini_user && !empty($mini_user->id)
-        ? $this->cartservice->staff_view((int)$mini_user->id) : $this->cartservice->guest_view();
+        ? $ci->cartservice->staff_view((int)$mini_user->id) : $ci->cartservice->guest_view();
 } catch (Throwable $e) {
     $mini_error = true;
     log_message('error', 'Mini-cart could not be loaded.');

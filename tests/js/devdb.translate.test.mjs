@@ -29,6 +29,17 @@ assert.equal(fulltextLiteral[0], "SELECT 'MATCH(name) AGAINST (value)' AS note")
 // asks COUNT(*) for one table precisely so a dropped table answers 0; ignoring
 // the filter made every table "exist" and defeated self-healing migrations.
 const tables = ['coupons', 'coupon_redemptions', 'users'];
+// COUNT probes must answer under the caller's alias and honour name filters,
+// or every migration's "does this already exist?" guard reads false.
+{
+  const q = "SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE COLUMN_NAME = 'Email'";
+  if (infoschema.countAlias(q) !== 'n') throw new Error('COUNT alias lost');
+  if (infoschema.countAlias('SELECT COUNT(*) FROM information_schema.TABLES') !== 'COUNT(*)') throw new Error('bare COUNT name');
+  if (infoschema.countAlias('SELECT TABLE_NAME FROM information_schema.TABLES') !== null) throw new Error('not a COUNT');
+  const kept = infoschema.namesMatching(q, 'COLUMN_NAME', ['id', 'email']);
+  if (kept.join() !== 'email') throw new Error('name filter ignored');
+}
+
 const probe = (sql) => infoschema.tablesMatching(sql, tables, 'marvysocials');
 
 assert.deepEqual(
