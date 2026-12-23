@@ -70,8 +70,10 @@ class Giftcard_product_model extends MY_Model {
         return $this->db
             ->select('giftcard_products.*, giftcard_brands.name AS brand_name,
                       giftcard_brands.code AS brand_code,
-                      giftcard_brands.is_active AS brand_active', false)
+                      giftcard_brands.is_active AS brand_active,
+                      providers.name AS provider_name', false)
             ->join('giftcard_brands', 'giftcard_brands.id = giftcard_products.brand_id', 'left')
+            ->join('providers', 'providers.id = giftcard_products.provider_id', 'left')
             ->order_by('giftcard_products.sorting','ASC')
             ->order_by('giftcard_products.name','ASC')
             ->limit($limit, $offset)

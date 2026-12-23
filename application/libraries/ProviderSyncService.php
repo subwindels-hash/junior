@@ -1034,12 +1034,14 @@ class ProviderSyncService {
      *
      *   - **Gone:** the provider row, its synced catalogue (provider_services),
      *     its panel services (`services` rows linked via `provider_id`, plus
-     *     their dependent pricing/favorite rows), its sync/health logs, its
-     *     provider_orders mapping rows and its provider_transactions ledger.
+     *     their dependent pricing/favorite rows), its provider-owned catalogue
+     *     products (`vtu_products`, `number_products`, `identity_products`,
+     *     `giftcard_products` where `provider_id = $id`), its sync/health logs,
+     *     its provider_orders mapping rows and its provider_transactions ledger.
      *     Nothing is left orphaned.
      *   - **Kept, unlinked:** past orders (and refills, cancellation requests,
-     *     subscriptions, service transactions, and non-SMM catalogue rows) stay
-     *     intact with `provider_id` set to NULL.
+     *     subscriptions, service transactions) and seeded/manual products
+     *     (`provider_id IS NULL`) stay intact.
      *   - **Protected:** if any of this provider's `services` rows is already
      *     referenced by `orders`, `dripfeed_orders`, or `subscriptions`, the
      *     entire delete rolls back with an actionable error so historical
@@ -1081,7 +1083,7 @@ class ProviderSyncService {
                         && $this->ci->db->where('provider_id', $id)->where('service_domain', 'NUMBER')
                             ->count_all_results('service_transactions') > 0))) {
                 $this->ci->db->trans_rollback();
-                return array('ok' => false, 'error' => 'This HeroSMS provider has catalogue rows or number history. Deactivate its number products instead of deleting it.');
+                return array('ok' => false, 'error' => 'This HeroSMS provider has catalogue rows or number history. Deactivate or delete its number products in Admin > Catalogue before deleting it.');
             }
             if ($this->ci->db->table_exists('giftcard_sales')
                 && $this->ci->db->where('provider_id', $id)->count_all_results('giftcard_sales') > 0) {
@@ -1114,25 +1116,38 @@ class ProviderSyncService {
                 }
             }
 
+            $catalogue_tables = array('vtu_products', 'number_products', 'identity_products', 'giftcard_products');
+            $catalogue_count = 0;
+            foreach ($catalogue_tables as $ct) {
+                if (!$this->ci->db->table_exists($ct)) continue;
+                $catalogue_count += (int)$this->ci->db->where('provider_id', $id)->count_all_results($ct);
+            }
+
             $counts = array(
-                'synced_services' => $this->ci->db->table_exists('provider_services')
+                'synced_services'    => $this->ci->db->table_exists('provider_services')
                     ? (int)$this->ci->db->where('provider_id', $id)->count_all_results('provider_services') : 0,
-                'panel_services'  => count($service_ids),
-                'orders'          => $this->ci->db->table_exists('orders')
+                'panel_services'     => count($service_ids),
+                'catalogue_products' => $catalogue_count,
+                'orders'             => $this->ci->db->table_exists('orders')
                     ? (int)$this->ci->db->where('provider_id', $id)->count_all_results('orders') : 0,
             );
-            // Mirrors and linked panel services are removed; customer history
-            // and non-SMM catalogue rows stay intact with provider_id unlinked.
+            // Mirrors, linked panel services, and provider-owned catalogue
+            // products are removed; customer history stays intact with provider_id unlinked.
             foreach (array('provider_services', 'provider_sync_logs', 'provider_health_logs',
                            'provider_orders', 'provider_transactions') as $table) {
                 if (!$this->ci->db->table_exists($table)) continue;
                 if (!$this->ci->db->where('provider_id', $id)->delete($table)) throw new RuntimeException('Delete failed');
             }
-            foreach (array('orders', 'refills', 'cancellation_requests', 'subscriptions', 'service_transactions',
-                           'vtu_products', 'number_products', 'identity_products', 'giftcard_products') as $table) {
+            foreach (array('orders', 'refills', 'cancellation_requests', 'subscriptions', 'service_transactions') as $table) {
                 if (!$this->ci->db->table_exists($table)) continue;
                 if (!$this->ci->db->where('provider_id', $id)->update($table, array('provider_id' => null))) {
                     throw new RuntimeException('Unlink failed');
+                }
+            }
+            foreach ($catalogue_tables as $ct) {
+                if (!$this->ci->db->table_exists($ct)) continue;
+                if (!$this->ci->db->where('provider_id', $id)->delete($ct)) {
+                    throw new RuntimeException('Catalogue product delete failed');
                 }
             }
             // Clear service-level child rows explicitly so engines without FK

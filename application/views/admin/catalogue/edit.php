@@ -37,13 +37,21 @@ $fmt_domain = function ($amt) use ($domain) {
     </p>
   </div>
   <?php if ($can_price): ?>
-  <form method="post" action="<?=site_url('admin/catalogue/'.$domain.'/'.$product->public_id.'/status')?>">
-    <?=$csrf()?>
-    <input type="hidden" name="is_active" value="<?=$product->is_active ? '0' : '1'?>">
-    <button class="btn <?=$product->is_active ? 'btn-secondary' : 'btn-primary'?>" type="submit">
-      <?=$product->is_active ? 'Take off sale' : 'Put on sale'?>
-    </button>
-  </form>
+  <?php $product_label = (string)((isset($product->name) && (string)$product->name !== '') ? $product->name : ($product->service_name ?? $product->code)); ?>
+  <div class="row" style="gap:.5rem;flex-wrap:wrap">
+    <form method="post" action="<?=site_url('admin/catalogue/'.$domain.'/'.$product->public_id.'/status')?>">
+      <?=$csrf()?>
+      <input type="hidden" name="is_active" value="<?=$product->is_active ? '0' : '1'?>">
+      <button class="btn <?=$product->is_active ? 'btn-secondary' : 'btn-primary'?>" type="submit">
+        <?=$product->is_active ? 'Take off sale' : 'Put on sale'?>
+      </button>
+    </form>
+    <form method="post" action="<?=site_url('admin/catalogue/'.$domain.'/'.$product->public_id.'/delete')?>"
+          data-confirm="Permanently delete &quot;<?=htmlspecialchars($product_label)?>&quot;? Products with order history cannot be deleted and must be taken off sale instead.">
+      <?=$csrf()?>
+      <button class="btn btn-danger" type="submit">Delete</button>
+    </form>
+  </div>
   <?php endif; ?>
 </div>
 
@@ -80,6 +88,15 @@ $fmt_domain = function ($amt) use ($domain) {
             <?php endif; ?>
           </td></tr>
         <?php endif; ?>
+        <tr><th>Provider</th><td>
+          <?php if (CatalogueService::is_orphaned($domain, $product)): ?>
+            <span class="badge badge-danger">Orphaned</span>
+          <?php elseif (!empty($provider_name)): ?>
+            <?=htmlspecialchars((string)$provider_name)?>
+          <?php else: ?>
+            <span class="muted">Unassigned</span>
+          <?php endif; ?>
+        </td></tr>
         <tr><th>Sort order</th><td class="mono"><?=(int)$product->sorting?></td></tr>
         <tr><th>Last changed</th><td class="text-xs muted"><?=htmlspecialchars((string)$product->updated_at)?></td></tr>
       </tbody>

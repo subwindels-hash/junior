@@ -53,9 +53,11 @@ class Number_product_model extends MY_Model {
             ->select('number_products.*, number_countries.name AS country_name,
                       number_countries.code AS country_code,
                       number_services.name AS service_name,
-                      number_services.code AS service_code', false)
+                      number_services.code AS service_code,
+                      providers.name AS provider_name', false)
             ->join('number_countries', 'number_countries.id = number_products.country_id', 'left')
             ->join('number_services', 'number_services.id = number_products.service_id', 'left')
+            ->join('providers', 'providers.id = number_products.provider_id', 'left')
             ->order_by('number_products.sorting','ASC')
             ->order_by('number_products.code','ASC')
             ->limit($limit, $offset)

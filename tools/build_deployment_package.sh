@@ -187,6 +187,7 @@ copy database/upgrade-063-shipment-progress.sql
 copy database/upgrade-064-listing-soft-deletion.sql
 copy database/upgrade-065-giftcard-payout-control.sql
 copy database/upgrade-066-standardvtu-services.sql
+copy database/upgrade-067-provider-services-cascade.sql
 copy database/upgrade-branding-windels-social-panel.sql
 copy database/schema_verification.php
 copy database/README.md
@@ -407,6 +408,7 @@ EXISTING INSTALLATION UPDATE
          063     -> database/upgrade-064-listing-soft-deletion.sql -> 064
          064     -> database/upgrade-065-giftcard-payout-control.sql -> 065
          065     -> database/upgrade-066-standardvtu-services.sql -> 066
+         066     -> database/upgrade-067-provider-services-cascade.sql -> 067
       Check the result after each step; out-of-sequence scripts do nothing.
       Older versions need every missing migration through 044 first. The 042
       repair does not replace intervening migrations. Optionally apply

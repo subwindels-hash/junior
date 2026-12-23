@@ -214,6 +214,102 @@ class CatalogueService {
                      'product' => $model->find_by_id($product->id));
     }
 
+    /**
+     * Permanently delete a catalogue product when no historical purchases or
+     * marketplace listings reference it. Returns the deleted row snapshot for
+     * auditing.
+     */
+    public function delete($domain, $product) {
+        if (!self::is_domain($domain)) return $this->err('Unknown catalogue', 'NO_DOMAIN');
+        if (!$product || empty($product->id)) return $this->err('Product not found.', 'NOT_FOUND');
+
+        $id = (int)$product->id;
+        $table_map = array(
+            'vtu'       => array('table' => 'vtu_products',      'history' => array(array('vtu_transactions', 'product_id', 'VTU transaction'))),
+            'numbers'   => array('table' => 'number_products',   'history' => array(array('virtual_numbers', 'product_id', 'number rental'))),
+            'identity'  => array('table' => 'identity_products', 'history' => array(array('identity_checks', 'product_id', 'identity check'))),
+            'giftcards' => array('table' => 'giftcard_products', 'history' => array(
+                array('giftcard_orders', 'product_id', 'gift card order'),
+                array('marketplace_listings', 'giftcard_product_id', 'marketplace listing'),
+            )),
+        );
+        $meta = $table_map[$domain];
+        foreach ($meta['history'] as $h) {
+            list($hist_table, $col, $label) = $h;
+            if (!$this->ci->db->table_exists($hist_table)) continue;
+            if ($this->ci->db->where($col, $id)->count_all_results($hist_table) > 0) {
+                return $this->err(
+                    'Cannot delete a product that has '.$label.' history. Take it off sale instead.',
+                    'HAS_HISTORY'
+                );
+            }
+        }
+
+        $before = $this->snapshot($product);
+        if (!$this->ci->db->trans_begin()) {
+            return $this->err('Could not start product deletion.', 'DB_ERROR');
+        }
+        try {
+            if (!$this->ci->db->where('id', $id)->delete($meta['table'])
+                || $this->ci->db->trans_status() === false
+                || !$this->ci->db->trans_commit()) {
+                throw new RuntimeException('Product delete failed');
+            }
+        } catch (Throwable $e) {
+            $this->ci->db->trans_rollback();
+            return $this->err('Could not delete this product.', 'DB_ERROR');
+        }
+        return array('ok' => true, 'warnings' => array(), 'before' => $before, 'product' => $product);
+    }
+
+    /** Starter product codes seeded with provider_id NULL (not shipped in prod zips). */
+    public static function seeded_vtu_codes() {
+        return array(
+            'MTN-500MB', 'MTN-1GB', 'GLO-1GB', 'AIRTEL-1GB', '9MOBILE-1GB',
+            'DSTV-PADI', 'DSTV-COMPACT', 'GOTV-SMALLIE', 'STARTIMES-BASIC',
+            'WAEC-PIN', 'NECO-PIN', 'JAMB-PIN', 'NABTEB-PIN',
+            'MTN-RPIN-50', 'MTN-RPIN-100', 'MTN-RPIN-200', 'MTN-RPIN-300', 'MTN-RPIN-500', 'MTN-RPIN-1000',
+            'GLO-RPIN-50', 'GLO-RPIN-100', 'GLO-RPIN-200', 'GLO-RPIN-300', 'GLO-RPIN-500', 'GLO-RPIN-1000',
+            'AIRTEL-RPIN-50', 'AIRTEL-RPIN-100', 'AIRTEL-RPIN-200', 'AIRTEL-RPIN-300', 'AIRTEL-RPIN-500', 'AIRTEL-RPIN-1000',
+            '9MOBILE-RPIN-50', '9MOBILE-RPIN-100', '9MOBILE-RPIN-200', '9MOBILE-RPIN-300', '9MOBILE-RPIN-500', '9MOBILE-RPIN-1000',
+            'MTN-DPIN-1GB', 'GLO-DPIN-1GB', 'AIRTEL-DPIN-1GB', '9MOBILE-DPIN-1GB',
+            'BULK-SMS-STD',
+            'SVT-IG-FOLLOWERS', 'SVT-IG-LIKES', 'SVT-IG-VIEWS', 'SVT-IG-SUBSCRIBERS',
+            'SVT-FB-FOLLOWERS', 'SVT-FB-LIKES', 'SVT-FB-VIEWS', 'SVT-FB-SUBSCRIBERS',
+            'SVT-YT-FOLLOWERS', 'SVT-YT-LIKES', 'SVT-YT-VIEWS', 'SVT-YT-SUBSCRIBERS',
+            'SVT-TT-FOLLOWERS', 'SVT-TT-LIKES', 'SVT-TT-VIEWS', 'SVT-TT-SUBSCRIBERS',
+            'BET9JA-FUND', 'SPORTYBET-FUND', '1XBET-FUND', 'BETWAY-FUND',
+            'VCARD-USD-NEW', 'VCARD-NGN-NEW',
+        );
+    }
+
+    /** Starter identity product codes seeded with provider_id NULL. */
+    public static function seeded_identity_codes() {
+        return array('NIN_BASIC', 'BVN_BASIC', 'NIN_PHONE');
+    }
+
+    /**
+     * True when a non-starter product still carries vendor metadata after its
+     * provider link was cleared (for example by a delete before migration 067).
+     */
+    public static function is_orphaned($domain, $product) {
+        if (!$product || !empty($product->provider_id)) return false;
+        $code = isset($product->code) ? (string)$product->code : '';
+        if ($domain === 'numbers') {
+            return !empty($product->provider_country) || !empty($product->provider_product);
+        }
+        if ($domain === 'giftcards') {
+            return !empty($product->provider_product_id);
+        }
+        if ($domain === 'vtu') {
+            return !empty($product->provider_code) && !in_array($code, self::seeded_vtu_codes(), true);
+        }
+        if ($domain === 'identity') {
+            return !empty($product->provider_code) && !in_array($code, self::seeded_identity_codes(), true);
+        }
+        return false;
+    }
+
     /* --------------------------- domain rules --------------------------- */
 
     /**

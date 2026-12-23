@@ -41,7 +41,7 @@ class Providers extends Admin_Controller {
         $counts = array();
         if ($providers) {
             $ids = array_map(function($p){ return $p->id; }, $providers);
-            foreach (array('provider_services', 'vtu_products', 'number_products') as $table) {
+            foreach (array('provider_services', 'vtu_products', 'number_products', 'identity_products', 'giftcard_products') as $table) {
                 if (!$this->db->table_exists($table)) continue;
                 $rows = $this->db
                     ->select('provider_id, COUNT(*) AS c', false)
@@ -126,10 +126,14 @@ class Providers extends Admin_Controller {
             'total'        => $total,
             // Spelled out on screen before the delete button is pressed: what
             // goes with the provider and what stays behind.
-            'linked_panel_services' => (int)$this->db
-                ->where('provider_id', $provider->id)->count_all_results('services'),
-            'linked_orders' => (int)$this->db
-                ->where('provider_id', $provider->id)->count_all_results('orders'),
+            'linked_panel_services' => $this->db->table_exists('services')
+                ? (int)$this->db->where('provider_id', $provider->id)->count_all_results('services') : 0,
+            'linked_catalogue_products' => array_sum(array_map(function ($table) use ($provider) {
+                return $this->db->table_exists($table)
+                    ? (int)$this->db->where('provider_id', $provider->id)->count_all_results($table) : 0;
+            }, array('vtu_products', 'number_products', 'identity_products', 'giftcard_products'))),
+            'linked_orders' => $this->db->table_exists('orders')
+                ? (int)$this->db->where('provider_id', $provider->id)->count_all_results('orders') : 0,
         ));
     }
 
@@ -361,6 +365,10 @@ class Providers extends Admin_Controller {
         if ($counts['panel_services'] > 0) {
             $msg .= ' '.$counts['panel_services'].' panel service'
                 .($counts['panel_services'] === 1 ? ' was' : 's were').' deleted.';
+        }
+        if (!empty($counts['catalogue_products'])) {
+            $msg .= ' '.$counts['catalogue_products'].' catalogue product'
+                .($counts['catalogue_products'] === 1 ? ' was' : 's were').' deleted.';
         }
         if ($counts['orders'] > 0) {
             $msg .= ' '.$counts['orders'].' past order'.($counts['orders'] === 1 ? ' keeps' : 's keep')

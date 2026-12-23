@@ -350,6 +350,7 @@ $route['admin/catalogue'] = 'admin/catalogue/index';
 $route['admin/catalogue/(:any)/create'] = 'admin/catalogue/create/$1';
 $route['admin/catalogue/(:any)/(:any)/update'] = 'admin/catalogue/update/$1/$2';
 $route['admin/catalogue/(:any)/(:any)/status'] = 'admin/catalogue/status/$1/$2';
+$route['admin/catalogue/(:any)/(:any)/delete'] = 'admin/catalogue/delete/$1/$2';
 $route['admin/catalogue/(:any)/(:any)'] = 'admin/catalogue/edit/$1/$2';
 $route['admin/catalogue/(:any)'] = 'admin/catalogue/domain/$1';
 // Customer-facing SMM services. Every named mutation must precede the
@@ -360,6 +361,7 @@ $route['admin/services/create'] = 'admin/services/create';
 $route['admin/services/provider-services'] = 'admin/services/provider_services';
 $route['admin/services/(:any)/update'] = 'admin/services/update/$1';
 $route['admin/services/(:any)/archive'] = 'admin/services/archive/$1';
+$route['admin/services/(:any)/delete'] = 'admin/services/delete/$1';
 $route['admin/services/(:any)/pricing/group/(:num)'] = 'admin/services/group_rate/$1/$2';
 $route['admin/services/(:any)/pricing/user'] = 'admin/services/user_rate/$1';
 $route['admin/services/(:any)'] = 'admin/services/edit/$1';

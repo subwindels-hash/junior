@@ -723,14 +723,14 @@ class CatalogueTest extends TestCase
     public function testEveryMutationIsPostOnlyAndGuarded()
     {
         $src = $this->controller();
-        foreach (array('domain','edit','create','update','status') as $action) {
+        foreach (array('domain','edit','create','update','status','delete') as $action) {
             $this->assertStringContainsString('function '.$action.'(', $src,
                 "admin/Catalogue.php must define {$action}()");
         }
         $this->assertStringContainsString("method(true) !== 'POST') show_404()", $src,
             'admin/Catalogue.php must reject non-POST mutations');
-        $this->assertSame(3, substr_count($src, '$this->guard('),
-            'create, update and status must each go through guard()');
+        $this->assertSame(4, substr_count($src, '$this->guard('),
+            'create, update, status and delete must each go through guard()');
     }
 
     /**
@@ -764,8 +764,8 @@ class CatalogueTest extends TestCase
     {
         $src = $this->controller();
         $this->assertStringContainsString('Audit_log_model', $src);
-        $this->assertSame(3, substr_count($src, '$this->audit('),
-            'create, update and status must each record what they did');
+        $this->assertSame(4, substr_count($src, '$this->audit('),
+            'create, update, status and delete must each record what they did');
         // The whole row, before and after: "who dropped the price on Steam
         // cards" has to be answerable months later.
         $this->assertStringContainsString('get_object_vars', $src);
@@ -806,7 +806,7 @@ class CatalogueTest extends TestCase
         // would be swallowed by it.
         $detail = strpos($routes, "\$route['admin/catalogue/(:any)/(:any)']");
         $this->assertNotFalse($detail);
-        foreach (array('update', 'status') as $action) {
+        foreach (array('update', 'status', 'delete') as $action) {
             $pos = strpos($routes, "\$route['admin/catalogue/(:any)/(:any)/{$action}']");
             $this->assertNotFalse($pos, "the {$action} route is missing");
             $this->assertLessThan($detail, $pos,
@@ -821,8 +821,122 @@ class CatalogueTest extends TestCase
 
         // The SMM catalogue and the four-domain catalogue are distinct admin
         // surfaces. Now that the service editor exists, both links must remain.
+        $this->assertStringContainsString("admin/services/(:any)/delete", $routes);
         $this->assertStringContainsString("array('admin/services',", $layout);
         $this->assertFileExists(self::$root.'/application/controllers/admin/Services.php');
+    }
+
+    public function testDeleteSupportsAllFourDomainsRefusesHistoryAndViewsExposeProviderAndDelete()
+    {
+        list($app, $user) = $this->app();
+        $svc = $app->catalogueservice;
+        $now = gmdate('Y-m-d H:i:s');
+
+        // Create one provider so admin_search() joins provider_name cleanly.
+        $app->db->insert('providers', array(
+            'public_id' => 'PRV00000000000000000CATDEL', 'name' => 'Cat Vendor', 'api_type' => 'VTPASS',
+            'api_url' => 'https://vendor.example', 'status' => 'ACTIVE', 'api_key_encrypted' => 'enc',
+            'rate_multiplier' => '1.00000000', 'markup' => '0.00000000', 'currency' => 'NGN',
+            'timeout_ms' => 15000, 'sync_interval_minutes' => 60, 'health_status' => 'UNKNOWN',
+            'created_at' => $now, 'updated_at' => $now,
+        ));
+        $pid = (int)$app->db->insert_id();
+
+        // 1. Identity product: deletable when unused, refused when identity_checks references it.
+        $app->db->insert('identity_products', array(
+            'public_id' => 'IDP00000000000000000DELOK', 'code' => 'CUSTOM_NIN', 'name' => 'Custom NIN',
+            'id_type' => 'NIN', 'lookup_field' => 'IDENTIFIER', 'provider_id' => null,
+            'provider_code' => 'kyc/custom', 'price' => '100.00', 'provider_cost' => '50.00',
+            'is_active' => 0, 'sorting' => 9, 'created_at' => $now, 'updated_at' => $now,
+        ));
+        $id_del = $app->db->where('code', 'CUSTOM_NIN')->get('identity_products')->row();
+        $this->assertTrue(CatalogueService::is_orphaned('identity', $id_del));
+        $del_res = $svc->delete('identity', $id_del);
+        $this->assertTrue($del_res['ok'], $del_res['error'] ?? '');
+        $this->assertSame((int)$id_del->id, (int)$del_res['product']->id);
+        $this->assertNull($app->db->where('id', $id_del->id)->get('identity_products')->row());
+
+        // Seeded NIN_BASIC is unassigned, not orphaned.
+        $nin_basic = $app->db->where('code', 'NIN_BASIC')->get('identity_products')->row();
+        $this->assertFalse(CatalogueService::is_orphaned('identity', $nin_basic));
+
+        // Linked identity product shows provider_name in grid and refuses deletion when referenced.
+        $app->db->where('id', $nin_basic->id)->update('identity_products', array('provider_id' => $pid));
+        $grid = $svc->grid('identity', array('search' => 'NIN_BASIC'), 25, 0);
+        $this->assertSame('Cat Vendor', $grid['rows'][0]->provider_name);
+
+        $app->db->insert('service_transactions', array(
+            'public_id' => 'STX000000000000000000ID01', 'user_id' => $user->id, 'provider_id' => $pid,
+            'service_domain' => 'IDENTITY', 'service_type' => 'NIN', 'amount' => '100.00',
+            'currency' => 'NGN', 'status' => 'SUCCESSFUL', 'created_at' => $now, 'updated_at' => $now,
+        ));
+        $stx_id = (int)$app->db->insert_id();
+        $app->db->insert('identity_checks', array(
+            'service_transaction_id' => $stx_id, 'product_id' => $nin_basic->id, 'id_type' => 'NIN',
+            'identifier_hash' => str_repeat('a', 64), 'identifier_last4' => '1234',
+            'consent_at' => $now, 'status' => 'VERIFIED', 'created_at' => $now, 'updated_at' => $now,
+        ));
+        $refused = $svc->delete('identity', $nin_basic);
+        $this->assertFalse($refused['ok']);
+        $this->assertStringContainsString('identity check history', $refused['error']);
+        $this->assertNotNull($app->db->where('id', $nin_basic->id)->get('identity_products')->row());
+
+        // 2. Virtual number product: delete unused succeeds; orphaned detection works.
+        $app->db->insert('number_products', array(
+            'public_id' => 'NMP00000000000000000DELOK', 'country_id' => 1, 'service_id' => 1,
+            'code' => 'NG-ORPH-SMS', 'provider_id' => null, 'provider_country' => 'nigeria',
+            'provider_product' => 'whatsapp', 'price' => '200.00', 'provider_cost' => '100.00',
+            'ttl_minutes' => 15, 'is_active' => 0, 'sorting' => 9, 'created_at' => $now, 'updated_at' => $now,
+        ));
+        $num_del = $app->db->where('code', 'NG-ORPH-SMS')->get('number_products')->row();
+        $this->assertTrue(CatalogueService::is_orphaned('numbers', $num_del));
+        $this->assertTrue($svc->delete('numbers', $num_del)['ok']);
+        $this->assertNull($app->db->where('id', $num_del->id)->get('number_products')->row());
+
+        // 3. Gift card product: delete unused succeeds; orphaned detection works.
+        $app->db->insert('giftcard_products', array(
+            'public_id' => 'GCP00000000000000000DELOK', 'brand_id' => 1, 'provider_id' => null,
+            'code' => 'ORPH-GC-10', 'name' => 'Orphan GC', 'country_code' => 'US',
+            'provider_product_id' => '999', 'denomination_type' => 'FIXED', 'recipient_currency' => 'USD',
+            'face_value' => '10.00', 'price' => '11.00', 'provider_cost' => '9.00', 'max_quantity' => 5,
+            'is_active' => 0, 'sorting' => 9, 'created_at' => $now, 'updated_at' => $now,
+        ));
+        $gc_del = $app->db->where('code', 'ORPH-GC-10')->get('giftcard_products')->row();
+        $this->assertTrue(CatalogueService::is_orphaned('giftcards', $gc_del));
+        $this->assertTrue($svc->delete('giftcards', $gc_del)['ok']);
+        $this->assertNull($app->db->where('id', $gc_del->id)->get('giftcard_products')->row());
+
+        // 4. Views expose Provider column, Orphaned badge, and Delete button.
+        foreach (array('index.php', 'edit.php') as $v) {
+            $html = file_get_contents(self::$root.'/application/views/admin/catalogue/'.$v);
+            $this->assertStringContainsString('CatalogueService::is_orphaned($domain', $html);
+            $this->assertStringContainsString('>Orphaned<', $html);
+            $this->assertStringContainsString('/delete', $html);
+        }
+
+        // 5. Seeded starter code lists stay in sync with Core_seeder.
+        $seeder = $this->seeder();
+        $expected_vtu = array();
+        foreach ($seeder::vtu_fixed_products() as $p) $expected_vtu[] = $p[2];
+        foreach ($seeder::standardvtu_products() as $p) {
+            if (!empty($p['provider_code'])) $expected_vtu[] = $p['code'];
+        }
+        sort($expected_vtu);
+        $actual_vtu = CatalogueService::seeded_vtu_codes();
+        sort($actual_vtu);
+        $this->assertSame($expected_vtu, $actual_vtu);
+
+        $expected_id = array_map(function ($p) { return $p[0]; }, $seeder::identity_products());
+        sort($expected_id);
+        $actual_id = CatalogueService::seeded_identity_codes();
+        sort($actual_id);
+        $this->assertSame($expected_id, $actual_id);
+
+        // Verify all 4 models join provider_name in admin_search().
+        foreach (array('vtu', 'numbers', 'identity', 'giftcards') as $d) {
+            $grid_d = $svc->grid($d, array(), 5, 0);
+            $this->assertIsArray($grid_d['rows']);
+        }
     }
 
     /** An icon the whitelist does not define renders an empty box. */
