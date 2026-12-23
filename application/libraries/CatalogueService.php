@@ -49,6 +49,12 @@ class CatalogueService {
     /** VTU types whose price is the customer's amount less a discount. */
     private static $variable_types = array('AIRTIME', 'ELECTRICITY');
 
+    /**
+     * VTU types where the customer picks an amount inside min_amount..max_amount
+     * and `price` holds the optional flat service fee (surcharge / creation fee).
+     */
+    private static $fee_range_types = array('BETTING', 'VIRTUAL_CARD');
+
     private $ci;
 
     public function __construct() {
@@ -225,18 +231,21 @@ class CatalogueService {
             $network_id = isset($fields['network_id']) ? (int)$fields['network_id']
                         : ($existing ? (int)$existing->network_id : 0);
 
-            if (in_array($type, self::$variable_types, true)) {
+            if (in_array($type, self::$variable_types, true)
+                || in_array($type, self::$fee_range_types, true)) {
                 // VtuService::variable_product() takes active_for(...)[0]: a
-                // second active row would quietly decide the discount and the
+                // second active row would quietly decide the discount/fee and
                 // amount limits for every purchase on this network.
                 $others = $this->ci->Vtu_product_model->other_active($network_id, $type, $id);
                 if ($others) {
-                    return 'This network already has an active '.strtolower($type)
+                    return 'This network already has an active '.strtolower(str_replace('_', ' ', $type))
                         .' product ("'.$others[0]->name.'"). Switch that one off first —'
-                        .' only one variable-amount product per network can be live,'
+                        .' only one active row per network can be live,'
                         .' and the second would silently override its rates.';
                 }
-                return null; // price is per-purchase, not on the row
+                if (in_array($type, self::$variable_types, true)) {
+                    return null; // price is per-purchase, not on the row
+                }
             }
             if ($this->blank($fields, $existing, 'price')) {
                 return 'Set a price before switching this product on: the purchase'
@@ -401,6 +410,19 @@ class CatalogueService {
             if ($fields['min_amount'] === null || $fields['max_amount'] === null) {
                 $warnings[] = 'No amount limits set — customers may top up any amount'
                     .' their wallet covers.';
+            }
+        } elseif (in_array($type, self::$fee_range_types, true)) {
+            // Hybrid fee + range products: `price` holds the flat service fee
+            // (betting surcharge or virtual card creation fee; 0 is allowed),
+            // and the customer chooses an amount inside min_amount..max_amount.
+            $fields['discount_percent'] = '0.0000';
+            $fields['price']            = $this->money($in, 'price', $errors, 'Service fee');
+            $fields['face_value']       = null;
+            $fields['min_amount']       = $this->money($in, 'min_amount', $errors, 'Minimum');
+            $fields['max_amount']       = $this->money($in, 'max_amount', $errors, 'Maximum');
+            if ($fields['min_amount'] !== null && $fields['max_amount'] !== null
+                && bccomp($fields['min_amount'], $fields['max_amount'], 8) > 0) {
+                $errors[] = 'The minimum amount is above the maximum.';
             }
         } else {
             $fields['discount_percent'] = '0.0000';

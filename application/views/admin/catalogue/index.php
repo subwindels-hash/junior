@@ -27,7 +27,10 @@ $unpriced = 0;
 foreach ($rows as $r) { if ($r->price === null) $unpriced++; }
 
 $type_options = array(
-    'vtu'       => array('AIRTIME','DATA','CABLE','ELECTRICITY','EXAM_PIN'),
+    'vtu'       => array(
+        'AIRTIME','DATA','CABLE','ELECTRICITY','EXAM_PIN',
+        'RECHARGE_PIN','DATA_PIN','BULK_SMS','SMM','BETTING','VIRTUAL_CARD',
+    ),
     'identity'  => array('NIN','BVN'),
     'giftcards' => array('FIXED','RANGE'),
 );

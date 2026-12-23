@@ -274,6 +274,190 @@ class Core_seeder extends Seeder {
                 'sorting'       => $sort++,
             ));
         }
+
+        // Extended StandardVTU catalogue (all seeded inactive so operators
+        // confirm vendor pricing and enable each service deliberately).
+        foreach (self::standardvtu_networks() as $n) {
+            $ids[$n[0]] = $this->upsert('vtu_networks', array('code' => $n[0]), array(
+                'public_id'       => marvy_public_id(),
+                'name'            => $n[1],
+                'service_type'    => $n[2],
+                'msisdn_prefixes' => $n[3],
+                'is_active'       => 0,
+                'sorting'         => $sort++,
+            ));
+        }
+
+        foreach (self::standardvtu_products() as $p) {
+            $this->upsert('vtu_products', array(
+                'network_id'   => $ids[$p['network']],
+                'service_type' => $p['service_type'],
+                'code'         => $p['code'],
+            ), array(
+                'public_id'        => marvy_public_id(),
+                'provider_code'    => $p['provider_code'] ?? null,
+                'name'             => $p['name'],
+                'validity'         => $p['validity'] ?? null,
+                'face_value'       => $p['face_value'] ?? null,
+                'price'            => $p['price'] ?? null,
+                'provider_cost'    => $p['provider_cost'] ?? null,
+                'discount_percent' => $p['discount_percent'] ?? '0.0000',
+                'min_amount'       => $p['min_amount'] ?? null,
+                'max_amount'       => $p['max_amount'] ?? null,
+                'is_active'        => 0,
+                'sorting'          => $sort++,
+            ));
+        }
+    }
+
+    /**
+     * Additional VTU networks for StandardVTU's extended services and
+     * missing discos/exam body (IBEDC, KEDCO, NABTEB). Seeded inactive.
+     */
+    public static function standardvtu_networks() {
+        return array(
+            // Missing existing-type networks
+            array('IBEDC',        'Ibadan Electric',       'ELECTRICITY',  null),
+            array('KEDCO',        'Kano Electric',         'ELECTRICITY',  null),
+            array('NABTEB',       'NABTEB',                'EXAM_PIN',     null),
+            // Recharge card PINs
+            array('MTN-RPIN',     'MTN Recharge PIN',      'RECHARGE_PIN', null),
+            array('GLO-RPIN',     'Glo Recharge PIN',      'RECHARGE_PIN', null),
+            array('AIRTEL-RPIN',  'Airtel Recharge PIN',   'RECHARGE_PIN', null),
+            array('9MOBILE-RPIN', '9mobile Recharge PIN',  'RECHARGE_PIN', null),
+            // Data PINs / vouchers
+            array('MTN-DPIN',     'MTN Data PIN',          'DATA_PIN',     null),
+            array('GLO-DPIN',     'Glo Data PIN',          'DATA_PIN',     null),
+            array('AIRTEL-DPIN',  'Airtel Data PIN',       'DATA_PIN',     null),
+            array('9MOBILE-DPIN', '9mobile Data PIN',      'DATA_PIN',     null),
+            // Bulk SMS
+            array('BULK-SMS',     'Bulk SMS',              'BULK_SMS',     null),
+            // Social media marketing via VTU
+            array('SVT-IG',       'Instagram (SMM)',       'SMM',          null),
+            array('SVT-FB',       'Facebook (SMM)',        'SMM',          null),
+            array('SVT-YT',       'YouTube (SMM)',         'SMM',          null),
+            array('SVT-TT',       'TikTok (SMM)',          'SMM',          null),
+            // Betting wallet funding
+            array('BET9JA',       'Bet9ja',                'BETTING',      null),
+            array('SPORTYBET',    'SportyBet',             'BETTING',      null),
+            array('1XBET',        '1xBet',                 'BETTING',      null),
+            array('BETWAY',       'Betway',                'BETTING',      null),
+            // Virtual cards
+            array('VCARD-USD',    'USD Virtual Card',      'VIRTUAL_CARD', null),
+            array('VCARD-NGN',    'NGN Virtual Card',      'VIRTUAL_CARD', null),
+        );
+    }
+
+    /**
+     * Starter product rows for StandardVTU's extended services and missing
+     * discos/NABTEB. Every row is seeded inactive so admins price and enable
+     * deliberately under Admin -> Catalogue.
+     */
+    public static function standardvtu_products() {
+        $rows = array(
+            array('network' => 'IBEDC', 'service_type' => 'ELECTRICITY', 'code' => 'IBEDC-ELECTRICITY',
+                  'name' => 'Ibadan Electric Units', 'discount_percent' => '1.0000',
+                  'min_amount' => '500.00000000', 'max_amount' => '100000.00000000'),
+            array('network' => 'KEDCO', 'service_type' => 'ELECTRICITY', 'code' => 'KEDCO-ELECTRICITY',
+                  'name' => 'Kano Electric Units', 'discount_percent' => '1.0000',
+                  'min_amount' => '500.00000000', 'max_amount' => '100000.00000000'),
+            array('network' => 'NABTEB', 'service_type' => 'EXAM_PIN', 'code' => 'NABTEB-PIN',
+                  'provider_code' => 'nabteb', 'name' => 'NABTEB Result Checker PIN',
+                  'face_value' => '2000.00000000', 'price' => '2000.00000000', 'provider_cost' => '2000.00000000'),
+        );
+
+        foreach (array('MTN-RPIN' => 'MTN', 'GLO-RPIN' => 'Glo', 'AIRTEL-RPIN' => 'Airtel', '9MOBILE-RPIN' => '9mobile') as $net => $label) {
+            foreach (array(50, 100, 200, 300, 500, 1000) as $face) {
+                $money = number_format($face, 8, '.', '');
+                $rows[] = array(
+                    'network'       => $net,
+                    'service_type'  => 'RECHARGE_PIN',
+                    'code'          => $net.'-'.$face,
+                    'provider_code' => (string)$face,
+                    'name'          => $label.' ₦'.$face.' Recharge PIN',
+                    'face_value'    => $money,
+                    'price'         => $money,
+                    'provider_cost' => $money,
+                );
+            }
+        }
+
+        $dpin_starters = array(
+            array('MTN-DPIN',     'MTN-DPIN-1GB',     'mtn-1gb',     'MTN 1GB Data PIN',     '700.00000000'),
+            array('GLO-DPIN',     'GLO-DPIN-1GB',     'glo-1gb',     'Glo 1GB Data PIN',     '550.00000000'),
+            array('AIRTEL-DPIN',  'AIRTEL-DPIN-1GB',  'airtel-1gb',  'Airtel 1GB Data PIN',  '650.00000000'),
+            array('9MOBILE-DPIN', '9MOBILE-DPIN-1GB', '9mobile-1gb', '9mobile 1GB Data PIN', '600.00000000'),
+        );
+        foreach ($dpin_starters as $d) {
+            $rows[] = array(
+                'network'       => $d[0],
+                'service_type'  => 'DATA_PIN',
+                'code'          => $d[1],
+                'provider_code' => $d[2],
+                'name'          => $d[3],
+                'validity'      => '30 days',
+                'face_value'    => $d[4],
+                'price'         => $d[4],
+                'provider_cost' => $d[4],
+            );
+        }
+
+        $rows[] = array(
+            'network'       => 'BULK-SMS',
+            'service_type'  => 'BULK_SMS',
+            'code'          => 'BULK-SMS-STD',
+            'provider_code' => 'bulk_sms',
+            'name'          => 'Bulk SMS (per page / recipient)',
+            'price'         => '6.00000000',
+            'provider_cost' => null,
+        );
+
+        foreach (array('SVT-IG' => 'Instagram', 'SVT-FB' => 'Facebook', 'SVT-YT' => 'YouTube', 'SVT-TT' => 'TikTok') as $net => $label) {
+            foreach (array('followers' => 'Followers', 'likes' => 'Likes', 'views' => 'Views', 'subscribers' => 'Subscribers') as $svc => $svc_label) {
+                $rows[] = array(
+                    'network'       => $net,
+                    'service_type'  => 'SMM',
+                    'code'          => $net.'-'.strtoupper($svc),
+                    'provider_code' => $svc,
+                    'name'          => $label.' '.$svc_label.' (per 1,000)',
+                    'price'         => '1000.00000000',
+                    'provider_cost' => null,
+                );
+            }
+        }
+
+        foreach (array('BET9JA' => 'Bet9ja', 'SPORTYBET' => 'SportyBet', '1XBET' => '1xBet', 'BETWAY' => 'Betway') as $net => $label) {
+            $rows[] = array(
+                'network'       => $net,
+                'service_type'  => 'BETTING',
+                'code'          => $net.'-FUND',
+                'provider_code' => strtolower($net),
+                'name'          => $label.' Wallet Funding',
+                'price'         => '100.00000000',
+                'provider_cost' => '0.00000000',
+                'min_amount'    => '100.00000000',
+                'max_amount'    => '100000.00000000',
+            );
+        }
+
+        foreach (array(
+            array('VCARD-USD', 'VCARD-USD-NEW', 'virtual', 'USD Virtual Card Issuance'),
+            array('VCARD-NGN', 'VCARD-NGN-NEW', 'naira',   'NGN Virtual Card Issuance'),
+        ) as $vc) {
+            $rows[] = array(
+                'network'       => $vc[0],
+                'service_type'  => 'VIRTUAL_CARD',
+                'code'          => $vc[1],
+                'provider_code' => $vc[2],
+                'name'          => $vc[3],
+                'price'         => '1000.00000000',
+                'provider_cost' => '0.00000000',
+                'min_amount'    => '2000.00000000',
+                'max_amount'    => '200000.00000000',
+            );
+        }
+
+        return $rows;
     }
 
     /**

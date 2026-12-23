@@ -182,10 +182,13 @@ $search = $search ?? '';
     <details class="text-sm muted">
       <summary>standardvtu.com.ng (STANDARDVTU_NG only)</summary>
       <p class="text-xs muted" style="margin-top:.5rem">
-        Set the API URL to <span class="mono">https://standardvtu.com.ng/api</span> and paste
-        your secret key. Test connection reads your wallet balance. Sync services imports
-        <strong>data plans</strong> only (inactive, priced at cost); set cable and exam PIN
-        prices by hand. See <span class="mono">docs/module-standardvtu-provider.md</span>.
+        Set the API URL to <span class="mono">https://standardvtu.com.ng/api</span> (or
+        <span class="mono">https://standardvtu.com.ng/api/v1</span>; choose <span class="mono">v1</span>
+        or <span class="mono">v2</span> via <span class="mono">retry_policy.standardvtu_ng.api_version</span>)
+        and paste your secret key. Test connection reads your wallet balance. Sync services imports
+        <strong>data plans</strong> (inactive, priced at cost); review and activate starter rows for
+        recharge PINs, data PINs, bulk SMS, SMM, betting, virtual cards, IBEDC, KEDCO, and NABTEB under
+        <strong>Admin → Catalogue</strong>. See <span class="mono">docs/module-standardvtu-provider.md</span>.
       </p>
     </details>
     <details class="text-sm muted">

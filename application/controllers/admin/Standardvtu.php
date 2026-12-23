@@ -25,12 +25,18 @@ class Standardvtu extends Admin_Controller {
         require_once APPPATH.'libraries/StandardVtuNgTools.php';
         $provider = $this->provider();
         $reference = trim((string)$this->input->get('reference', true));
+        $filters = array(
+            'status'  => trim((string)$this->input->get('status', true)),
+            'service' => trim((string)$this->input->get('service', true)),
+            'page'    => max(1, (int)$this->input->get('page')),
+            'limit'   => max(1, min(100, (int)($this->input->get('limit') ?: 20))),
+        );
         $data = array('balance' => null, 'profile' => null, 'transactions' => null, 'lookup' => null);
         if ($provider) {
             $adapter = $this->adapter($provider);
             $data['balance']      = $adapter->balance();
             $data['profile']      = $adapter->read('profile');
-            $data['transactions'] = $adapter->read('transactions');
+            $data['transactions'] = $adapter->read('transactions', $filters);
             if ($reference !== '') $data['lookup'] = $adapter->status($reference);
         }
         // One use only, so a double click or a resubmitted page cannot pay twice.
@@ -39,12 +45,15 @@ class Standardvtu extends Admin_Controller {
 
         $this->load->view('layouts/app', array_merge($data, array(
             'title'        => 'StandardVTU services',
-            'nav_active'   => 'admin/providers',
+            'nav_active'   => 'admin/standardvtu',
             'content_view' => 'admin/standardvtu/index',
             'current_user' => $this->current_user,
             'permissions'  => $this->auth->permissions(),
             'provider'     => $provider,
             'services'     => StandardVtuNgTools::services(),
+            'tx_statuses'  => StandardVtuNgTools::transaction_statuses(),
+            'tx_services'  => StandardVtuNgTools::transaction_services(),
+            'filters'      => $filters,
             'token'        => $token,
             'reference'    => $reference,
         )));

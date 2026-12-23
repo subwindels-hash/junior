@@ -1,6 +1,18 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed');
-$types = array(''=>'All types','AIRTIME'=>'Airtime','DATA'=>'Data','CABLE'=>'Cable TV',
-                'ELECTRICITY'=>'Electricity','EXAM_PIN'=>'Exam PINs');
+$types = array(
+    ''             => 'All types',
+    'AIRTIME'      => 'Airtime',
+    'DATA'         => 'Data',
+    'CABLE'        => 'Cable TV',
+    'ELECTRICITY'  => 'Electricity',
+    'EXAM_PIN'     => 'Exam PINs',
+    'RECHARGE_PIN' => 'Recharge PINs',
+    'DATA_PIN'     => 'Data PINs',
+    'BULK_SMS'     => 'Bulk SMS',
+    'SMM'          => 'SMM Boost',
+    'BETTING'      => 'Betting',
+    'VIRTUAL_CARD' => 'Virtual Cards',
+);
 $statuses = array(''=>'All','SUCCESSFUL'=>'Successful','PROCESSING'=>'Processing',
                   'PENDING'=>'Pending','FAILED'=>'Failed','REFUNDED'=>'Refunded');
 $badge = array('SUCCESSFUL'=>'badge-success','PROCESSING'=>'badge-warning',

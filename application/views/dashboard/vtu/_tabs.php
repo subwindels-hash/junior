@@ -1,5 +1,5 @@
 <?php defined('BASEPATH') OR exit('No direct script access allowed');
-/* Shared sub-navigation for the five VTU services. */ ?>
+/* Shared sub-navigation for all VTU services. */ ?>
 <div class="row mb-4" style="gap:.5rem;flex-wrap:wrap">
   <?php foreach ($tabs as $key => $meta): ?>
     <a class="btn btn-sm <?=($tab === $key) ? 'btn-primary' : 'btn-ghost'?>"

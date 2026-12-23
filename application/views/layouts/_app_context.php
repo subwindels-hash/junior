@@ -63,6 +63,7 @@ $nav_groups = $is_admin ? array(
         array('admin/services',     'SMM services','services.view',   'zap'),
         array('admin/catalogue',    'Service catalogue',  'services.view',   'package'),
         array('admin/providers',    'Providers',  'providers.view',  'server'),
+        array('admin/standardvtu',  'StandardVTU tools', 'providers.manage', 'server'),
         array('admin/vtu',          'VTU',        'vtu.view',        'smartphone'),
         array('admin/numbers',      'Phone numbers','numbers.view',    'hash'),
         array('admin/identity',     'Identity services','identity.view',   'badge-check'),
@@ -160,6 +161,14 @@ $nav_groups = $is_admin ? array(
         array('dashboard/profile',   'Profile / settings', null, 'user'),
     )),
 );
+
+if ($is_admin && (!isset($current_user) || (string)$current_user->role !== 'SUPER_ADMIN')) {
+    foreach ($nav_groups as $gi => $group) {
+        $nav_groups[$gi][1] = array_values(array_filter($group[1], function ($item) {
+            return $item[0] !== 'admin/standardvtu';
+        }));
+    }
+}
 
 if (!$is_admin) {
     $mass_order_enabled = false;

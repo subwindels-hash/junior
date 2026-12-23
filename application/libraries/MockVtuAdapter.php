@@ -80,7 +80,153 @@ class MockVtuAdapter implements VtuProviderInterface {
     public function education(array $p) {
         $res = $this->purchase($p, 'education');
         if (!empty($res['ok'])) {
-            $res['detail'] = array('token' => strtoupper(bin2hex(random_bytes(6))));
+            $qty = max(1, (int)($p['quantity'] ?? 1));
+            $pins = array();
+            $tokens = array();
+            for ($i = 1; $i <= $qty; $i++) {
+                $pin = strtoupper(bin2hex(random_bytes(6)));
+                $serial = 'MOCK'.str_pad((string)$i, 6, '0', STR_PAD_LEFT);
+                $pins[] = array('serial' => $serial, 'pin' => $pin);
+                $tokens[] = $pin;
+            }
+            $res['detail'] = array(
+                'token' => substr(implode('; ', $tokens), 0, 128),
+                'extra' => array('pins' => $pins, 'quantity' => $qty),
+            );
+        }
+        return $res;
+    }
+
+    public function recharge_pin(array $p) {
+        $res = $this->purchase($p, 'recharge_pin');
+        if (!empty($res['ok'])) {
+            $qty = max(1, (int)($p['quantity'] ?? 1));
+            $pins = array();
+            $tokens = array();
+            for ($i = 1; $i <= $qty; $i++) {
+                $pin = strtoupper(bin2hex(random_bytes(6)));
+                $serial = 'RPIN'.str_pad((string)$i, 6, '0', STR_PAD_LEFT);
+                $pins[] = array('serial' => $serial, 'pin' => $pin);
+                $tokens[] = $pin;
+            }
+            $res['detail'] = array(
+                'token' => substr(implode('; ', $tokens), 0, 128),
+                'extra' => array('pins' => $pins, 'quantity' => $qty, 'face_value' => $p['amount'] ?? null),
+            );
+        }
+        return $res;
+    }
+
+    public function data_pin(array $p) {
+        $res = $this->purchase($p, 'data_pin');
+        if (!empty($res['ok'])) {
+            $qty = max(1, (int)($p['quantity'] ?? 1));
+            $pins = array();
+            $tokens = array();
+            for ($i = 1; $i <= $qty; $i++) {
+                $pin = strtoupper(bin2hex(random_bytes(6)));
+                $serial = 'DPIN'.str_pad((string)$i, 6, '0', STR_PAD_LEFT);
+                $pins[] = array('serial' => $serial, 'pin' => $pin);
+                $tokens[] = $pin;
+            }
+            $res['detail'] = array(
+                'token' => substr(implode('; ', $tokens), 0, 128),
+                'extra' => array(
+                    'pins'          => $pins,
+                    'quantity'      => $qty,
+                    'plan_code'     => $p['plan_code'] ?? $p['variation_code'] ?? null,
+                    'business_name' => $p['business_name'] ?? null,
+                ),
+            );
+        }
+        return $res;
+    }
+
+    public function bulk_sms(array $p) {
+        $recipients = (string)($p['recipients'] ?? '');
+        if ($recipients !== '' && substr($recipients, -4) === '0000') {
+            return array('ok' => false, 'error' => 'Provider declined the transaction');
+        }
+        $count = count(array_filter(array_map('trim', explode(',', $recipients)), 'strlen'));
+        $res = array(
+            'ok'        => true,
+            'reference' => 'MOCK-BULK-SMS-'.strtoupper(bin2hex(random_bytes(4))),
+            'detail'    => array('extra' => array(
+                'sender_name'     => $p['sender_name'] ?? '',
+                'recipient_count' => $count,
+                'message_pages'   => $p['message_pages'] ?? 1,
+            )),
+        );
+        if ($recipients !== '' && substr($recipients, -4) === '9999') {
+            $res['status'] = 'PROCESSING';
+        }
+        return $res;
+    }
+
+    public function smm(array $p) {
+        $link = (string)($p['link'] ?? '');
+        if (strpos($link, 'fail.test') !== false) {
+            return array('ok' => false, 'error' => 'Provider declined the transaction');
+        }
+        $res = array(
+            'ok'        => true,
+            'reference' => 'MOCK-SMM-'.strtoupper(bin2hex(random_bytes(4))),
+            'detail'    => array('extra' => array(
+                'platform' => $p['platform'] ?? '',
+                'service'  => $p['service'] ?? '',
+                'link'     => $link,
+                'quantity' => (int)($p['quantity'] ?? 0),
+            )),
+        );
+        if (strpos($link, 'pending.test') !== false) {
+            $res['status'] = 'PROCESSING';
+        }
+        return $res;
+    }
+
+    public function betting(array $p) {
+        $cid = (string)($p['customer_id'] ?? '');
+        if ($cid !== '' && substr($cid, -4) === '0000') {
+            return array('ok' => false, 'error' => 'Provider declined the transaction');
+        }
+        $res = array(
+            'ok'        => true,
+            'reference' => 'MOCK-BETTING-'.strtoupper(bin2hex(random_bytes(4))),
+            'detail'    => array('extra' => array(
+                'provider'      => $p['provider'] ?? '',
+                'customer_id'   => $cid,
+                'amount_funded' => (float)($p['amount'] ?? 0),
+            )),
+        );
+        if ($cid !== '' && substr($cid, -4) === '9999') {
+            $res['status'] = 'PROCESSING';
+        }
+        return $res;
+    }
+
+    public function virtual_card(array $p) {
+        $holder = (string)($p['card_holder'] ?? '');
+        if (stripos($holder, 'DECLINE') !== false) {
+            return array('ok' => false, 'error' => 'Provider declined the transaction');
+        }
+        $ref = 'VCR-MOCK-'.strtoupper(bin2hex(random_bytes(4)));
+        $res = array(
+            'ok'        => true,
+            'reference' => 'MOCK-VCARD-'.strtoupper(bin2hex(random_bytes(4))),
+            'detail'    => array(
+                'token' => '**** **** **** 4821',
+                'extra' => array(
+                    'card_ref'        => $ref,
+                    'card_type'       => ($p['card_type'] ?? 'virtual') === 'naira' ? 'NGN Virtual' : 'USD Virtual',
+                    'masked_pan'      => '**** **** **** 4821',
+                    'expiry'          => '06/29',
+                    'initial_funding' => (float)($p['initial_funding'] ?? $p['amount'] ?? 0),
+                    'card_holder'     => $holder,
+                ),
+            ),
+        );
+        if (stripos($holder, 'PENDING') !== false) {
+            $res['status'] = 'PROCESSING';
         }
         return $res;
     }
