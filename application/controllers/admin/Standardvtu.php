@@ -39,6 +39,14 @@ class Standardvtu extends Admin_Controller {
             $data['transactions'] = $adapter->read('transactions', $filters);
             if ($reference !== '') $data['lookup'] = $adapter->status($reference);
         }
+        // What "Sync services" maintains, per service type: the vendor's own
+        // service matrix, so an operator can see that a service is imported
+        // before they go looking for it in Admin > Catalogue.
+        $catalogue = array();
+        foreach (StandardVtuNgTools::catalogue_networks() as $row) {
+            $catalogue[$row['service_type']][] = $row['name'];
+        }
+
         // One use only, so a double click or a resubmitted page cannot pay twice.
         $token = bin2hex(random_bytes(16));
         $this->session->set_userdata('standardvtu_token', $token);
@@ -51,6 +59,17 @@ class Standardvtu extends Admin_Controller {
             'permissions'  => $this->auth->permissions(),
             'provider'     => $provider,
             'services'     => StandardVtuNgTools::services(),
+            'catalogue'    => $catalogue,
+            'catalogue_labels' => array(
+                'AIRTIME'      => 'Airtime',
+                'RECHARGE_PIN' => 'Recharge card PINs',
+                'DATA_PIN'     => 'Data PINs / vouchers',
+                'BULK_SMS'     => 'Bulk SMS',
+                'SMM'          => 'Social media orders',
+                'BETTING'      => 'Betting wallet funding',
+                'VIRTUAL_CARD' => 'Virtual cards',
+                'EXAM_PIN'     => 'Exam PINs',
+            ),
             'tx_statuses'  => StandardVtuNgTools::transaction_statuses(),
             'tx_services'  => StandardVtuNgTools::transaction_services(),
             'filters'      => $filters,

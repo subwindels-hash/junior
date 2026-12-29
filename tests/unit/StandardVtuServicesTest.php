@@ -244,5 +244,55 @@ class StandardVtuServicesTest extends TestCase
         $ctx = file_get_contents(self::$root.'/application/views/layouts/_app_context.php');
         $this->assertStringContainsString("'admin/standardvtu'", $ctx);
         $this->assertStringContainsString("!== 'SUPER_ADMIN'", $ctx);
+
+        // The tools page tells the operator what a sync imports and links to
+        // the screen where the imported rows are priced and switched on.
+        $tools = file_get_contents(self::$root.'/application/views/admin/standardvtu/index.php');
+        $this->assertStringContainsString('What "Sync services" imports', $tools);
+        $this->assertStringContainsString("admin/catalogue/vtu", $tools);
+        $this->assertStringContainsString('variable-amount row', $tools);
+    }
+
+    /**
+     * One service matrix: the order forms and the catalogue sync read the same
+     * lists, so a service cannot exist in one and be missing from the other.
+     */
+    public function testTheServiceMatrixDrivesBothTheFormsAndTheCatalogue()
+    {
+        $catalogue = array();
+        foreach (StandardVtuNgTools::catalogue_networks() as $n) {
+            $this->assertTrue(!empty($n['variable']), $n['code'].' has no price list');
+            $this->assertNotEmpty($n['service_type']);
+            $catalogue[$n['code']] = $n['service_type'];
+        }
+
+        foreach (StandardVtuNgTools::networks() as $word => $label) {
+            $this->assertArrayHasKey(strtoupper($word).'-RPIN', $catalogue);
+            $this->assertArrayHasKey(strtoupper($word).'-DPIN', $catalogue);
+        }
+        foreach (StandardVtuNgTools::bookmakers() as $word => $label) {
+            $this->assertArrayHasKey(strtoupper($word), $catalogue);
+            $this->assertSame('BETTING', $catalogue[strtoupper($word)]);
+        }
+        foreach (StandardVtuNgTools::smm_platforms() as $word => $p) {
+            $this->assertArrayHasKey($p[0], $catalogue);
+            $this->assertSame('SMM', $catalogue[$p[0]]);
+        }
+        foreach (StandardVtuNgTools::card_types() as $word => $c) {
+            $this->assertArrayHasKey($c[0], $catalogue);
+            $this->assertSame('VIRTUAL_CARD', $catalogue[$c[0]]);
+        }
+        foreach (StandardVtuNgTools::exam_types() as $word => $label) {
+            $this->assertArrayHasKey(strtoupper($word), $catalogue);
+            $this->assertSame('EXAM_PIN', $catalogue[strtoupper($word)]);
+        }
+
+        // The seed list the installer and migration 066 use is derived from it.
+        $seeded = array();
+        foreach (Core_seeder::standardvtu_networks() as $n) $seeded[$n[0]] = $n[2];
+        foreach ($catalogue as $code => $type) {
+            $this->assertArrayHasKey($code, $seeded, $code.' is sold but never seeded');
+            $this->assertSame($type, $seeded[$code]);
+        }
     }
 }

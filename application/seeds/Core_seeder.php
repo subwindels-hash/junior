@@ -282,8 +282,16 @@ class Core_seeder extends Seeder {
         }
 
         // Extended StandardVTU catalogue (all seeded inactive so operators
-        // confirm vendor pricing and enable each service deliberately).
+        // confirm vendor pricing and enable each service deliberately). A code
+        // the core catalogue already carries — WAEC and NECO are both core
+        // exam networks and StandardVTU services — keeps its row and its
+        // switch: a seed never re-activates or renames a live network.
         foreach (self::standardvtu_networks() as $n) {
+            $existing = $this->ci->db->where('code', $n[0])->get('vtu_networks')->row();
+            if ($existing) {
+                $ids[$n[0]] = (int)$existing->id;
+                continue;
+            }
             $ids[$n[0]] = $this->upsert('vtu_networks', array('code' => $n[0]), array(
                 'public_id'       => marvy_public_id(),
                 'name'            => $n[1],
@@ -335,41 +343,38 @@ class Core_seeder extends Seeder {
      * Additional VTU networks for StandardVTU's extended services and
      * missing discos/exam body (IBEDC, KEDCO, NABTEB). Seeded inactive.
      */
-    public static function standardvtu_networks() {
+    /** Discos StandardVTU's documented API can pay (prepaid/postpaid). */
+    public static function standardvtu_discos() {
         return array(
-            // Missing existing-type networks
-            array('IBEDC',        'Ibadan Electric',       'ELECTRICITY',  null),
-            array('KEDCO',        'Kano Electric',         'ELECTRICITY',  null),
-            array('JED',          'Jos Electric',          'ELECTRICITY',  null),
-            array('BEDC',         'Benin Electric',        'ELECTRICITY',  null),
-            array('KAEDCO',       'Kaduna Electric',       'ELECTRICITY',  null),
-            array('NABTEB',       'NABTEB',                'EXAM_PIN',     null),
-            // Recharge card PINs
-            array('MTN-RPIN',     'MTN Recharge PIN',      'RECHARGE_PIN', null),
-            array('GLO-RPIN',     'Glo Recharge PIN',      'RECHARGE_PIN', null),
-            array('AIRTEL-RPIN',  'Airtel Recharge PIN',   'RECHARGE_PIN', null),
-            array('9MOBILE-RPIN', '9mobile Recharge PIN',  'RECHARGE_PIN', null),
-            // Data PINs / vouchers
-            array('MTN-DPIN',     'MTN Data PIN',          'DATA_PIN',     null),
-            array('GLO-DPIN',     'Glo Data PIN',          'DATA_PIN',     null),
-            array('AIRTEL-DPIN',  'Airtel Data PIN',       'DATA_PIN',     null),
-            array('9MOBILE-DPIN', '9mobile Data PIN',      'DATA_PIN',     null),
-            // Bulk SMS
-            array('BULK-SMS',     'Bulk SMS',              'BULK_SMS',     null),
-            // Social media marketing via VTU
-            array('SVT-IG',       'Instagram (SMM)',       'SMM',          null),
-            array('SVT-FB',       'Facebook (SMM)',        'SMM',          null),
-            array('SVT-YT',       'YouTube (SMM)',         'SMM',          null),
-            array('SVT-TT',       'TikTok (SMM)',          'SMM',          null),
-            // Betting wallet funding
-            array('BET9JA',       'Bet9ja',                'BETTING',      null),
-            array('SPORTYBET',    'SportyBet',             'BETTING',      null),
-            array('1XBET',        '1xBet',                 'BETTING',      null),
-            array('BETWAY',       'Betway',                'BETTING',      null),
-            // Virtual cards
-            array('VCARD-USD',    'USD Virtual Card',      'VIRTUAL_CARD', null),
-            array('VCARD-NGN',    'NGN Virtual Card',      'VIRTUAL_CARD', null),
+            'IBEDC'  => 'Ibadan Electric',
+            'KEDCO'  => 'Kano Electric',
+            'JED'    => 'Jos Electric',
+            'BEDC'   => 'Benin Electric',
+            'KAEDCO' => 'Kaduna Electric',
         );
+    }
+
+    /**
+     * Networks StandardVTU's catalogue needs.
+     *
+     * Derived from the adapter's own service matrix (StandardVtuNgTools), which
+     * is also what ProviderSyncService imports from — so a service the vendor
+     * publishes can no longer exist in one list and be missing from the other.
+     * Every row is seeded inactive; nothing is sellable before an operator
+     * prices it under Admin > Catalogue.
+     */
+    public static function standardvtu_networks() {
+        if (!class_exists('StandardVtuNgTools')) {
+            require_once dirname(__DIR__).'/libraries/StandardVtuNgTools.php';
+        }
+        $networks = array();
+        foreach (self::standardvtu_discos() as $code => $name) {
+            $networks[] = array($code, $name, 'ELECTRICITY', null);
+        }
+        foreach (StandardVtuNgTools::catalogue_networks() as $n) {
+            $networks[] = array($n['code'], $n['name'], $n['service_type'], null);
+        }
+        return $networks;
     }
 
     /**

@@ -3762,64 +3762,64 @@ INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `
 VALUES (25, 'KAEDCO', 'S5GZXRTRCTW5DZKH1Q9AEA79HW', 'Kaduna Electric', 'ELECTRICITY', NULL, 0, 36);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (26, 'NABTEB', '8CKPAEEPWT3BXV0P36F77FR5W8', 'NABTEB', 'EXAM_PIN', NULL, 1, 37);
+VALUES (26, 'MTN-RPIN', '8CKPAEEPWT3BXV0P36F77FR5W8', 'MTN Recharge PIN', 'RECHARGE_PIN', NULL, 0, 37);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (27, 'MTN-RPIN', '3ZVMSKBXHRP4Z9T5PW4SY2KTKS', 'MTN Recharge PIN', 'RECHARGE_PIN', NULL, 0, 38);
+VALUES (27, 'MTN-DPIN', '3ZVMSKBXHRP4Z9T5PW4SY2KTKS', 'MTN Data PIN', 'DATA_PIN', NULL, 0, 38);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (28, 'GLO-RPIN', 'C7HRMJJ9XF2FMMGMWDVSAW65QV', 'Glo Recharge PIN', 'RECHARGE_PIN', NULL, 0, 39);
+VALUES (28, 'AIRTEL-RPIN', 'C7HRMJJ9XF2FMMGMWDVSAW65QV', 'Airtel Recharge PIN', 'RECHARGE_PIN', NULL, 0, 39);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (29, 'AIRTEL-RPIN', '1JS2VPDW6PCQKE5JR7ENKKRG9F', 'Airtel Recharge PIN', 'RECHARGE_PIN', NULL, 0, 40);
+VALUES (29, 'AIRTEL-DPIN', '1JS2VPDW6PCQKE5JR7ENKKRG9F', 'Airtel Data PIN', 'DATA_PIN', NULL, 0, 40);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (30, '9MOBILE-RPIN', '635S11DQ63CRMJ7VWPTBFG0RW0', '9mobile Recharge PIN', 'RECHARGE_PIN', NULL, 0, 41);
+VALUES (30, 'GLO-RPIN', '635S11DQ63CRMJ7VWPTBFG0RW0', 'Glo Recharge PIN', 'RECHARGE_PIN', NULL, 0, 41);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (31, 'MTN-DPIN', 'S53AP93A411HX6WXRWR6K3S1W8', 'MTN Data PIN', 'DATA_PIN', NULL, 0, 42);
+VALUES (31, 'GLO-DPIN', 'S53AP93A411HX6WXRWR6K3S1W8', 'Glo Data PIN', 'DATA_PIN', NULL, 0, 42);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (32, 'GLO-DPIN', 'G7EQ5MYB2PF1K63KMK9H305XZD', 'Glo Data PIN', 'DATA_PIN', NULL, 0, 43);
+VALUES (32, '9MOBILE-RPIN', 'G7EQ5MYB2PF1K63KMK9H305XZD', '9mobile Recharge PIN', 'RECHARGE_PIN', NULL, 0, 43);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (33, 'AIRTEL-DPIN', '4R4E28C82BE3TY0H0A33FP7E0Z', 'Airtel Data PIN', 'DATA_PIN', NULL, 0, 44);
+VALUES (33, '9MOBILE-DPIN', '4R4E28C82BE3TY0H0A33FP7E0Z', '9mobile Data PIN', 'DATA_PIN', NULL, 0, 44);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (34, '9MOBILE-DPIN', 'XXV2CKB8XKEAFSD3HQ6VMD1FM5', '9mobile Data PIN', 'DATA_PIN', NULL, 0, 45);
+VALUES (34, 'BULK-SMS', 'XXV2CKB8XKEAFSD3HQ6VMD1FM5', 'Bulk SMS', 'BULK_SMS', NULL, 0, 45);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (35, 'BULK-SMS', '4R11BMVKNX9BQTR9JR8TWSM1T8', 'Bulk SMS', 'BULK_SMS', NULL, 0, 46);
+VALUES (35, 'SVT-IG', '4R11BMVKNX9BQTR9JR8TWSM1T8', 'Instagram (SMM)', 'SMM', NULL, 0, 46);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (36, 'SVT-IG', 'JZ1KFGEPYVGKBBCP0P7N4ZSH2Q', 'Instagram (SMM)', 'SMM', NULL, 0, 47);
+VALUES (36, 'SVT-FB', 'JZ1KFGEPYVGKBBCP0P7N4ZSH2Q', 'Facebook (SMM)', 'SMM', NULL, 0, 47);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (37, 'SVT-FB', '1SVDKX325AMTAH6STHM0SEFQQZ', 'Facebook (SMM)', 'SMM', NULL, 0, 48);
+VALUES (37, 'SVT-YT', '1SVDKX325AMTAH6STHM0SEFQQZ', 'YouTube (SMM)', 'SMM', NULL, 0, 48);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (38, 'SVT-YT', 'W7EPWGDQAP28DA0QA3K1ZGH7DM', 'YouTube (SMM)', 'SMM', NULL, 0, 49);
+VALUES (38, 'SVT-TT', 'W7EPWGDQAP28DA0QA3K1ZGH7DM', 'TikTok (SMM)', 'SMM', NULL, 0, 49);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (39, 'SVT-TT', '2558ZS4XH6J8JXA5GRXK83CEEK', 'TikTok (SMM)', 'SMM', NULL, 0, 50);
+VALUES (39, 'BET9JA', '2558ZS4XH6J8JXA5GRXK83CEEK', 'Bet9ja', 'BETTING', NULL, 0, 50);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (40, 'BET9JA', 'D3S1VPTVKCTA5A65AGTZ39ZMRT', 'Bet9ja', 'BETTING', NULL, 0, 51);
+VALUES (40, 'SPORTYBET', 'D3S1VPTVKCTA5A65AGTZ39ZMRT', 'SportyBet', 'BETTING', NULL, 0, 51);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (41, 'SPORTYBET', '8S14SFNTREEFFYJSGF922BG7CH', 'SportyBet', 'BETTING', NULL, 0, 52);
+VALUES (41, '1XBET', '8S14SFNTREEFFYJSGF922BG7CH', '1xBet', 'BETTING', NULL, 0, 52);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (42, '1XBET', '7QZZPKA8NQ3KPTF4N5MXZG72KY', '1xBet', 'BETTING', NULL, 0, 53);
+VALUES (42, 'BETWAY', '7QZZPKA8NQ3KPTF4N5MXZG72KY', 'Betway', 'BETTING', NULL, 0, 53);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (43, 'BETWAY', '05RYXZNXEFHDC09ENVW1D637Q3', 'Betway', 'BETTING', NULL, 0, 54);
+VALUES (43, 'VCARD-USD', '05RYXZNXEFHDC09ENVW1D637Q3', 'USD Virtual Card', 'VIRTUAL_CARD', NULL, 0, 54);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (44, 'VCARD-USD', '8YZ0VCQ6PMK1MJNK18HNJ463KV', 'USD Virtual Card', 'VIRTUAL_CARD', NULL, 0, 55);
+VALUES (44, 'VCARD-NGN', '8YZ0VCQ6PMK1MJNK18HNJ463KV', 'NGN Virtual Card', 'VIRTUAL_CARD', NULL, 0, 55);
 
 INSERT INTO `vtu_networks` (`id`, `code`, `public_id`, `name`, `service_type`, `msisdn_prefixes`, `is_active`, `sorting`)
-VALUES (45, 'VCARD-NGN', 'YHJMA72PSKDZQ55RCXKX07Q3BC', 'NGN Virtual Card', 'VIRTUAL_CARD', NULL, 0, 56);
+VALUES (45, 'NABTEB', 'YHJMA72PSKDZQ55RCXKX07Q3BC', 'NABTEB', 'EXAM_PIN', NULL, 1, 56);
 
 -- vtu_products
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
@@ -3838,160 +3838,160 @@ INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_
 VALUES (25, 25, 'ELECTRICITY', 'KAEDCO-ELECTRICITY', '5FW07QS7V6A9FX4YTAKWS0WE32', NULL, 'Kaduna Electric Units', NULL, NULL, NULL, NULL, '1.0000', '500.00000000', '100000.00000000', 0, 61);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (26, 26, 'EXAM_PIN', 'NABTEB-PIN', '3JSW20G7KRHEH73R9CZ046KSC8', 'nabteb', 'NABTEB Result Checker PIN', NULL, '2000.00000000', '2000.00000000', '2000.00000000', '0.0000', NULL, NULL, 0, 62);
+VALUES (26, 45, 'EXAM_PIN', 'NABTEB-PIN', '3JSW20G7KRHEH73R9CZ046KSC8', 'nabteb', 'NABTEB Result Checker PIN', NULL, '2000.00000000', '2000.00000000', '2000.00000000', '0.0000', NULL, NULL, 0, 62);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (27, 27, 'RECHARGE_PIN', 'MTN-RPIN-50', 'JSZS7HNY9E4YPSPWVVN5EV0VMC', '50', 'MTN ₦50 Recharge PIN', NULL, '50.00000000', '50.00000000', '50.00000000', '0.0000', NULL, NULL, 0, 63);
+VALUES (27, 26, 'RECHARGE_PIN', 'MTN-RPIN-50', 'JSZS7HNY9E4YPSPWVVN5EV0VMC', '50', 'MTN ₦50 Recharge PIN', NULL, '50.00000000', '50.00000000', '50.00000000', '0.0000', NULL, NULL, 0, 63);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (28, 27, 'RECHARGE_PIN', 'MTN-RPIN-100', 'WJERK24NM7Q45YJRSH8JX1ZG4F', '100', 'MTN ₦100 Recharge PIN', NULL, '100.00000000', '100.00000000', '100.00000000', '0.0000', NULL, NULL, 0, 64);
+VALUES (28, 26, 'RECHARGE_PIN', 'MTN-RPIN-100', 'WJERK24NM7Q45YJRSH8JX1ZG4F', '100', 'MTN ₦100 Recharge PIN', NULL, '100.00000000', '100.00000000', '100.00000000', '0.0000', NULL, NULL, 0, 64);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (29, 27, 'RECHARGE_PIN', 'MTN-RPIN-200', 'R5SB59F7CYSK86YY03GS5ZEQRZ', '200', 'MTN ₦200 Recharge PIN', NULL, '200.00000000', '200.00000000', '200.00000000', '0.0000', NULL, NULL, 0, 65);
+VALUES (29, 26, 'RECHARGE_PIN', 'MTN-RPIN-200', 'R5SB59F7CYSK86YY03GS5ZEQRZ', '200', 'MTN ₦200 Recharge PIN', NULL, '200.00000000', '200.00000000', '200.00000000', '0.0000', NULL, NULL, 0, 65);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (30, 27, 'RECHARGE_PIN', 'MTN-RPIN-300', 'WXFJV4DM6JSGFDDY5282BT4F9D', '300', 'MTN ₦300 Recharge PIN', NULL, '300.00000000', '300.00000000', '300.00000000', '0.0000', NULL, NULL, 0, 66);
+VALUES (30, 26, 'RECHARGE_PIN', 'MTN-RPIN-300', 'WXFJV4DM6JSGFDDY5282BT4F9D', '300', 'MTN ₦300 Recharge PIN', NULL, '300.00000000', '300.00000000', '300.00000000', '0.0000', NULL, NULL, 0, 66);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (31, 27, 'RECHARGE_PIN', 'MTN-RPIN-500', '9EEPGSZDKSMJEQP3FCY6N4ZX07', '500', 'MTN ₦500 Recharge PIN', NULL, '500.00000000', '500.00000000', '500.00000000', '0.0000', NULL, NULL, 0, 67);
+VALUES (31, 26, 'RECHARGE_PIN', 'MTN-RPIN-500', '9EEPGSZDKSMJEQP3FCY6N4ZX07', '500', 'MTN ₦500 Recharge PIN', NULL, '500.00000000', '500.00000000', '500.00000000', '0.0000', NULL, NULL, 0, 67);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (32, 27, 'RECHARGE_PIN', 'MTN-RPIN-1000', 'QEB8JYJ3M0PJWRKDRV0H8PVTT4', '1000', 'MTN ₦1000 Recharge PIN', NULL, '1000.00000000', '1000.00000000', '1000.00000000', '0.0000', NULL, NULL, 0, 68);
+VALUES (32, 26, 'RECHARGE_PIN', 'MTN-RPIN-1000', 'QEB8JYJ3M0PJWRKDRV0H8PVTT4', '1000', 'MTN ₦1000 Recharge PIN', NULL, '1000.00000000', '1000.00000000', '1000.00000000', '0.0000', NULL, NULL, 0, 68);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (33, 28, 'RECHARGE_PIN', 'GLO-RPIN-50', 'CC8QRQ2FCHWRFSDK9HHHAEHWCD', '50', 'Glo ₦50 Recharge PIN', NULL, '50.00000000', '50.00000000', '50.00000000', '0.0000', NULL, NULL, 0, 69);
+VALUES (33, 30, 'RECHARGE_PIN', 'GLO-RPIN-50', 'CC8QRQ2FCHWRFSDK9HHHAEHWCD', '50', 'Glo ₦50 Recharge PIN', NULL, '50.00000000', '50.00000000', '50.00000000', '0.0000', NULL, NULL, 0, 69);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (34, 28, 'RECHARGE_PIN', 'GLO-RPIN-100', 'EP0HPMQ2YBHC0A4JJJ5HQYH7GD', '100', 'Glo ₦100 Recharge PIN', NULL, '100.00000000', '100.00000000', '100.00000000', '0.0000', NULL, NULL, 0, 70);
+VALUES (34, 30, 'RECHARGE_PIN', 'GLO-RPIN-100', 'EP0HPMQ2YBHC0A4JJJ5HQYH7GD', '100', 'Glo ₦100 Recharge PIN', NULL, '100.00000000', '100.00000000', '100.00000000', '0.0000', NULL, NULL, 0, 70);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (35, 28, 'RECHARGE_PIN', 'GLO-RPIN-200', 'YCNVQD3DYRE6VGFGBBTN3Y6D0V', '200', 'Glo ₦200 Recharge PIN', NULL, '200.00000000', '200.00000000', '200.00000000', '0.0000', NULL, NULL, 0, 71);
+VALUES (35, 30, 'RECHARGE_PIN', 'GLO-RPIN-200', 'YCNVQD3DYRE6VGFGBBTN3Y6D0V', '200', 'Glo ₦200 Recharge PIN', NULL, '200.00000000', '200.00000000', '200.00000000', '0.0000', NULL, NULL, 0, 71);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (36, 28, 'RECHARGE_PIN', 'GLO-RPIN-300', 'QT3K8Y2T3JDX687S52B5ZZFEDZ', '300', 'Glo ₦300 Recharge PIN', NULL, '300.00000000', '300.00000000', '300.00000000', '0.0000', NULL, NULL, 0, 72);
+VALUES (36, 30, 'RECHARGE_PIN', 'GLO-RPIN-300', 'QT3K8Y2T3JDX687S52B5ZZFEDZ', '300', 'Glo ₦300 Recharge PIN', NULL, '300.00000000', '300.00000000', '300.00000000', '0.0000', NULL, NULL, 0, 72);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (37, 28, 'RECHARGE_PIN', 'GLO-RPIN-500', 'JE29GPPEFVP3CCSTQE4N5808KJ', '500', 'Glo ₦500 Recharge PIN', NULL, '500.00000000', '500.00000000', '500.00000000', '0.0000', NULL, NULL, 0, 73);
+VALUES (37, 30, 'RECHARGE_PIN', 'GLO-RPIN-500', 'JE29GPPEFVP3CCSTQE4N5808KJ', '500', 'Glo ₦500 Recharge PIN', NULL, '500.00000000', '500.00000000', '500.00000000', '0.0000', NULL, NULL, 0, 73);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (38, 28, 'RECHARGE_PIN', 'GLO-RPIN-1000', 'S6Y89N4CTV720DCV1WZXTHEZXE', '1000', 'Glo ₦1000 Recharge PIN', NULL, '1000.00000000', '1000.00000000', '1000.00000000', '0.0000', NULL, NULL, 0, 74);
+VALUES (38, 30, 'RECHARGE_PIN', 'GLO-RPIN-1000', 'S6Y89N4CTV720DCV1WZXTHEZXE', '1000', 'Glo ₦1000 Recharge PIN', NULL, '1000.00000000', '1000.00000000', '1000.00000000', '0.0000', NULL, NULL, 0, 74);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (39, 29, 'RECHARGE_PIN', 'AIRTEL-RPIN-50', 'MKWCQ0P6QNZVD5TGHW8RY8JRBZ', '50', 'Airtel ₦50 Recharge PIN', NULL, '50.00000000', '50.00000000', '50.00000000', '0.0000', NULL, NULL, 0, 75);
+VALUES (39, 28, 'RECHARGE_PIN', 'AIRTEL-RPIN-50', 'MKWCQ0P6QNZVD5TGHW8RY8JRBZ', '50', 'Airtel ₦50 Recharge PIN', NULL, '50.00000000', '50.00000000', '50.00000000', '0.0000', NULL, NULL, 0, 75);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (40, 29, 'RECHARGE_PIN', 'AIRTEL-RPIN-100', '8CW9QKY3ZH8T74YKS3SAEZRHP8', '100', 'Airtel ₦100 Recharge PIN', NULL, '100.00000000', '100.00000000', '100.00000000', '0.0000', NULL, NULL, 0, 76);
+VALUES (40, 28, 'RECHARGE_PIN', 'AIRTEL-RPIN-100', '8CW9QKY3ZH8T74YKS3SAEZRHP8', '100', 'Airtel ₦100 Recharge PIN', NULL, '100.00000000', '100.00000000', '100.00000000', '0.0000', NULL, NULL, 0, 76);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (41, 29, 'RECHARGE_PIN', 'AIRTEL-RPIN-200', 'MCVEW8VCPDP5XHJ6BEVHP37D1E', '200', 'Airtel ₦200 Recharge PIN', NULL, '200.00000000', '200.00000000', '200.00000000', '0.0000', NULL, NULL, 0, 77);
+VALUES (41, 28, 'RECHARGE_PIN', 'AIRTEL-RPIN-200', 'MCVEW8VCPDP5XHJ6BEVHP37D1E', '200', 'Airtel ₦200 Recharge PIN', NULL, '200.00000000', '200.00000000', '200.00000000', '0.0000', NULL, NULL, 0, 77);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (42, 29, 'RECHARGE_PIN', 'AIRTEL-RPIN-300', '75EBV1ARTJ877XXS0N57QAM9Z9', '300', 'Airtel ₦300 Recharge PIN', NULL, '300.00000000', '300.00000000', '300.00000000', '0.0000', NULL, NULL, 0, 78);
+VALUES (42, 28, 'RECHARGE_PIN', 'AIRTEL-RPIN-300', '75EBV1ARTJ877XXS0N57QAM9Z9', '300', 'Airtel ₦300 Recharge PIN', NULL, '300.00000000', '300.00000000', '300.00000000', '0.0000', NULL, NULL, 0, 78);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (43, 29, 'RECHARGE_PIN', 'AIRTEL-RPIN-500', 'A8Y1M8J4VQVBA5PB9XDMQG5R8Q', '500', 'Airtel ₦500 Recharge PIN', NULL, '500.00000000', '500.00000000', '500.00000000', '0.0000', NULL, NULL, 0, 79);
+VALUES (43, 28, 'RECHARGE_PIN', 'AIRTEL-RPIN-500', 'A8Y1M8J4VQVBA5PB9XDMQG5R8Q', '500', 'Airtel ₦500 Recharge PIN', NULL, '500.00000000', '500.00000000', '500.00000000', '0.0000', NULL, NULL, 0, 79);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (44, 29, 'RECHARGE_PIN', 'AIRTEL-RPIN-1000', '92F6HHA5F80GCY8GM0W54GREPS', '1000', 'Airtel ₦1000 Recharge PIN', NULL, '1000.00000000', '1000.00000000', '1000.00000000', '0.0000', NULL, NULL, 0, 80);
+VALUES (44, 28, 'RECHARGE_PIN', 'AIRTEL-RPIN-1000', '92F6HHA5F80GCY8GM0W54GREPS', '1000', 'Airtel ₦1000 Recharge PIN', NULL, '1000.00000000', '1000.00000000', '1000.00000000', '0.0000', NULL, NULL, 0, 80);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (45, 30, 'RECHARGE_PIN', '9MOBILE-RPIN-50', 'PRSG7GBGETWPWXXBJAP5EAT26Z', '50', '9mobile ₦50 Recharge PIN', NULL, '50.00000000', '50.00000000', '50.00000000', '0.0000', NULL, NULL, 0, 81);
+VALUES (45, 32, 'RECHARGE_PIN', '9MOBILE-RPIN-50', 'PRSG7GBGETWPWXXBJAP5EAT26Z', '50', '9mobile ₦50 Recharge PIN', NULL, '50.00000000', '50.00000000', '50.00000000', '0.0000', NULL, NULL, 0, 81);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (46, 30, 'RECHARGE_PIN', '9MOBILE-RPIN-100', 'RB2Z3Q23PGGHBYT65AHYX0BNMT', '100', '9mobile ₦100 Recharge PIN', NULL, '100.00000000', '100.00000000', '100.00000000', '0.0000', NULL, NULL, 0, 82);
+VALUES (46, 32, 'RECHARGE_PIN', '9MOBILE-RPIN-100', 'RB2Z3Q23PGGHBYT65AHYX0BNMT', '100', '9mobile ₦100 Recharge PIN', NULL, '100.00000000', '100.00000000', '100.00000000', '0.0000', NULL, NULL, 0, 82);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (47, 30, 'RECHARGE_PIN', '9MOBILE-RPIN-200', 'Z107R1YZHD6KD8HFAZBV82HZ0R', '200', '9mobile ₦200 Recharge PIN', NULL, '200.00000000', '200.00000000', '200.00000000', '0.0000', NULL, NULL, 0, 83);
+VALUES (47, 32, 'RECHARGE_PIN', '9MOBILE-RPIN-200', 'Z107R1YZHD6KD8HFAZBV82HZ0R', '200', '9mobile ₦200 Recharge PIN', NULL, '200.00000000', '200.00000000', '200.00000000', '0.0000', NULL, NULL, 0, 83);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (48, 30, 'RECHARGE_PIN', '9MOBILE-RPIN-300', 'DBNAQ6J8F6WX0R0AH22W2MCAWR', '300', '9mobile ₦300 Recharge PIN', NULL, '300.00000000', '300.00000000', '300.00000000', '0.0000', NULL, NULL, 0, 84);
+VALUES (48, 32, 'RECHARGE_PIN', '9MOBILE-RPIN-300', 'DBNAQ6J8F6WX0R0AH22W2MCAWR', '300', '9mobile ₦300 Recharge PIN', NULL, '300.00000000', '300.00000000', '300.00000000', '0.0000', NULL, NULL, 0, 84);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (49, 30, 'RECHARGE_PIN', '9MOBILE-RPIN-500', 'VBE60WWQE49QCJ2KVXFCQAA0EQ', '500', '9mobile ₦500 Recharge PIN', NULL, '500.00000000', '500.00000000', '500.00000000', '0.0000', NULL, NULL, 0, 85);
+VALUES (49, 32, 'RECHARGE_PIN', '9MOBILE-RPIN-500', 'VBE60WWQE49QCJ2KVXFCQAA0EQ', '500', '9mobile ₦500 Recharge PIN', NULL, '500.00000000', '500.00000000', '500.00000000', '0.0000', NULL, NULL, 0, 85);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (50, 30, 'RECHARGE_PIN', '9MOBILE-RPIN-1000', 'RGDYZY9VFQZ5FMS1HF18HXSNCE', '1000', '9mobile ₦1000 Recharge PIN', NULL, '1000.00000000', '1000.00000000', '1000.00000000', '0.0000', NULL, NULL, 0, 86);
+VALUES (50, 32, 'RECHARGE_PIN', '9MOBILE-RPIN-1000', 'RGDYZY9VFQZ5FMS1HF18HXSNCE', '1000', '9mobile ₦1000 Recharge PIN', NULL, '1000.00000000', '1000.00000000', '1000.00000000', '0.0000', NULL, NULL, 0, 86);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (51, 31, 'DATA_PIN', 'MTN-DPIN-1GB', '680QWYCRQCKYSDDG9FT4SGY1EV', 'mtn-1gb', 'MTN 1GB Data PIN', '30 days', '700.00000000', '700.00000000', '700.00000000', '0.0000', NULL, NULL, 0, 87);
+VALUES (51, 27, 'DATA_PIN', 'MTN-DPIN-1GB', '680QWYCRQCKYSDDG9FT4SGY1EV', 'mtn-1gb', 'MTN 1GB Data PIN', '30 days', '700.00000000', '700.00000000', '700.00000000', '0.0000', NULL, NULL, 0, 87);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (52, 32, 'DATA_PIN', 'GLO-DPIN-1GB', 'MDHRF7PMFDQKY94QDC84G0J57G', 'glo-1gb', 'Glo 1GB Data PIN', '30 days', '550.00000000', '550.00000000', '550.00000000', '0.0000', NULL, NULL, 0, 88);
+VALUES (52, 31, 'DATA_PIN', 'GLO-DPIN-1GB', 'MDHRF7PMFDQKY94QDC84G0J57G', 'glo-1gb', 'Glo 1GB Data PIN', '30 days', '550.00000000', '550.00000000', '550.00000000', '0.0000', NULL, NULL, 0, 88);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (53, 33, 'DATA_PIN', 'AIRTEL-DPIN-1GB', 'TQJ5WQCNJ39SA2NE0HMMQH6YTT', 'airtel-1gb', 'Airtel 1GB Data PIN', '30 days', '650.00000000', '650.00000000', '650.00000000', '0.0000', NULL, NULL, 0, 89);
+VALUES (53, 29, 'DATA_PIN', 'AIRTEL-DPIN-1GB', 'TQJ5WQCNJ39SA2NE0HMMQH6YTT', 'airtel-1gb', 'Airtel 1GB Data PIN', '30 days', '650.00000000', '650.00000000', '650.00000000', '0.0000', NULL, NULL, 0, 89);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (54, 34, 'DATA_PIN', '9MOBILE-DPIN-1GB', 'ZQ5JG60EQ6910X60DFNJMTZJW3', '9mobile-1gb', '9mobile 1GB Data PIN', '30 days', '600.00000000', '600.00000000', '600.00000000', '0.0000', NULL, NULL, 0, 90);
+VALUES (54, 33, 'DATA_PIN', '9MOBILE-DPIN-1GB', 'ZQ5JG60EQ6910X60DFNJMTZJW3', '9mobile-1gb', '9mobile 1GB Data PIN', '30 days', '600.00000000', '600.00000000', '600.00000000', '0.0000', NULL, NULL, 0, 90);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (55, 35, 'BULK_SMS', 'BULK-SMS-STD', 'SW319EERVJH6NMM4RMSWEETY9X', 'bulk_sms', 'Bulk SMS (per page / recipient)', NULL, NULL, '6.00000000', NULL, '0.0000', NULL, NULL, 0, 91);
+VALUES (55, 34, 'BULK_SMS', 'BULK-SMS-STD', 'SW319EERVJH6NMM4RMSWEETY9X', 'bulk_sms', 'Bulk SMS (per page / recipient)', NULL, NULL, '6.00000000', NULL, '0.0000', NULL, NULL, 0, 91);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (56, 36, 'SMM', 'SVT-IG-FOLLOWERS', 'GDXV1ZZYMV0SC7BY5XBQ0YV7PX', 'followers', 'Instagram Followers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 92);
+VALUES (56, 35, 'SMM', 'SVT-IG-FOLLOWERS', 'GDXV1ZZYMV0SC7BY5XBQ0YV7PX', 'followers', 'Instagram Followers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 92);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (57, 36, 'SMM', 'SVT-IG-LIKES', 'GYXP45BYRGYRYSBP4ZRPGMF2Y6', 'likes', 'Instagram Likes (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 93);
+VALUES (57, 35, 'SMM', 'SVT-IG-LIKES', 'GYXP45BYRGYRYSBP4ZRPGMF2Y6', 'likes', 'Instagram Likes (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 93);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (58, 36, 'SMM', 'SVT-IG-VIEWS', '6NV3VX6ZPQ87E0ZQ6RNX2W5PH5', 'views', 'Instagram Views (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 94);
+VALUES (58, 35, 'SMM', 'SVT-IG-VIEWS', '6NV3VX6ZPQ87E0ZQ6RNX2W5PH5', 'views', 'Instagram Views (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 94);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (59, 36, 'SMM', 'SVT-IG-SUBSCRIBERS', 'HZRT68XE39B5KYPV5S5AS24F4Q', 'subscribers', 'Instagram Subscribers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 95);
+VALUES (59, 35, 'SMM', 'SVT-IG-SUBSCRIBERS', 'HZRT68XE39B5KYPV5S5AS24F4Q', 'subscribers', 'Instagram Subscribers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 95);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (60, 37, 'SMM', 'SVT-FB-FOLLOWERS', '1F12KSW108F6CMXG28S1CA44AE', 'followers', 'Facebook Followers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 96);
+VALUES (60, 36, 'SMM', 'SVT-FB-FOLLOWERS', '1F12KSW108F6CMXG28S1CA44AE', 'followers', 'Facebook Followers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 96);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (61, 37, 'SMM', 'SVT-FB-LIKES', 'V2GAHVHYVVTZYQSHEHZ08SMNSS', 'likes', 'Facebook Likes (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 97);
+VALUES (61, 36, 'SMM', 'SVT-FB-LIKES', 'V2GAHVHYVVTZYQSHEHZ08SMNSS', 'likes', 'Facebook Likes (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 97);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (62, 37, 'SMM', 'SVT-FB-VIEWS', 'VMHSCBCSQHQ9KEYSNSAH9D6XQT', 'views', 'Facebook Views (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 98);
+VALUES (62, 36, 'SMM', 'SVT-FB-VIEWS', 'VMHSCBCSQHQ9KEYSNSAH9D6XQT', 'views', 'Facebook Views (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 98);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (63, 37, 'SMM', 'SVT-FB-SUBSCRIBERS', '91FQQWDJCR4DZ89F5963WSWNJ5', 'subscribers', 'Facebook Subscribers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 99);
+VALUES (63, 36, 'SMM', 'SVT-FB-SUBSCRIBERS', '91FQQWDJCR4DZ89F5963WSWNJ5', 'subscribers', 'Facebook Subscribers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 99);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (64, 38, 'SMM', 'SVT-YT-FOLLOWERS', 'Z5NB24EN7T9NRX7DHX9QY4HN75', 'followers', 'YouTube Followers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 100);
+VALUES (64, 37, 'SMM', 'SVT-YT-FOLLOWERS', 'Z5NB24EN7T9NRX7DHX9QY4HN75', 'followers', 'YouTube Followers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 100);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (65, 38, 'SMM', 'SVT-YT-LIKES', 'E3YQW6726J9QFF07AT85TW1Z2J', 'likes', 'YouTube Likes (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 101);
+VALUES (65, 37, 'SMM', 'SVT-YT-LIKES', 'E3YQW6726J9QFF07AT85TW1Z2J', 'likes', 'YouTube Likes (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 101);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (66, 38, 'SMM', 'SVT-YT-VIEWS', 'SNK1KTNJ9G22ZK7J7NFZPMYP6G', 'views', 'YouTube Views (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 102);
+VALUES (66, 37, 'SMM', 'SVT-YT-VIEWS', 'SNK1KTNJ9G22ZK7J7NFZPMYP6G', 'views', 'YouTube Views (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 102);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (67, 38, 'SMM', 'SVT-YT-SUBSCRIBERS', 'F57QWSX8Z3KBNWJ6N8XJXWKNX6', 'subscribers', 'YouTube Subscribers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 103);
+VALUES (67, 37, 'SMM', 'SVT-YT-SUBSCRIBERS', 'F57QWSX8Z3KBNWJ6N8XJXWKNX6', 'subscribers', 'YouTube Subscribers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 103);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (68, 39, 'SMM', 'SVT-TT-FOLLOWERS', '3X3KKBEM1XSY7YF9N5GMVKWWSS', 'followers', 'TikTok Followers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 104);
+VALUES (68, 38, 'SMM', 'SVT-TT-FOLLOWERS', '3X3KKBEM1XSY7YF9N5GMVKWWSS', 'followers', 'TikTok Followers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 104);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (69, 39, 'SMM', 'SVT-TT-LIKES', 'NEGXPCQ98FW5MR4AAJZ1SNX1DE', 'likes', 'TikTok Likes (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 105);
+VALUES (69, 38, 'SMM', 'SVT-TT-LIKES', 'NEGXPCQ98FW5MR4AAJZ1SNX1DE', 'likes', 'TikTok Likes (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 105);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (70, 39, 'SMM', 'SVT-TT-VIEWS', '82R9WEK87ZX33G2X1A9EGMX6ZS', 'views', 'TikTok Views (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 106);
+VALUES (70, 38, 'SMM', 'SVT-TT-VIEWS', '82R9WEK87ZX33G2X1A9EGMX6ZS', 'views', 'TikTok Views (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 106);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (71, 39, 'SMM', 'SVT-TT-SUBSCRIBERS', '83JQ30K25NC4PPP865EQCMF2SJ', 'subscribers', 'TikTok Subscribers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 107);
+VALUES (71, 38, 'SMM', 'SVT-TT-SUBSCRIBERS', '83JQ30K25NC4PPP865EQCMF2SJ', 'subscribers', 'TikTok Subscribers (per 1,000)', NULL, NULL, '1000.00000000', NULL, '0.0000', NULL, NULL, 0, 107);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (72, 40, 'BETTING', 'BET9JA-FUND', '4FZE3QCQ2YCQ812QG7HSNQ3E7N', 'bet9ja', 'Bet9ja Wallet Funding', NULL, NULL, '100.00000000', '0.00000000', '0.0000', '100.00000000', '100000.00000000', 0, 108);
+VALUES (72, 39, 'BETTING', 'BET9JA-FUND', '4FZE3QCQ2YCQ812QG7HSNQ3E7N', 'bet9ja', 'Bet9ja Wallet Funding', NULL, NULL, '100.00000000', '0.00000000', '0.0000', '100.00000000', '100000.00000000', 0, 108);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (73, 41, 'BETTING', 'SPORTYBET-FUND', '8TH44C8WPRAH8PNHCCAKAEVPK0', 'sportybet', 'SportyBet Wallet Funding', NULL, NULL, '100.00000000', '0.00000000', '0.0000', '100.00000000', '100000.00000000', 0, 109);
+VALUES (73, 40, 'BETTING', 'SPORTYBET-FUND', '8TH44C8WPRAH8PNHCCAKAEVPK0', 'sportybet', 'SportyBet Wallet Funding', NULL, NULL, '100.00000000', '0.00000000', '0.0000', '100.00000000', '100000.00000000', 0, 109);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (74, 42, 'BETTING', '1XBET-FUND', 'SF7FTPE31NCS7PSFX5GYETMV1W', '1xbet', '1xBet Wallet Funding', NULL, NULL, '100.00000000', '0.00000000', '0.0000', '100.00000000', '100000.00000000', 0, 110);
+VALUES (74, 41, 'BETTING', '1XBET-FUND', 'SF7FTPE31NCS7PSFX5GYETMV1W', '1xbet', '1xBet Wallet Funding', NULL, NULL, '100.00000000', '0.00000000', '0.0000', '100.00000000', '100000.00000000', 0, 110);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (75, 43, 'BETTING', 'BETWAY-FUND', 'HARZAXWWJ91Z6WYB4T3HZC3WM2', 'betway', 'Betway Wallet Funding', NULL, NULL, '100.00000000', '0.00000000', '0.0000', '100.00000000', '100000.00000000', 0, 111);
+VALUES (75, 42, 'BETTING', 'BETWAY-FUND', 'HARZAXWWJ91Z6WYB4T3HZC3WM2', 'betway', 'Betway Wallet Funding', NULL, NULL, '100.00000000', '0.00000000', '0.0000', '100.00000000', '100000.00000000', 0, 111);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (76, 44, 'VIRTUAL_CARD', 'VCARD-USD-NEW', 'MT1CGNPAJ48XDT765S4RH57M1E', 'virtual', 'USD Virtual Card Issuance', NULL, NULL, '1000.00000000', '0.00000000', '0.0000', '2000.00000000', '200000.00000000', 0, 112);
+VALUES (76, 43, 'VIRTUAL_CARD', 'VCARD-USD-NEW', 'MT1CGNPAJ48XDT765S4RH57M1E', 'virtual', 'USD Virtual Card Issuance', NULL, NULL, '1000.00000000', '0.00000000', '0.0000', '2000.00000000', '200000.00000000', 0, 112);
 
 INSERT INTO `vtu_products` (`id`, `network_id`, `service_type`, `code`, `public_id`, `provider_code`, `name`, `validity`, `face_value`, `price`, `provider_cost`, `discount_percent`, `min_amount`, `max_amount`, `is_active`, `sorting`)
-VALUES (77, 45, 'VIRTUAL_CARD', 'VCARD-NGN-NEW', 'WQCGCN06RDTMB03TKJ0X6J3H84', 'naira', 'NGN Virtual Card Issuance', NULL, NULL, '1000.00000000', '0.00000000', '0.0000', '2000.00000000', '200000.00000000', 0, 113);
+VALUES (77, 44, 'VIRTUAL_CARD', 'VCARD-NGN-NEW', 'WQCGCN06RDTMB03TKJ0X6J3H84', 'naira', 'NGN Virtual Card Issuance', NULL, NULL, '1000.00000000', '0.00000000', '0.0000', '2000.00000000', '200000.00000000', 0, 113);
 
 -- number_countries
 INSERT INTO `number_countries` (`id`, `code`, `public_id`, `name`, `dial_prefix`, `flag_emoji`, `is_active`, `sorting`)

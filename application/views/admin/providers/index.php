@@ -186,9 +186,13 @@ $search = $search ?? '';
         <span class="mono">https://standardvtu.com.ng/api/v1</span>; choose <span class="mono">v1</span>
         or <span class="mono">v2</span> via <span class="mono">retry_policy.standardvtu_ng.api_version</span>)
         and paste your secret key. Test connection reads your wallet balance. Sync services imports
-        <strong>data plans</strong> (inactive, priced at cost); review and activate starter rows for
-        recharge PINs, data PINs, bulk SMS, SMM, betting, virtual cards, IBEDC, KEDCO, and NABTEB under
-        <strong>Admin → Catalogue</strong>. See <span class="mono">docs/module-standardvtu-provider.md</span>.
+        <strong>every service the vendor publishes</strong> — each plan group in
+        <span class="mono">GET /plans</span> (data plans, and cable bouquets when it publishes them) plus one
+        variable-amount row for airtime, recharge/data PINs, bulk SMS, SMM, betting, virtual cards, exam PINs
+        and every disco — all inactive and priced at cost, including brands and services this panel has no row
+        for yet (those network rows are created during the sync). Price, switch on and activate them in
+        <strong>Admin → Catalogue</strong>; a whole network can be switched on or off there too. See
+        <span class="mono">docs/module-standardvtu-provider.md</span>.
       </p>
     </details>
     <details class="text-sm muted">
