@@ -388,6 +388,140 @@ class VtuCatalogueSyncTest extends TestCase
         return array($app, $svc, $provider, $net_ids);
     }
 
+    /* ------------------------- StandardVTU coverage ---------------------- */
+
+    /** A StandardVTU world: plan list, one cable brand, one disco. */
+    private function real_standardvtu_sync_app(VtuCatalogueSyncRoutedHttp $http)
+    {
+        $app = new IntegrationHarness();
+        $app->seed_minimal();
+        $now = gmdate('Y-m-d H:i:s');
+
+        $app->db->insert('providers', array(
+            'public_id'         => 'PROV0000000000000000000077',
+            'name'              => 'StandardVTU Live',
+            'api_url'           => 'https://standardvtu.com.ng/api',
+            'api_key_encrypted' => 'test-token',
+            'api_type'          => 'STANDARDVTU_NG',
+            'status'            => 'ACTIVE',
+            'currency'          => 'NGN',
+            'timeout_ms'        => 15000,
+            'created_at'        => $now,
+            'updated_at'        => $now,
+        ));
+        $provider_id = $app->db->insert_id();
+
+        $nets = array(
+            array('MTN',      'MTN',           'AIRTIME'),
+            array('MTN-DATA', 'MTN Data',      'DATA'),
+            array('DSTV',     'DSTV',          'CABLE'),
+            array('IKEDC',    'Ikeja Electric','ELECTRICITY'),
+        );
+        $net_ids = array();
+        foreach ($nets as $i => $n) {
+            $app->db->insert('vtu_networks', array(
+                'public_id'    => 'VNET'.str_pad((string)($i + 40), 22, '0', STR_PAD_LEFT),
+                'code'         => $n[0],
+                'name'         => $n[1],
+                'service_type' => $n[2],
+                'is_active'    => 1,
+                'sorting'      => $i,
+                'created_at'   => $now,
+                'updated_at'   => $now,
+            ));
+            $net_ids[$n[0]] = $app->db->insert_id();
+        }
+        $app->db->insert('vtu_products', array(
+            'public_id' => 'VPRD0000000000000000000201',
+            'network_id' => $net_ids['IKEDC'], 'provider_id' => $provider_id,
+            'service_type' => 'ELECTRICITY', 'code' => 'IKEDC-ELECTRICITY',
+            'name' => 'Ikeja Prepaid', 'price' => null, 'face_value' => null,
+            'discount_percent' => '0.0000', 'min_amount' => '500', 'max_amount' => '100000',
+            'is_active' => 1, 'sorting' => 0, 'created_at' => $now, 'updated_at' => $now,
+        ));
+
+        $app->model(array('Provider_model', 'Vtu_network_model', 'Vtu_product_model'));
+        $app->securehttpclient = $http;
+        $app->encryptionservice = new VtuCatalogueSyncPassthroughEncryption();
+        $app->provider_manager = new Provider_manager();
+        unset($app->providersyncservice);
+        $svc = new ProviderSyncService();
+        $provider = $app->Provider_model->find_by_id($provider_id);
+
+        return array($app, $svc, $provider, $net_ids);
+    }
+
+    /**
+     * The StandardVTU gap, end to end: only DATA networks with a row were ever
+     * asked, so a plan group for a brand the panel did not carry, the bouquet
+     * list published beside the plans, and every PIN / SMS / SMM / betting /
+     * card / exam service simply did not exist after a sync.
+     */
+    public function testStandardVtuSyncLeavesNoPublishedServiceBehind()
+    {
+        $http = new VtuCatalogueSyncRoutedHttp(array(
+            '/api/plans' => array(
+                'status' => 'success',
+                'data'   => array(
+                    array('network' => 'MTN', 'plan_code' => 'MTN-1GB', 'data_size' => '1 GB',
+                          'plan_type' => 'SME', 'validity' => '30 Days', 'price' => 700),
+                    array('network' => 'smile', 'plan_code' => 'SMILE-10GB', 'data_size' => '10 GB',
+                          'plan_type' => 'MONTHLY', 'validity' => '30 Days', 'price' => 2500),
+                    array('network' => 'dstv', 'plan_code' => 'dstv-padi', 'name' => 'DStv Padi',
+                          'validity' => '1 month', 'price' => 2150),
+                    array('network' => 'showmax', 'plan_code' => 'showmax-mobile',
+                          'name' => 'Showmax Mobile', 'price' => 1200),
+                ),
+            ),
+        ));
+        list($app, $svc, $provider, $net_ids) = $this->real_standardvtu_sync_app($http);
+        $this->assertNotNull($provider, 'the STANDARDVTU_NG provider row is missing');
+
+        $res = $svc->sync_services($provider);
+        $this->assertTrue($res['ok'], json_encode($res));
+
+        // The plan group for a brand with no row here is now a network.
+        $smile = $app->db->where('code', 'SMILE-DATA')->get('vtu_networks')->row();
+        $this->assertNotNull($smile, 'a discovered plan group must become a network');
+        $this->assertSame('DATA', $smile->service_type);
+        $smile_plan = $app->Vtu_product_model->find_by_code((int)$smile->id, 'DATA', 'SMILE-10GB');
+        $this->assertNotNull($smile_plan);
+        $this->assertSame(0, (int)$smile_plan->is_active, 'nothing imported may be sellable');
+
+        // The bouquet list is a CABLE network, addressed by its brand.
+        // The catalogue code is the vendor's plan code upper-cased (codes are
+        // unique per network+type, and a bouquet code is not ours to rewrite).
+        $dstv_padi = $app->Vtu_product_model->find_by_code($net_ids['DSTV'], 'CABLE', 'DSTV-PADI');
+        $this->assertNotNull($dstv_padi, 'cable bouquets were never imported before');
+        $this->assertSame('DStv Padi', $dstv_padi->name);
+        $this->assertSame(0, (int)$dstv_padi->is_active);
+        $showmax = $app->db->where('code', 'SHOWMAX')->get('vtu_networks')->row();
+        $this->assertNotNull($showmax);
+        $this->assertSame('CABLE', $showmax->service_type);
+
+        // Services with no price list arrive as networks with one variable row.
+        foreach (array('SVT-IG' => 'SMM', 'BET9JA' => 'BETTING', 'BULK-SMS' => 'BULK_SMS',
+                       'VCARD-USD' => 'VIRTUAL_CARD', 'NABTEB' => 'EXAM_PIN',
+                       'EKEDC' => 'ELECTRICITY') as $code => $type) {
+            $net = $app->db->where('code', $code)->get('vtu_networks')->row();
+            $this->assertNotNull($net, $code.' must exist after the sync');
+            $this->assertSame($type, $net->service_type);
+            $rows = $app->db->where('network_id', (int)$net->id)->get('vtu_products')->result();
+            $this->assertCount(1, $rows, $code.' must have its one order row');
+            $this->assertSame(0, (int)$rows[0]->is_active);
+            $this->assertNull($rows[0]->price, 'a variable row is priced by the operator');
+        }
+
+        // Idempotent: the second pass adds no duplicates.
+        $before = array();
+        foreach ($app->db->get('vtu_networks')->result() as $n) $before[] = $n->code;
+        $again = $svc->sync_services($provider);
+        $this->assertTrue($again['ok'], json_encode($again));
+        $after = array();
+        foreach ($app->db->get('vtu_networks')->result() as $n) $after[] = $n->code;
+        $this->assertSame($before, $after, 'a re-sync must not duplicate networks');
+    }
+
     public function testNewSyncedProductsArriveInactiveAtCostAndRepeatedSyncIsIdempotent()
     {
         $http = new VtuCatalogueSyncRoutedHttp(array(

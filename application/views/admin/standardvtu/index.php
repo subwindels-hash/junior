@@ -38,6 +38,46 @@ $base_query = array_filter(array(
   <?php endif; ?>
 </div>
 
+<?php
+  $catalogue = $catalogue ?? array();
+  $catalogue_labels = $catalogue_labels ?? array();
+?>
+<div class="card mb-4">
+  <h3 class="card-title">What "Sync services" imports</h3>
+  <p class="muted text-xs mb-2">
+    Everything StandardVTU publishes reaches the catalogue, including services this panel has no row for yet —
+    nothing is skipped because our list did not name it. Imported products arrive <strong>inactive, priced at vendor
+    cost</strong>: price and switch them on in <a href="<?=site_url('admin/catalogue/vtu')?>">Admin &rarr; Catalogue</a>,
+    where a whole network can also be switched on or off.
+  </p>
+  <table class="table">
+    <tbody>
+      <tr>
+        <th>Data plans &amp; cable bouquets</th>
+        <td class="text-xs">
+          Every plan group in <span class="mono">GET /plans</span>, including a brand with no network row here
+          (it is created on the spot). Bouquets are imported under their provider (DSTV, GOtv, StarTimes, …).
+        </td>
+      </tr>
+      <?php foreach ($catalogue as $type => $names): ?>
+        <tr>
+          <th><?=$e($catalogue_labels[$type] ?? ucwords(str_replace('_', ' ', (string)$type)))?></th>
+          <td class="text-xs">
+            <?=$e(implode(', ', array_unique($names)))?>
+            — one variable-amount row per network, priced by you.
+          </td>
+        </tr>
+      <?php endforeach; ?>
+      <tr>
+        <th>Electricity</th>
+        <td class="text-xs">
+          One variable-amount row per disco StandardVTU can pay (<?=$e(implode(', ', array_values($discos ?? array('Ikeja Electric', 'Eko Electric', 'Abuja Electric', 'Ibadan Electric', 'Kano Electric'))))?>).
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
 <?php if (is_array($result)): ?>
 <div class="card mb-4">
   <h3 class="card-title">Last order</h3>

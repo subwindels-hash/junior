@@ -157,7 +157,127 @@ class StandardVtuNgAdapterTest extends TestCase
             ->variations('MTN-DATA');
         $this->assertSame('MTN-1GB', $res['variations'][0]['variation_code']);
         $this->assertSame('280', $res['variations'][0]['amount']);
-        $this->assertSame('https://standardvtu.com.ng/api/plans?network=mtn', $http->calls[0]['url']);
+        $this->assertSame('MTN 1 GB MONTHLY', $res['variations'][0]['name']);
+        // One unfiltered document: the vendor's ?network= filter only accepts
+        // the four telecom networks, so asking for one plan group can never
+        // reveal a group nobody had a row for.
+        $this->assertSame('https://standardvtu.com.ng/api/plans', $http->calls[0]['url']);
+    }
+
+    /* ------------------- every service, not a known list ------------------ */
+
+    /**
+     * The gap: the sync only ever asked about DATA networks that already had a
+     * row and were switched on, so a plan group the vendor published for a
+     * brand the panel did not carry — and the bouquet list published next to
+     * it — was never requested and never reported.
+     */
+    public function testDiscoveryReadsThePlanListRatherThanAKnownNetworkList()
+    {
+        $adapter = $this->adapter(200, array('status' => 'success', 'data' => array(
+            array('network' => 'MTN', 'plan_code' => 'MTN-1GB', 'data_size' => '1 GB', 'price' => 280),
+            array('network' => 'smile', 'plan_code' => 'SMILE-10GB', 'data_size' => '10 GB', 'price' => 2500),
+            array('network' => 'dstv', 'plan_code' => 'dstv-padi', 'name' => 'DStv Padi', 'price' => 2150),
+            array('network' => 'showmax', 'plan_code' => 'showmax-mobile', 'name' => 'Showmax Mobile', 'price' => 1200),
+        )), $http);
+
+        $by_code = array();
+        foreach ($adapter->catalogue_networks() as $n) $by_code[$n['code']] = $n;
+
+        // A brand the panel has no row for is discovered, and its code
+        // round-trips the word the vendor expects back.
+        $this->assertArrayHasKey('SMILE-DATA', $by_code);
+        $this->assertSame('DATA', $by_code['SMILE-DATA']['service_type']);
+        $this->assertSame('Smile Data', $by_code['SMILE-DATA']['name']);
+
+        // Bouquets are a CABLE price list, addressed by brand.
+        $this->assertSame('CABLE', $by_code['DSTV']['service_type']);
+        $this->assertSame('CABLE', $by_code['SHOWMAX']['service_type']);
+        $this->assertSame('Showmax', $by_code['SHOWMAX']['name']);
+
+        // The known telecom still arrives as its panel code.
+        $this->assertArrayHasKey('MTN-DATA', $by_code);
+        $this->assertSame('DATA', $by_code['MTN-DATA']['service_type']);
+    }
+
+    /** The whole plan list is fetched once, however many networks ask for it. */
+    public function testThePlanListIsFetchedOncePerSync()
+    {
+        $adapter = $this->adapter(200, array('status' => 'success', 'data' => array(
+            array('network' => 'MTN', 'plan_code' => 'MTN-1GB', 'data_size' => '1 GB', 'price' => 280),
+            array('network' => 'GLO', 'plan_code' => 'GLO-1GB', 'data_size' => '1 GB', 'price' => 270),
+        )), $http);
+
+        $adapter->catalogue_networks();
+        $adapter->variations('MTN-DATA');
+        $adapter->variations('GLO-DATA');
+
+        $this->assertCount(1, $http->calls, 'one document, not one call per network');
+        $this->assertSame('https://standardvtu.com.ng/api/plans', $http->calls[0]['url']);
+    }
+
+    /** A bouquet row is named by the vendor, not recomposed from data fields. */
+    public function testCableBouquetsKeepTheirPublishedNames()
+    {
+        $res = $this->adapter(200, array('status' => 'success', 'data' => array(
+            array('network' => 'DSTV', 'plan_code' => 'dstv-compact', 'name' => 'DStv Compact', 'price' => 7900),
+            array('network' => 'MTN', 'plan_code' => 'MTN-1GB', 'price' => 280),
+        )))->variations('DSTV');
+        $this->assertTrue($res['ok']);
+        $this->assertCount(1, $res['variations']);
+        $this->assertSame('DStv Compact', $res['variations'][0]['name']);
+        $this->assertSame('dstv-compact', $res['variations'][0]['variation_code']);
+    }
+
+    /** Every service without a price list is reported, so none can be absent. */
+    public function testDiscoveryReportsTheServicesThatHaveNoPriceList()
+    {
+        $adapter = $this->adapter(200, array('status' => 'success', 'data' => array()));
+        $by_code = array();
+        foreach ($adapter->catalogue_networks() as $n) $by_code[$n['code']] = $n;
+
+        foreach (array('MTN' => 'AIRTIME', 'GLO' => 'AIRTIME',
+                       'MTN-RPIN' => 'RECHARGE_PIN', 'GLO-DPIN' => 'DATA_PIN',
+                       'BULK-SMS' => 'BULK_SMS', 'SVT-IG' => 'SMM', 'BET9JA' => 'BETTING',
+                       'VCARD-USD' => 'VIRTUAL_CARD', 'NABTEB' => 'EXAM_PIN',
+                       'IKEDC' => 'ELECTRICITY', 'EKEDC' => 'ELECTRICITY') as $code => $type) {
+            $this->assertArrayHasKey($code, $by_code, $code.' must be reported');
+            $this->assertSame($type, $by_code[$code]['service_type']);
+            $this->assertTrue(!empty($by_code[$code]['variable']),
+                $code.' has no price list, so the sync must create it as a variable row');
+        }
+        $this->assertSame('NABTEB', $by_code['NABTEB']['name']);
+    }
+
+    /** An unreadable plan list must not look like a provider with one network. */
+    public function testAnUnreadablePlanListStillReportsTheDocumentedNetworks()
+    {
+        $adapter = $this->adapter(500, array('status' => 'error', 'message' => 'down'));
+        $codes = array();
+        foreach ($adapter->catalogue_networks() as $n) $codes[] = $n['code'];
+        foreach (array('MTN-DATA', 'GLO-DATA', 'AIRTEL-DATA', '9MOBILE-DATA',
+                       'DSTV', 'GOTV', 'STARTIMES', 'BULK-SMS', 'IKEDC') as $code) {
+            $this->assertContains($code, $codes, $code.' is documented and must survive a failed call');
+        }
+    }
+
+    /** A cable brand the vendor adds later can be named without a code change. */
+    public function testRetryPolicyCanNameNewCableBrandsAndExamBodies()
+    {
+        $policy = json_encode(array('standardvtu_ng' => array(
+            'cable_networks' => array('Zambezi'),
+            'exam_networks'  => array('jamb'),
+            'disco_ids'      => array('PHED' => 'ph'),
+        )));
+        $adapter = $this->adapter(200, array('status' => 'success', 'data' => array(
+            array('network' => 'zambezi', 'plan_code' => 'zam-1', 'price' => 500),
+        )), $http, $policy);
+
+        $by_code = array();
+        foreach ($adapter->catalogue_networks() as $n) $by_code[$n['code']] = $n;
+        $this->assertSame('CABLE', $by_code['ZAMBEZI']['service_type']);
+        $this->assertSame('EXAM_PIN', $by_code['JAMB']['service_type']);
+        $this->assertSame('ELECTRICITY', $by_code['PHED']['service_type']);
     }
 
     public function testMeterValidation()

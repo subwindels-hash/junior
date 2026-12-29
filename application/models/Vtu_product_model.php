@@ -128,14 +128,16 @@ class Vtu_product_model extends MY_Model {
     }
 
     /**
-     * Make sure a variable-amount network (airtime, electricity) has its one
-     * order row, so a network a vendor sync discovered is not an empty tab.
+     * Make sure a variable-amount network (airtime, electricity, a betting
+     * top-up, a PIN face value) has its one order row, so a network a vendor
+     * sync discovered is not an empty tab.
      *
-     * A disco has no price list — the customer types the amount — so there is
-     * nothing for `upsert_from_provider()` to mirror. The row arrives inactive
-     * with no selling price and no cost: an operator sets the bounds and
-     * discount in Admin > Catalogue before it can be sold. An existing row is
-     * never touched (its price, bounds and switch are the operator's).
+     * These services have no price list — the customer types the amount or
+     * picks the face — so there is nothing for `upsert_from_provider()` to
+     * mirror. The row arrives inactive with no selling price and no cost: an
+     * operator sets the bounds and discount in Admin > Catalogue before it can
+     * be sold. An existing row is never touched (its price, bounds and switch
+     * are the operator's).
      *
      * @return string 'inserted'|'unchanged'
      */
@@ -145,9 +147,28 @@ class Vtu_product_model extends MY_Model {
                              ->get($this->table)->row();
         if ($existing) return 'unchanged';
 
-        $is_airtime = strtoupper((string)$service_type) === 'AIRTIME';
+        $type = strtoupper((string)$service_type);
+        $suffix = array(
+            'AIRTIME'      => 'AIRTIME',
+            'ELECTRICITY'  => 'ELECTRICITY',
+            'BETTING'      => 'BET',
+            'BULK_SMS'     => 'SMS',
+            'SMM'          => 'SMM',
+            'RECHARGE_PIN' => 'RPIN',
+            'DATA_PIN'     => 'DPIN',
+            'VIRTUAL_CARD' => 'CARD',
+            'EXAM_PIN'     => 'PIN',
+        );
         $code = strtoupper(preg_replace('/[^A-Za-z0-9._-]/', '-', (string)$network_code))
-            .'-'.($is_airtime ? 'AIRTIME' : 'ELECTRICITY');
+            .'-'.(isset($suffix[$type]) ? $suffix[$type] : $type);
+        // Bounds only where the service itself has a documented range; every
+        // other type is validated per transaction by VtuService.
+        $bounds = array(
+            'AIRTIME'      => array('50.00000000', '50000.00000000'),
+            'ELECTRICITY'  => array('500.00000000', '100000.00000000'),
+            'BETTING'      => array('100.00000000', '100000.00000000'),
+            'VIRTUAL_CARD' => array('2000.00000000', '200000.00000000'),
+        );
         $now = $this->now_utc();
         $this->db->insert($this->table, array(
             'public_id'        => marvy_public_id(),
@@ -159,8 +180,8 @@ class Vtu_product_model extends MY_Model {
             'price'            => null,
             'face_value'       => null,
             'discount_percent' => '0.0000',
-            'min_amount'       => $is_airtime ? '50.00000000' : '500.00000000',
-            'max_amount'       => $is_airtime ? '50000.00000000' : '100000.00000000',
+            'min_amount'       => isset($bounds[$type]) ? $bounds[$type][0] : null,
+            'max_amount'       => isset($bounds[$type]) ? $bounds[$type][1] : null,
             'is_active'        => 0,
             'sorting'          => 500,
             'created_at'       => $now,

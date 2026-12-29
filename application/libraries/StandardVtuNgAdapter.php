@@ -44,6 +44,34 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
 
     private static $exam_types = array('WAEC' => 'waec', 'NECO' => 'neco', 'NABTEB' => 'nabteb');
 
+    /**
+     * Cable brands. A bouquet list is the one price list the purchase path
+     * addresses by brand (`POST /cable-tv` takes `provider`), so a plan group
+     * is only ever treated as CABLE when its network word is one of these.
+     * Anything else stays DATA — a bouquet code sent to /data is refused by the
+     * vendor, while a data plan sent to /cable-tv could bill the wrong thing.
+     * Extend it per provider with retry_policy.standardvtu_ng.cable_networks.
+     */
+    private static $cable_networks = array('dstv', 'gotv', 'startimes', 'startime',
+                                           'showmax', 'tstv', 'swift', 'canal');
+
+    /** Data networks asked about when GET /plans cannot be read at all. */
+    private static $data_networks = array('mtn', 'glo', 'airtel', '9mobile');
+
+    /** Human labels for vendor network words used by catalogue_networks(). */
+    private static $network_labels = array(
+        'mtn' => 'MTN', 'glo' => 'Glo', 'airtel' => 'Airtel', '9mobile' => '9mobile',
+        'smile' => 'Smile', 'spectranet' => 'Spectranet', 'ntel' => 'Ntel', 't2' => 'T2',
+        'dstv' => 'DSTV', 'gotv' => 'GOtv', 'startimes' => 'StarTimes', 'startime' => 'StarTimes',
+        'showmax' => 'Showmax', 'tstv' => 'TSTV',
+    );
+
+    /** Human labels for the discos the adapter can address. */
+    private static $disco_labels = array(
+        'IKEDC' => 'Ikeja Electric', 'EKEDC' => 'Eko Electric', 'AEDC' => 'Abuja Electric',
+        'IBEDC' => 'Ibadan Electric', 'KEDCO' => 'Kano Electric',
+    );
+
     private static $smm_platforms = array(
         'SVT-IG'    => 'instagram', 'INSTAGRAM' => 'instagram',
         'SVT-FB'    => 'facebook',  'FACEBOOK'  => 'facebook',
@@ -65,6 +93,9 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
     private $provider;
     private $http;
     private $discos_map;
+    private $cable_words;
+    private $exam_words;
+    private $plans_document = null;
     private $api_base;
 
     public function __construct($provider_row, $http = null) {
@@ -73,6 +104,8 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         $this->http = $http ?: new SecureHttpClient(array('timeout' => $timeout));
 
         $this->discos_map = self::$discos;
+        $this->cable_words = self::$cable_networks;
+        $this->exam_words = array_values(self::$exam_types);
         $this->api_base = self::API_BASE;
         $version_pinned = false;
         $cfg = json_decode((string)($provider_row->retry_policy ?? ''), true);
@@ -81,6 +114,16 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
             if (isset($svt['disco_ids']) && is_array($svt['disco_ids'])) {
                 foreach ($svt['disco_ids'] as $code => $name) {
                     $this->discos_map[strtoupper((string)$code)] = (string)$name;
+                }
+            }
+            // A brand or exam body the vendor adds after this shipped: name it
+            // here and the sync classifies its plans without a code change.
+            foreach (array('cable_networks' => 'cable_words', 'exam_networks' => 'exam_words') as $key => $prop) {
+                if (empty($svt[$key]) || !is_array($svt[$key])) continue;
+                foreach ($svt[$key] as $word) {
+                    if (!is_scalar($word)) continue;
+                    $clean = $this->word($word);
+                    if ($clean !== '' && !in_array($clean, $this->$prop, true)) $this->$prop[] = $clean;
                 }
             }
             $ver = isset($svt['api_version']) ? strtolower(trim((string)$svt['api_version'])) : '';
@@ -405,21 +448,45 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
             'currency' => (string)($res['data']['data']['currency'] ?? 'NGN'));
     }
 
-    /** Only data plans have a documented price list. */
-    public static function catalogue_types() { return array('DATA'); }
+    /**
+     * Service types this adapter can pull a price list for.
+     *
+     * DATA only was the gap: a bouquet list the vendor publishes next to its
+     * data plans was never asked for, so a cable provider present in the panel
+     * could sync cleanly and still show nothing. Both are price lists of the
+     * same `GET /plans` document, so both are asked for now. Everything else
+     * the vendor sells (PINs, SMS, SMM, betting, cards, electricity) has no
+     * price list and arrives through catalogue_networks() as `variable`.
+     */
+    public static function catalogue_types() { return array('DATA', 'CABLE'); }
 
+    /**
+     * Variations (data bundles, cable bouquets) for one of our network codes.
+     *
+     * One unfiltered `GET /plans` call and a local filter, deliberately: the
+     * vendor's `?network=` filter only accepts the four telecom networks, so a
+     * filtered call could never reveal a plan group it did not already know
+     * about — the exact way a brand the panel had no row for stayed invisible.
+     * Every row whose network matches is returned, whatever its plan family
+     * (SME, gifting, corporate), because the purchase path takes its
+     * `plan_code` back verbatim.
+     *
+     * @return array{ok:bool,variations?:array,service_id?:string,error?:string}
+     */
     public function variations($network_code) {
         $network = $this->network($network_code);
-        $res = $this->plans($network);
+        $res = $this->plans();
         if (empty($res['ok'])) return $res;
+
         $out = array();
-        foreach ($res['data'] as $row) {
-            if (!is_array($row) || empty($row['plan_code'])
-                    || $this->word($row['network'] ?? $network) !== $network) continue;
+        foreach ((array)$res['data'] as $row) {
+            if (!is_array($row)) continue;
+            if ($this->word($row['network'] ?? $network) !== $network) continue;
+            $code = $row['plan_code'] ?? ($row['code'] ?? null);
+            if (!is_scalar($code) || trim((string)$code) === '') continue;
             $out[] = array(
-                'variation_code' => (string)$row['plan_code'],
-                'name'           => trim(strtoupper($network).' '.($row['data_size'] ?? $row['plan_code'])
-                                        .' '.($row['plan_type'] ?? '')),
+                'variation_code' => (string)$code,
+                'name'           => $this->variation_name($row, $network, (string)$code),
                 'amount'         => isset($row['price']) && is_numeric($row['price']) ? (string)$row['price'] : null,
                 'validity'       => $row['validity'] ?? null,
                 'product_type'   => $row['plan_type'] ?? null,
@@ -429,12 +496,158 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         return array('ok' => true, 'service_id' => $network, 'variations' => $out);
     }
 
-    /** GET /plans with optional network filter (omitting returns all plans). */
+    /**
+     * Every network this provider's catalogue needs.
+     *
+     * The sync used to ask only about networks that already had a row here and
+     * were switched on, so a plan group or service the vendor published — new
+     * or long-standing — was never requested and never reported. This walks the
+     * vendor's own documents instead:
+     *
+     *   - `GET /plans` grouped by its `network` word → DATA (MTN-DATA) or, for a
+     *     cable brand, CABLE (DSTV, SHOWMAX). An unknown word keeps its own
+     *     spelling, so `smile` becomes SMILE-DATA and `network('SMILE-DATA')`
+     *     round-trips the word the vendor expects back.
+     *   - StandardVtuNgTools::catalogue_networks() → the PIN / SMS / SMM /
+     *     betting / card / exam services that have no price list, as `variable`.
+     *   - the discos this adapter can actually address, as `variable`
+     *     electricity networks. A disco with no vendor name here is not
+     *     invented: paying the wrong disco is worse than a clear error.
+     *
+     * @return array list of {code, name, service_type} (+ variable => true)
+     */
+    public function catalogue_networks() {
+        $out = array();
+        $grouped = $this->published_plan_groups();
+        if (!$grouped) {
+            // The plan list was unreadable: still report the networks this
+            // adapter documents, so a provider with a flaky API is not
+            // mistaken for a provider with nothing to sell.
+            foreach (self::$data_networks as $word) $grouped[$word] = array();
+            foreach ($this->cable_words as $word) $grouped[$word] = array();
+        }
+        foreach ($grouped as $word => $rows) {
+            $type = $this->plan_service_type($word);
+            $out[] = array(
+                'code'         => $this->plan_code($word, $type),
+                'name'         => $this->plan_label($word, $type),
+                'service_type' => $type,
+            );
+        }
+        // Airtime is variable-amount as well: the network rows are core
+        // catalogue, but a provider whose airtime row was pruned (or a new
+        // telecom the vendor adds) must be recoverable by a sync.
+        foreach (self::$data_networks as $word) {
+            $out[] = array(
+                'code'         => strtoupper($word),
+                'name'         => isset(self::$network_labels[$word]) ? self::$network_labels[$word] : strtoupper($word),
+                'service_type' => 'AIRTIME',
+                'variable'     => true,
+            );
+        }
+        foreach (StandardVtuNgTools::catalogue_networks() as $row) $out[] = $row;
+        // An exam body named in retry_policy is new to this build: report it as
+        // a variable EXAM_PIN network so it can be priced instead of waiting
+        // for a code change.
+        foreach ($this->exam_words as $word) {
+            if (isset(self::$exam_types[strtoupper($word)])) continue;
+            $out[] = array(
+                'code'         => strtoupper($word),
+                'name'         => strtoupper($word),
+                'service_type' => 'EXAM_PIN',
+                'variable'     => true,
+            );
+        }
+        foreach (array_keys($this->discos_map) as $code) {
+            $out[] = array(
+                'code'         => strtoupper((string)$code),
+                'name'         => isset(self::$disco_labels[strtoupper((string)$code)])
+                                    ? self::$disco_labels[strtoupper((string)$code)]
+                                    : ucwords(strtolower(str_replace('-', ' ', (string)$code))),
+                'service_type' => 'ELECTRICITY',
+                'variable'     => true,
+            );
+        }
+        // A real price list wins over a placeholder for the same code.
+        $unique = array();
+        foreach ($out as $row) {
+            $code = strtoupper((string)$row['code']);
+            if ($code === '' || isset($unique[$code])) continue;
+            $unique[$code] = $row;
+        }
+        return array_values($unique);
+    }
+
+    /** GET /plans grouped by the vendor's network word (empty when unreadable). */
+    private function published_plan_groups() {
+        $res = $this->plans();
+        if (empty($res['ok']) || !is_array($res['data'] ?? null)) return array();
+        $grouped = array();
+        foreach ($res['data'] as $row) {
+            if (!is_array($row)) continue;
+            $word = $this->word($row['network'] ?? null);
+            if ($word === '') continue;
+            $grouped[$word][] = $row;
+        }
+        ksort($grouped);
+        return $grouped;
+    }
+
+    /** DATA, CABLE or EXAM_PIN for one plan group. */
+    private function plan_service_type($word) {
+        $word = $this->word($word);
+        if (in_array($word, $this->cable_words, true)) return 'CABLE';
+        if (in_array($word, $this->exam_words, true)) return 'EXAM_PIN';
+        return 'DATA';
+    }
+
+    /** Our catalogue code for a plan group; network() must round-trip the word. */
+    private function plan_code($word, $type) {
+        $code = strtoupper(preg_replace('/[^A-Za-z0-9]+/', '-', (string)$word));
+        $code = trim($code, '-');
+        if ($code === '') $code = 'PLAN';
+        return $type === 'DATA' ? $code.'-DATA' : $code;
+    }
+
+    /** Human label for a plan group. */
+    private function plan_label($word, $type) {
+        $word = $this->word($word);
+        $label = isset(self::$network_labels[$word]) ? self::$network_labels[$word]
+            : ucwords(str_replace('-', ' ', $word));
+        if ($type === 'DATA') return $label.' Data';
+        return $label;
+    }
+
+    /** Vendor row → product name, preferring the vendor's own plan name. */
+    private function variation_name(array $row, $network, $code) {
+        foreach (array('name', 'plan_name', 'title', 'description') as $key) {
+            if (isset($row[$key]) && is_scalar($row[$key]) && trim((string)$row[$key]) !== '') {
+                $name = trim((string)$row[$key]);
+                return mb_substr($name, 0, 128);
+            }
+        }
+        $parts = array(strtoupper($network));
+        if (!empty($row['data_size']) && is_scalar($row['data_size'])) $parts[] = (string)$row['data_size'];
+        if (!empty($row['plan_type']) && is_scalar($row['plan_type'])) $parts[] = (string)$row['plan_type'];
+        if (count($parts) === 1) $parts[] = (string)$code;
+        return trim(implode(' ', $parts));
+    }
+
+    /**
+     * GET /plans with optional network filter (omitting returns all plans).
+     *
+     * The unfiltered document is memoised: a sync asks variations() once per
+     * active network, and re-downloading the whole plan list for each one is
+     * both slow and a needless load on the vendor. A filtered call is not
+     * cached — it is a different question with a different answer.
+     */
     public function plans($network = null) {
         $query = array();
         $clean = $network !== null ? $this->network($network) : '';
         if ($clean !== '') $query['network'] = $clean;
-        return $this->read('plans', $query);
+        if ($clean !== '') return $this->read('plans', $query);
+        if ($this->plans_document === null) $this->plans_document = $this->read('plans', $query);
+        return $this->plans_document;
     }
 
     /** GET /profile — vendor account details. */
@@ -472,8 +685,12 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
             $path = '/plans';
             $params = array();
             if (!empty($query['network']) && is_scalar($query['network'])) {
+                // A convenience filter the vendor documents for its four
+                // telecom networks only — never the source of truth for what
+                // exists. variations()/catalogue_networks() read the whole
+                // document so a brand this list does not name is still found.
                 $net = $this->network($query['network']);
-                if (in_array($net, array('mtn', 'airtel', 'glo', '9mobile'), true)) {
+                if (in_array($net, self::$data_networks, true)) {
                     $params['network'] = $net;
                 }
             }
