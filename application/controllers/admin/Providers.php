@@ -175,9 +175,12 @@ class Providers extends Admin_Controller {
         $res = $this->providersyncservice->test_connection($provider);
         if ($res['ok']) {
             $this->session->set_flashdata('success',
-                'Connection OK — balance '.($res['balance'] !== null ? $res['balance'].' '.$res['currency'] : 'unknown').' ('.$res['latency_ms'].' ms).');
+                'Connection OK — balance '.($res['balance'] !== null ? $res['balance'].' '.$res['currency'] : 'unknown')
+                .' ('.$res['latency_ms'].' ms).'.(!empty($res['note']) ? ' '.$res['note'] : ''));
         } else {
-            $this->session->set_flashdata('error', 'Connection failed: '.($res['error'] ?? 'unknown error').' ('.$res['latency_ms'].' ms).');
+            $this->session->set_flashdata('error',
+                'Connection failed: '.($res['error'] ?? 'unknown error')
+                .$this->probe_diagnosis($res).' ('.$res['latency_ms'].' ms).');
         }
         redirect('admin/providers/'.$public_id);
     }
@@ -327,14 +330,41 @@ class Providers extends Admin_Controller {
             $this->session->set_flashdata('success',
                 'Credentials saved and verified — the vendor answered with balance '
                 .($probe['balance'] !== null ? $probe['balance'].' '.$probe['currency'] : 'OK')
-                .' ('.$probe['latency_ms'].' ms).');
+                .' ('.$probe['latency_ms'].' ms).'
+                .(!empty($probe['note']) ? ' '.$probe['note'] : ''));
         } else {
             $this->session->set_flashdata('warning',
                 'Credentials saved, but the connection test failed: '
                 .($probe['error'] ?? 'unknown error')
+                .$this->probe_diagnosis($probe)
                 .' — check the key and the URL, then test again.');
         }
         redirect('admin/providers/'.$provider->public_id);
+    }
+
+    /**
+     * Turn a failed probe into something an operator can act on.
+     *
+     * "Invalid API secret key — check the key and the URL" was a dead end when
+     * the key was fine: the vendor ships two API versions and rejects a key on
+     * the one it was not issued for. The probe now tries them and pins the one
+     * that answers, so this only has to name what was tried and what to look
+     * at next.
+     */
+    private function probe_diagnosis($probe) {
+        $parts = array();
+        if (!empty($probe['endpoint'])) $parts[] = 'endpoint '.$probe['endpoint'];
+        if (!empty($probe['versions_tried']) && is_array($probe['versions_tried'])) {
+            $labels = array();
+            foreach (array_keys($probe['versions_tried']) as $version) {
+                $labels[] = '/api'.($version === 'api' || $version === '' ? '' : '/'.$version);
+            }
+            $parts[] = 'rejected on '.implode(', ', $labels);
+        }
+        if (!$parts) return '';
+        $tail = 'Paste the secret key itself (not the public key, and not the whole '
+              .'"Authorization" line) and save again.';
+        return ' ('.implode('; ', $parts).'). '.$tail;
     }
 
     /**

@@ -5,6 +5,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 // library classes, so the dependencies are required explicitly.
 require_once __DIR__.'/SecureHttpClient.php';
 require_once __DIR__.'/VtuProviderInterface.php';
+require_once __DIR__.'/ProviderKey.php';
 
 /**
  * BestdataAdapter — Bestdatanig / AdaData VTU API (Django REST framework).
@@ -1586,13 +1587,10 @@ class BestdataAdapter implements VtuProviderInterface {
      */
     private function api_key() {
         $ci =& get_instance();
-        if (!isset($ci->encryptionservice)) $ci->load->library('EncryptionService');
-        $raw = $ci->encryptionservice->open($this->provider->api_key_encrypted);
-        if ($raw === null || trim((string)$raw) === '') return null;
-        $decoded = json_decode((string)$raw, true);
-        if (is_array($decoded) && isset($decoded['api_key'])) $raw = (string)$decoded['api_key'];
-        // Operators often paste the whole "Authorization" value from the docs.
-        return trim(preg_replace('/^(Token|Bearer)\s+/i', '', trim((string)$raw)));
+        // Operators often paste the whole "Authorization" value from the docs;
+        // ProviderKey strips that, a JSON blob wrapper, quotes and any wrapping
+        // whitespace, so the header carries only the secret.
+        return ProviderKey::from_row($ci, $this->provider);
     }
 
     private static function read_config($row) {

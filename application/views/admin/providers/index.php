@@ -191,7 +191,10 @@ $search = $search ?? '';
         variable-amount row for airtime, recharge/data PINs, bulk SMS, SMM, betting, virtual cards, exam PINs
         and every disco — all inactive and priced at cost, including brands and services this panel has no row
         for yet (those network rows are created during the sync). Price, switch on and activate them in
-        <strong>Admin → Catalogue</strong>; a whole network can be switched on or off there too. See
+        <strong>Admin → Catalogue</strong>; a whole network can be switched on or off there too.
+        If Test connection says <em>Invalid API secret key</em>, paste the bare secret (not the whole
+        <span class="mono">Authorization</span> line): a key issued for <span class="mono">/api/v1</span>
+        is detected and pinned automatically. See
         <span class="mono">docs/module-standardvtu-provider.md</span>.
       </p>
     </details>

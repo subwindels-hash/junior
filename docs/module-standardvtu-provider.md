@@ -117,6 +117,48 @@ How the pieces fit:
   than a clear error, so the adapter fails with "add it to
   `retry_policy.standardvtu_ng.disco_ids`" instead of guessing.
 
+## "Invalid API secret key" on Test connection
+
+Two things cause this message with a key that is actually correct, and both are
+now handled instead of blamed on the operator:
+
+1. **The paste.** The vendor dashboard shows the header
+   (`Authorization: Token eyJ…`), the docs show `Bearer …`, and a copied line
+   usually keeps a quote or a trailing newline. `provider_api_key()` reduces a
+   pasted secret to the secret — it drops `Authorization:`/`Token`/`Bearer`/
+   `api-key:`/`secret=` prefixes, surrounding quotes and angle brackets, and any
+   wrapping whitespace (a real key contains none of these, so nothing is lost).
+   Evidence lives in `ProviderCredentialProbeTest`.
+2. **The API version.** StandardVTU documents `/api` in every example and
+   `/api/v1` in its version switcher, and a key issued for one is refused by the
+   other with exactly this sentence. When the probe sees an auth-style rejection
+   (`401`/`403`, or a message about an invalid key/token/credential) it asks the
+   other documented versions once — a read-only `GET /balance`, never a
+   purchase — and, if one answers, **pins it** in
+   `retry_policy.standardvtu_ng.api_version` so purchases use the same base.
+   The flash message says which version worked.
+
+If every version rejects the key, the message keeps the vendor's own words and
+adds the endpoint plus the versions tried, e.g.:
+
+> Credentials saved, but the connection test failed: Invalid API secret key.
+> (endpoint https://standardvtu.com.ng/api; rejected on /api, /api/v1, /api/v2).
+> Paste the secret key itself (not the public key, and not the whole
+> "Authorization" line) and save again.
+
+Then the key really is wrong: re-copy it from the StandardVTU dashboard (the
+*secret* key, not the public one), or ask the vendor whether the account is on
+`v1`/`v2` and set `retry_policy.standardvtu_ng.api_version` explicitly.
+
+Note that a timeout or a 5xx is **not** retried across versions — that would
+turn one failed probe into five calls to a vendor that is already unreachable.
+
+The URL field is honoured for `standardvtu.com.ng` with or without `www.`, and
+for `/api`, `/api/v1`, `/api/v2`: typing the address bar's
+`https://www.standardvtu.com.ng/api/v1` pins v1 instead of silently falling
+back to `/api`. Saving credentials stores the *bare* secret
+(`ProviderKey::normalise()`), so a pasted header cannot become the stored key.
+
 ## Outcomes and money safety
 
 | Vendor reply to a purchase | Result |

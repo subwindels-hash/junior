@@ -261,6 +261,25 @@ class StandardVtuNgAdapterTest extends TestCase
         }
     }
 
+    /**
+     * The URL field decides the version, so `www.` must not silently drop the
+     * operator back to /api — where a v1 key is rejected as invalid.
+     */
+    public function testTheApiUrlPinsTheVersionEvenWithWww()
+    {
+        foreach (array('https://standardvtu.com.ng/api/v1'         => 'https://standardvtu.com.ng/api/v1',
+                       'https://www.standardvtu.com.ng/api/v1/'    => 'https://standardvtu.com.ng/api/v1',
+                       'https://WWW.StandardVTU.com.ng/api/v2'     => 'https://standardvtu.com.ng/api/v2',
+                       'https://standardvtu.com.ng/api/'           => 'https://standardvtu.com.ng/api',
+                       'https://standardvtu.com.ng'                => 'https://standardvtu.com.ng/api') as $typed => $expected) {
+            $adapter = new StandardVtuNgAdapter((object)array(
+                'api_key_encrypted' => 'secret', 'retry_policy' => null,
+                'timeout_ms' => 15000, 'api_url' => $typed,
+            ), new class { public function get($u, $h, $o = array()) { return array('http_code' => 200, 'body' => '{}'); } });
+            $this->assertSame($expected, $adapter->base_url(), $typed);
+        }
+    }
+
     /** A cable brand the vendor adds later can be named without a code change. */
     public function testRetryPolicyCanNameNewCableBrandsAndExamBodies()
     {

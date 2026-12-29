@@ -1074,3 +1074,19 @@ if (!function_exists('marvy_asset_url')) {
         return $url . (strpos($url, '?') === false ? '?' : '&') . 'v=' . $stamps[$path];
     }
 }
+
+if (!function_exists('provider_api_key')) {
+    /**
+     * Normalise a vendor secret exactly as an operator pastes it.
+     *
+     * Thin wrapper over ProviderKey::normalise() so views and tests can call
+     * it as a function; the adapters require the class directly because a
+     * plain library is not autoloaded outside a request.
+     */
+    function provider_api_key($raw) {
+        if (!class_exists('ProviderKey', false)) {
+            require_once __DIR__.'/../libraries/ProviderKey.php';
+        }
+        return ProviderKey::normalise($raw);
+    }
+}
