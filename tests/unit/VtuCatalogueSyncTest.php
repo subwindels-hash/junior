@@ -497,6 +497,111 @@ class VtuCatalogueSyncTest extends TestCase
     }
 
     /**
+     * "Please re add all, don't miss anyone out of it." A vendor price list can
+     * be grouped in ways no static map anticipated: a second bucket for one
+     * network (MTN_SME beside MTN_PLAN), a cable network nobody mapped
+     * (SHOWMAXPLAN), an exam body beyond the usual five (WAEC_GCE). Every one
+     * of them must reach the catalogue in a single sync.
+     */
+    public function testSyncLeavesNoPublishedGroupBehind()
+    {
+        $http = new VtuCatalogueSyncRoutedHttp(array(
+            '/api/network/' => array(
+                'MTN_PLAN'        => array(array('id' => 12, 'plan' => '1GB', 'plan_amount' => '700')),
+                'MTN_SME'         => array(array('id' => 91, 'plan' => '500MB SME', 'plan_amount' => '300')),
+                'SPECTRANET_PLAN' => array(array('id' => 71, 'plan' => 'Unlimited 30d', 'plan_amount' => '12000')),
+                'message'         => 'ok',
+            ),
+            '/api/cable/'   => array(
+                'cablename'   => array(array('id' => 4, 'name' => 'SHOWMAX')),
+                'SHOWMAXPLAN' => array(array('id' => 88, 'package' => 'Showmax Mobile', 'plan_amount' => '2900')),
+            ),
+            '/api/epin/'    => array(
+                array('exam_name' => 'WAEC', 'amount' => '3500'),
+                array('exam_name' => 'WAEC_GCE', 'amount' => '3800'),
+            ),
+        ));
+        list($app, $svc, $provider, $net_ids) = $this->real_bestdata_sync_app($http);
+
+        $res = $svc->sync_services($provider);
+        $this->assertTrue($res['ok'], json_encode($res));
+        $this->assertSame(3, $res['networks_created'], 'Spectranet, Showmax and WAEC_GCE had no row');
+
+        // Nothing the vendor published is missing from the catalogue.
+        $expected = array(
+            array($net_ids['MTN-DATA'], 'DATA', '12'),
+            array($net_ids['MTN-DATA'], 'DATA', '91'),
+            array(null, 'DATA', '71'),
+            array(null, 'CABLE', '88'),
+            array($net_ids['WAEC'], 'EXAM_PIN', 'WAEC'),
+            array(null, 'EXAM_PIN', 'WAEC_GCE'),
+        );
+        foreach ($expected as $row) {
+            list($network_id, $type, $code) = $row;
+            if ($network_id === null) {
+                $net_code = $type === 'DATA' ? 'SPECTRANET-DATA' : ($type === 'CABLE' ? 'SHOWMAX' : 'WAEC_GCE');
+                $net = $app->db->where('code', $net_code)->get('vtu_networks')->row();
+                $this->assertNotNull($net, $net_code.' network must be created');
+                $network_id = (int)$net->id;
+            }
+            $product = $app->Vtu_product_model->find_by_code((int)$network_id, $type, $code);
+            $this->assertNotNull($product, $type.' '.$code.' must be imported');
+            $this->assertSame(0, (int)$product->is_active, 'imported rows still arrive inactive');
+        }
+
+        // A document key that is not a service never becomes a network.
+        $this->assertNull($app->db->where('code', 'MESSAGE')->get('vtu_networks')->row());
+        $this->assertNull($app->db->where('code', 'CABLENAME')->get('vtu_networks')->row());
+    }
+
+    /**
+     * A disco the panel does not carry is a service the operator cannot sell
+     * and cannot add by hand. The sync creates the network plus its single
+     * variable-amount row, inactive and unpriced.
+     */
+    public function testSyncAddsTheDiscosTheVendorCanPay()
+    {
+        $http = new VtuCatalogueSyncRoutedHttp(array(
+            '/api/network/' => array(),
+            '/api/cable/'   => array(),
+            '/api/epin/'    => array(),
+            '/api/disco/'   => array(
+                'disko' => array(
+                    array('id' => 6, 'name' => 'Ikeja Electric'),
+                    array('id' => 9, 'name' => 'Enugu Electricity Distribution Company'),
+                ),
+            ),
+        ));
+        list($app, $svc, $provider, $net_ids) = $this->real_bestdata_sync_app($http);
+
+        $res = $svc->sync_services($provider);
+        $this->assertTrue($res['ok'], json_encode($res));
+        $this->assertSame(1, $res['networks_created'], 'only Enugu had no row');
+
+        $enugu = $app->db->where('code', 'ENUGU')->get('vtu_networks')->row();
+        $this->assertNotNull($enugu);
+        $this->assertSame('ELECTRICITY', $enugu->service_type);
+        $this->assertSame(1, (int)$enugu->is_active);
+
+        $rows = $app->Vtu_product_model->active_for((int)$enugu->id, 'ELECTRICITY');
+        $this->assertSame(array(), $rows, 'the new disco must not be sellable yet');
+        $all = $app->db->where('network_id', (int)$enugu->id)->get('vtu_products')->result();
+        $this->assertCount(1, $all);
+        $this->assertSame(0, (int)$all[0]->is_active);
+        $this->assertNull($all[0]->price, 'electricity is priced per transaction');
+        $this->assertSame('ENUGU-ELECTRICITY', $all[0]->code);
+
+        // Ikeja already had its variable row: no duplicate.
+        $ikeja_rows = $app->db->where('network_id', $net_ids['IKEDC'])->get('vtu_products')->result();
+        $this->assertCount(1, $ikeja_rows);
+
+        // Electricity is not claimed by variations(): the disco import never
+        // produces a "no price list" skip for it.
+        $logs = $app->Provider_model->recent_sync_logs($provider->id, 1);
+        $this->assertStringNotContainsString('ELECTRICITY', (string)$logs[0]->message);
+    }
+
+    /**
      * A network the operator switched off stays off — the sync imports its
      * services (so nothing is silently missing from the catalogue) but tells
      * the operator why customers still cannot see them.

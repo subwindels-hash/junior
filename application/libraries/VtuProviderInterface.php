@@ -43,11 +43,20 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  *     public function catalogue_networks();
  *
  * It returns a list of `{code, name, service_type}` — our codes, not the
- * vendor's — for every group that currently carries rows. The sync creates
- * missing network rows from that list (active, because the products imported
- * into them still arrive inactive and at cost) and reports a network an
- * operator has switched off instead of silently skipping it. BestdataAdapter
- * implements it; adapters without it sync only the networks already listed.
+ * vendor's — for *every* group that currently carries rows, derived from the
+ * vendor's own price-list keys rather than from a list this code keeps: a
+ * service is never missed because nobody wrote its name down. An entry may add
+ * `'variable' => true` for a service with no fixed price list (electricity):
+ * the sync then creates the network plus one unpriced, inactive
+ * variable-amount row so the network is real and can be priced by hand,
+ * instead of skipping it because there is nothing to import.
+ *
+ * The sync creates missing network rows from that list (active, because the
+ * products imported into them still arrive inactive and at cost), imports into
+ * networks an operator has switched off and reports them rather than silently
+ * skipping them, and switches networks on or off from Admin > Catalogue.
+ * BestdataAdapter implements it; adapters without it sync only the networks
+ * already listed.
  *
  * Extended VTU services (optional capability methods). Adapters that support
  * additional vendor products implement any subset of:

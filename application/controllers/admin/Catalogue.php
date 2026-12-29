@@ -141,6 +141,51 @@ class Catalogue extends Admin_Controller {
         redirect('admin/catalogue/'.$domain.'/'.$product->public_id);
     }
 
+    /**
+     * POST /admin/catalogue/:domain/networks/:id/status — switch a network on
+     * or off for customers.
+     *
+     * Catalogue rows alone are not enough: `vtu_networks.is_active` decides
+     * whether a network (and every product under it) is reachable at all, and
+     * nothing in the panel could change it. A vendor sync reports a network it
+     * imported into but found switched off, and the shipped catalogue seeds
+     * some extended networks off until an operator confirms the vendor that
+     * carries them — this is the lever that makes both actionable.
+     *
+     * Same contract as every other mutation here: POST-only, `pricing.manage`,
+     * audited with the before/after switch.
+     */
+    public function network_status($domain, $id) {
+        if ($this->input->method(true) !== 'POST') show_404();
+        if ($domain !== 'vtu') show_404();
+        $this->require_perm('pricing.manage');
+
+        $network = $this->Vtu_network_model->find_by_id((int)$id);
+        if (!$network) show_404();
+
+        $active = $this->input->post('is_active') === '1';
+        $before = (int)$network->is_active;
+
+        if ($before !== ($active ? 1 : 0)) {
+            $this->Vtu_network_model->set_active((int)$network->id, $active);
+            $this->Audit_log_model->record(
+                $this->current_user->id,
+                'catalogue.network_'.($active ? 'activated' : 'deactivated'),
+                'vtu_networks', (string)$network->id,
+                array('is_active' => $before), array('is_active' => $active ? 1 : 0),
+                $this->input->ip_address(), $this->input->user_agent(), $this->request_id
+            );
+        }
+
+        $this->session->set_flashdata('success', $active
+            ? $network->name.' is now available to customers.'
+            : $network->name.' is now hidden from customers.');
+        if ($active && $this->Vtu_product_model->count_for_network((int)$network->id) === 0) {
+            $this->session->set_flashdata('warning', 'That network has no products yet — customers will see an empty list until a sync or a manual row adds one.');
+        }
+        redirect('admin/catalogue/vtu');
+    }
+
     /** POST /admin/catalogue/:domain/:id/delete — delete a product and unlink past records. */
     public function delete($domain, $public_id) {
         $product = $this->guard($domain, $public_id);

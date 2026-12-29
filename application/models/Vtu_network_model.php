@@ -21,6 +21,21 @@ class Vtu_network_model extends MY_Model {
     }
 
     /**
+     * Switch a whole network on or off for customers.
+     *
+     * ProviderSyncService reports a vendor network it could not import because
+     * the network is switched off, and a disco the vendor pays may be seeded
+     * off — without this there was no screen that could switch either back on,
+     * so "some service didn't come" had no cure short of hand-written SQL.
+     */
+    public function set_active($id, $active){
+        return $this->db->where('id', (int)$id)->update($this->table, array(
+            'is_active'  => $active ? 1 : 0,
+            'updated_at' => $this->now_utc(),
+        ));
+    }
+
+    /**
      * Find, or create, the network row for a vendor catalogue code.
      *
      * A provider sync mirrors a price list into `vtu_networks`, and

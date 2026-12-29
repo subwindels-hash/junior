@@ -110,6 +110,12 @@ class Vtu_product_model extends MY_Model {
         return $this->db->where('id',$id)->update($this->table, $fields);
     }
 
+    /** How many products hang off one network (active or not). */
+    public function count_for_network($network_id){
+        return (int)$this->db->where('network_id', (int)$network_id)
+                              ->count_all_results($this->table);
+    }
+
     /** Catalogue rows sourced from one provider, for the admin detail page. */
     public function paginated_for_provider($provider_id, $limit, $offset){
         return $this->db->where('provider_id',$provider_id)
@@ -119,6 +125,48 @@ class Vtu_product_model extends MY_Model {
 
     public function count_for_provider($provider_id){
         return (int)$this->db->where('provider_id',$provider_id)->count_all_results($this->table);
+    }
+
+    /**
+     * Make sure a variable-amount network (airtime, electricity) has its one
+     * order row, so a network a vendor sync discovered is not an empty tab.
+     *
+     * A disco has no price list — the customer types the amount — so there is
+     * nothing for `upsert_from_provider()` to mirror. The row arrives inactive
+     * with no selling price and no cost: an operator sets the bounds and
+     * discount in Admin > Catalogue before it can be sold. An existing row is
+     * never touched (its price, bounds and switch are the operator's).
+     *
+     * @return string 'inserted'|'unchanged'
+     */
+    public function ensure_variable($provider_id, $network_id, $network_code, $service_type, $name){
+        $existing = $this->db->where('network_id', (int)$network_id)
+                             ->where('service_type', $service_type)
+                             ->get($this->table)->row();
+        if ($existing) return 'unchanged';
+
+        $is_airtime = strtoupper((string)$service_type) === 'AIRTIME';
+        $code = strtoupper(preg_replace('/[^A-Za-z0-9._-]/', '-', (string)$network_code))
+            .'-'.($is_airtime ? 'AIRTIME' : 'ELECTRICITY');
+        $now = $this->now_utc();
+        $this->db->insert($this->table, array(
+            'public_id'        => marvy_public_id(),
+            'network_id'       => (int)$network_id,
+            'provider_id'      => $provider_id,
+            'service_type'     => strtoupper((string)$service_type),
+            'code'             => mb_substr($code, 0, 64),
+            'name'             => mb_substr(trim((string)$name) !== '' ? trim((string)$name) : $code, 0, 128),
+            'price'            => null,
+            'face_value'       => null,
+            'discount_percent' => '0.0000',
+            'min_amount'       => $is_airtime ? '50.00000000' : '500.00000000',
+            'max_amount'       => $is_airtime ? '50000.00000000' : '100000.00000000',
+            'is_active'        => 0,
+            'sorting'          => 500,
+            'created_at'       => $now,
+            'updated_at'       => $now,
+        ));
+        return 'inserted';
     }
 
     /**

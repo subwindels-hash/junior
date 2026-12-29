@@ -61,6 +61,64 @@ $fmt_domain = function ($amt) use ($domain) {
   <?php endforeach; ?>
 </div>
 
+<?php if ($domain === 'vtu' && !empty($options['networks'])): ?>
+  <?php
+    // Networks gate the whole tree: a switched-off network hides every product
+    // under it, so a sync can import cleanly and customers still see nothing.
+    // The off ones are listed first — they are the reason to open this panel.
+    $nets = $options['networks'];
+    usort($nets, function ($a, $b) {
+        $d = (int)$b->is_active <=> (int)$a->is_active;
+        if ($d !== 0) return $d;
+        $t = strcmp((string)$a->service_type, (string)$b->service_type);
+        return $t !== 0 ? $t : strcmp((string)$a->name, (string)$b->name);
+    });
+    $off = 0;
+    foreach ($nets as $n) { if (!(int)$n->is_active) $off++; }
+  ?>
+  <details class="card mb-4" <?=$off ? 'open' : ''?>>
+    <summary style="cursor:pointer;padding:.6rem .8rem">
+      <strong>Networks</strong> — <?=count($nets)?> listed<?php if ($off): ?>,
+        <span class="badge badge-warn"><?=$off?> switched off</span>
+      <?php endif; ?>
+    </summary>
+    <p class="muted" style="padding:0 .8rem">
+      A switched-off network hides every product under it — including products a
+      provider sync imported. Switch it on to sell what is already priced; a
+      network with no products yet stays empty until a sync or a manual row adds one.
+    </p>
+    <div class="table-wrap" style="padding:0 .8rem .8rem">
+      <table class="table">
+        <thead><tr><th>Network</th><th>Code</th><th>Type</th><th>State</th><th></th></tr></thead>
+        <tbody>
+          <?php foreach ($nets as $n): ?>
+            <tr>
+              <td><?=htmlspecialchars($n->name)?></td>
+              <td><code><?=htmlspecialchars($n->code)?></code></td>
+              <td><?=htmlspecialchars(str_replace('_', ' ', $n->service_type))?></td>
+              <td>
+                <?php if ((int)$n->is_active): ?><span class="badge badge-ok">On sale</span>
+                <?php else: ?><span class="badge badge-warn">Hidden</span><?php endif; ?>
+              </td>
+              <td style="text-align:right">
+                <?php if ($can_price): ?>
+                  <form method="post" action="<?=site_url('admin/catalogue/vtu/networks/'.(int)$n->id.'/status')?>" style="display:inline">
+                    <?=$csrf()?>
+                    <input type="hidden" name="is_active" value="<?=(int)$n->is_active ? '0' : '1'?>" readonly>
+                    <button class="btn btn-sm <?=(int)$n->is_active ? 'btn-ghost' : 'btn-primary'?>" type="submit">
+                      <?=(int)$n->is_active ? 'Switch off' : 'Switch on'?>
+                    </button>
+                  </form>
+                <?php endif; ?>
+              </td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  </details>
+<?php endif; ?>
+
 <form method="get" action="<?=site_url('admin/catalogue/'.$domain)?>" class="row mb-4" style="gap:.35rem;flex-wrap:wrap">
   <?php if ($domain === 'vtu'): ?>
     <select class="input" name="network" aria-label="Filter by network">

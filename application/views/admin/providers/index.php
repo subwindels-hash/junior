@@ -225,10 +225,13 @@ $search = $search ?? '';
         reads fixed-price DATA (<span class="mono">GET /api/network/</span>), CABLE
         (<span class="mono">GET /api/cable/</span>) and EXAM_PIN
         (<span class="mono">GET /api/epin/</span> / <span class="mono">/api/user/</span>)
-        variations into the VTU catalogue (inactive, priced at cost), including
-        networks this panel does not carry yet (Smile data, NBAIS / NABTEB pins):
-        those network rows are created during the sync so their services are not
-        left behind. Data purchases
+        variations into the VTU catalogue (inactive, priced at cost). Coverage is
+        vendor-driven: every price-list group the vendor returns rows for becomes
+        a network (Smile, Spectranet, Showmax, Waec GCE, whatever it publishes
+        next), and the discos in <span class="mono">GET /api/disko/</span> arrive
+        as variable-amount electricity networks. Network rows are created during
+        the sync, so no service is left behind; switch a whole network on or off
+        in Admin &rarr; Catalogue. Data purchases
         go to <span class="mono">POST /api/data/</span> with
         <span class="mono">{network, mobile_number, plan, Ported_number}</span>.
         See <span class="mono">docs/module-bestdata-provider.md</span> for the full

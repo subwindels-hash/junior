@@ -488,17 +488,34 @@ class ProviderSyncService {
             }
         }
 
+        // A vendor may also name networks for a service it has no price list
+        // for (electricity: which discos it can pay). Those types join the walk
+        // so the network and its one order row can be created, but only for the
+        // declared entries — no variations() call is made for them.
+        $loop_types = $types;
+        foreach ($declared as $row) {
+            if (!is_array($row) || empty($row['variable'])) continue;
+            $decl_type = strtoupper(trim((string)($row['service_type'] ?? '')));
+            if ($decl_type !== '' && !in_array($decl_type, $loop_types, true)) {
+                $loop_types[] = $decl_type;
+            }
+        }
+
         $inserted = 0; $updated = 0; $unchanged = 0; $paused = 0; $skipped = 0;
-        foreach ($types as $type) {
+        foreach ($loop_types as $type) {
+            $claimed = in_array($type, $types, true);
             $networks = array();
-            foreach ($this->ci->Vtu_network_model->active($type) as $network) {
-                $networks[(int)$network->id] = $network;
+            if ($claimed) {
+                foreach ($this->ci->Vtu_network_model->active($type) as $network) {
+                    $networks[(int)$network->id] = $network;
+                }
             }
             foreach ($declared as $row) {
                 if (!is_array($row)) continue;
                 $code = strtoupper(trim((string)($row['code'] ?? '')));
                 $decl_type = strtoupper(trim((string)($row['service_type'] ?? '')));
                 if ($code === '' || $decl_type !== strtoupper($type)) continue;
+                if (!$claimed && empty($row['variable'])) continue;
                 $name = isset($row['name']) && is_scalar($row['name']) ? trim((string)$row['name']) : $code;
                 try {
                     if (is_callable(array($this->ci->Vtu_network_model, 'ensure'))) {
@@ -518,6 +535,28 @@ class ProviderSyncService {
                 $net = is_array($ensured) ? $ensured[0] : null;
                 if (!$net) continue;
                 if (!empty($ensured[1])) $new_networks[$code] = $type;
+
+                // A variable-amount network (electricity) has no price list to
+                // mirror: give it its one order row and move on. The row is
+                // inactive and unpriced, so nothing is sellable until an
+                // operator sets the bounds in Admin > Catalogue.
+                if (!empty($row['variable'])) {
+                    $varied = 'unchanged';
+                    if (is_callable(array($this->ci->Vtu_product_model, 'ensure_variable'))) {
+                        try {
+                            $varied = $this->ci->Vtu_product_model->ensure_variable(
+                                $provider->id, (int)$net->id, $code, $type, $name);
+                        } catch (Exception $e) {
+                            $errors[] = $code.': '.$e->getMessage();
+                        }
+                    }
+                    if ($varied === 'inserted') $inserted++;
+                    if (isset($net->is_active) && (int)$net->is_active !== 1) {
+                        $off_networks[$code] = $type;
+                    }
+                    continue;
+                }
+
                 $networks[(int)$net->id] = $net;
             }
             foreach ($networks as $network) {
