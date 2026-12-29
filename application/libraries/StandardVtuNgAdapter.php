@@ -3,6 +3,7 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 require_once __DIR__.'/SecureHttpClient.php';
 require_once __DIR__.'/VtuProviderInterface.php';
+require_once __DIR__.'/ProviderKey.php';
 require_once __DIR__.'/StandardVtuNgTools.php';
 
 /**
@@ -142,8 +143,12 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         // override, this is the form field.
         if (!$version_pinned && isset($provider_row->api_url) && is_string($provider_row->api_url)) {
             $parts = parse_url(trim($provider_row->api_url));
-            if (is_array($parts) && isset($parts['host'], $parts['path'])
-                    && strtolower((string)$parts['host']) === 'standardvtu.com.ng') {
+            // `www.` is the same vendor: an operator who types it (or pastes
+            // the address bar) must not silently fall back to /api, where a
+            // v1/v2 key is rejected as invalid.
+            $host = (is_array($parts) && isset($parts['host']))
+                ? preg_replace('/^www\./i', '', strtolower(trim((string)$parts['host']))) : '';
+            if (is_array($parts) && isset($parts['path']) && $host === 'standardvtu.com.ng') {
                 $path = rtrim((string)$parts['path'], '/');
                 if ($path === '/api') {
                     $this->api_base = self::API_BASE;
@@ -931,11 +936,37 @@ class StandardVtuNgAdapter implements VtuProviderInterface {
         return $headers;
     }
 
-    /** Never log the result. */
+    /**
+     * The secret exactly as it must go on the wire — never logged.
+     *
+     * `provider_api_key()` strips what a paste drags in (`Authorization:`,
+     * `Token `/`Bearer `, quotes, wrapping whitespace). Before this only a
+     * literal "Token " prefix was removed, so the most common paste — the
+     * whole header line from the vendor dashboard — was sent verbatim and the
+     * vendor answered "Invalid API secret key" about a key that was correct.
+     */
     private function api_key() {
         $ci =& get_instance();
-        if (!isset($ci->encryptionservice)) $ci->load->library('EncryptionService');
-        $raw = $ci->encryptionservice->open($this->provider->api_key_encrypted);
-        return trim(preg_replace('/^Token\s+/i', '', trim((string)$raw)));
+        $key = ProviderKey::from_row($ci, $this->provider);
+        return $key === null ? '' : $key;
+    }
+
+    /**
+     * Documented API version suffixes, and the one this row currently uses.
+     *
+     * StandardVTU ships both spellings (`/api` in every example, `/api/v1` in
+     * the switcher), and a key issued for one is rejected by the other with
+     * exactly "Invalid API secret key" — indistinguishable, to an operator,
+     * from a wrong key. The connection probe tries the others before telling
+     * anyone their key is bad.
+     */
+    public static function api_version_suffixes() { return array('v1', 'v2'); }
+
+    /** '' for the documented `/api`, else 'v1'/'v2'. */
+    public function api_version() {
+        $base = $this->api_base;
+        if (substr($base, -3) === '/v1') return 'v1';
+        if (substr($base, -3) === '/v2') return 'v2';
+        return '';
     }
 }

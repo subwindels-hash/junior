@@ -172,8 +172,10 @@ class ProviderSyncService {
      */
     private function test_vtu_connection($provider) {
         $start = microtime(true);
+        $adapter = null;
         try {
-            $res = $this->vtu_adapter($provider)->balance();
+            $adapter = $this->vtu_adapter($provider);
+            $res = $adapter->balance();
         } catch (Exception $e) {
             $latency = (int)round((microtime(true) - $start) * 1000);
             $this->ci->Provider_model->record_health($provider->id, 'OFFLINE', $latency, $e->getMessage());
@@ -182,9 +184,15 @@ class ProviderSyncService {
         $latency = (int)round((microtime(true) - $start) * 1000);
 
         if (empty($res['ok'])) {
+            // A rejected key and a key for the other API version look identical
+            // from the vendor's answer, so rule the second one out first.
+            $versions = $this->retry_vtu_api_versions($provider, $res, $start);
+            if ($versions !== null) return $versions;
+
             $err = $res['error'] ?? 'Connection failed';
             $this->ci->Provider_model->record_health($provider->id, 'OFFLINE', $latency, $err);
-            return array('ok' => false, 'error' => $err, 'latency_ms' => $latency);
+            return array('ok' => false, 'error' => $err, 'latency_ms' => $latency,
+                         'endpoint' => $this->adapter_endpoint($adapter));
         }
 
         $balance  = isset($res['balance']) ? (string)$res['balance'] : null;
@@ -201,7 +209,179 @@ class ProviderSyncService {
         $this->ci->db->trans_complete();
 
         return array('ok' => true, 'balance' => $balance, 'currency' => $currency,
-                     'latency_ms' => $latency);
+                     'latency_ms' => $latency, 'endpoint' => $this->adapter_endpoint($adapter));
+    }
+
+    /**
+     * Try the provider's other documented API versions when the key is
+     * rejected.
+     *
+     * StandardVTU documents `/api` in every example and `/api/v1` in its
+     * version switcher, and a key issued for one is refused by the other with
+     * "Invalid API secret key". Telling an operator to "check the key" when the
+     * key is fine is a dead end, so the probe asks the other documented
+     * versions — read-only `GET /balance`, never a purchase — and pins the one
+     * that answers.
+     *
+     * @return array|null probe result when a version answered (or every
+     *                    version failed), null when this is not a version issue
+     */
+    private function retry_vtu_api_versions($provider, array $first, $start) {
+        if (self::family($provider) !== Provider_manager::FAMILY_VTU) return null;
+        if (!$this->looks_like_auth_failure($first)) return null;
+
+        $current = $this->current_api_version($provider);
+        $tried = array(($current === '' ? 'api' : $current) => (string)($first['error'] ?? 'rejected'));
+        $attempts = 1;
+        $reason = null;
+
+        foreach (array_merge(array(''), (array)$this->api_version_candidates($provider)) as $version) {
+            if ($version === $current) continue;
+            if ($attempts++ > 3) break;
+
+            $candidate = clone $provider;
+            $candidate->retry_policy = $this->with_api_version($provider->retry_policy, $version);
+            // '/api' must win over an api_url that names /api/v1 or /v2.
+            if ($version === '') $candidate->api_url = 'https://standardvtu.com.ng/api';
+
+            try {
+                $res = $this->vtu_adapter($candidate)->balance();
+            } catch (Exception $e) {
+                $tried[($version === '' ? 'api' : $version)] = $e->getMessage();
+                continue;
+            }
+            $label = ($version === '' ? 'api' : $version);
+            if (empty($res['ok'])) {
+                $tried[$label] = (string)($res['error'] ?? 'rejected');
+                $reason = $reason ?: $tried[$label];
+                continue;
+            }
+
+            $latency = (int)round((microtime(true) - $start) * 1000);
+            $this->pin_api_version($provider, $version, $tried);
+
+            $balance  = isset($res['balance']) ? (string)$res['balance'] : null;
+            $currency = $res['currency'] ?? ($provider->currency ?? marvy_base_currency());
+            $this->ci->db->trans_start();
+            $this->ci->Provider_model->record_health($provider->id, 'ONLINE', $latency, null);
+            if ($balance !== null) {
+                $this->ci->Provider_model->update_provider($provider->id, array(
+                    'balance'  => number_format((float)$balance, 8, '.', ''),
+                    'currency' => $currency,
+                ));
+            }
+            $this->ci->db->trans_complete();
+
+            return array('ok' => true, 'balance' => $balance, 'currency' => $currency,
+                'latency_ms' => $latency,
+                'endpoint' => 'https://standardvtu.com.ng/api'.($version === '' ? '' : '/'.$version),
+                'api_version' => $version,
+                'versions_tried' => $tried,
+                'note' => 'The key was rejected on /api but works on /api/'
+                    .($version === '' ? '' : $version)
+                    .' — pinned to that API version for this provider.');
+        }
+
+        if (count($tried) < 2) return null;
+
+        // Nothing answered: report the *original* rejection, plus the fact that
+        // every documented version was tried, so "check the key" is honest.
+        $latency = (int)round((microtime(true) - $start) * 1000);
+        $error = (string)($first['error'] ?? 'Connection failed');
+        $this->ci->Provider_model->record_health($provider->id, 'OFFLINE', $latency, $error);
+        return array('ok' => false, 'error' => $error, 'latency_ms' => $latency,
+                     'endpoint' => $this->adapter_endpoint(null, $provider),
+                     'versions_tried' => $tried);
+    }
+
+    /**
+     * Is this the vendor saying "that key is no good"?
+     *
+     * Only then is it worth asking a different API version. A timeout or a
+     * 5xx must not trigger three more calls.
+     */
+    private function looks_like_auth_failure(array $res) {
+        $code = (int)($res['http_code'] ?? 0);
+        if ($code === 401 || $code === 403) return true;
+        $message = strtolower((string)($res['error'] ?? ''));
+        if ($message === '') return false;
+        return (bool)preg_match('/(invalid|incorrect|bad|wrong)\s+(api[\s_-]*)?(secret|key|token|credential)'
+            .'|unauthori[sz]ed|authentication failed|access denied|forbidden/', $message);
+    }
+
+    /** 'v1'/'v2' when the row is pinned to one, '' for the documented /api. */
+    private function current_api_version($provider) {
+        if (strtoupper((string)($provider->api_type ?? '')) !== 'STANDARDVTU_NG') return '';
+        $cfg = json_decode((string)($provider->retry_policy ?? ''), true);
+        $pinned = isset($cfg['standardvtu_ng']['api_version'])
+            ? strtolower(trim((string)$cfg['standardvtu_ng']['api_version'])) : '';
+        if (in_array($pinned, array('v1', 'v2'), true)) return $pinned;
+        $path = rtrim((string)parse_url((string)($provider->api_url ?? ''), PHP_URL_PATH), '/');
+        if (substr($path, -3) === '/v1') return 'v1';
+        if (substr($path, -3) === '/v2') return 'v2';
+        return '';
+    }
+
+    /** The other documented versions this row could use ('v1', 'v2'). */
+    private function api_version_candidates($provider) {
+        if (strtoupper((string)($provider->api_type ?? '')) !== 'STANDARDVTU_NG') return array();
+        if (!class_exists('StandardVtuNgAdapter')) {
+            require_once __DIR__.'/StandardVtuNgAdapter.php';
+        }
+        return StandardVtuNgAdapter::api_version_suffixes();
+    }
+
+    /** The provider's retry_policy JSON with an API version pinned. */
+    private function with_api_version($retry_policy, $version) {
+        $cfg = json_decode((string)$retry_policy, true);
+        if (!is_array($cfg)) $cfg = array();
+        if (!isset($cfg['standardvtu_ng']) || !is_array($cfg['standardvtu_ng'])) $cfg['standardvtu_ng'] = array();
+        if ($version === '') unset($cfg['standardvtu_ng']['api_version']);
+        else $cfg['standardvtu_ng']['api_version'] = $version;
+        if (!$cfg['standardvtu_ng']) unset($cfg['standardvtu_ng']);
+        if (!$cfg) return null;
+        return json_encode($cfg);
+    }
+
+    /**
+     * Save the version that answered, so purchases use it too — a probe that
+     * only fixed the read would leave every sale pointed at the wrong base.
+     */
+    private function pin_api_version($provider, $version, array $tried) {
+        $policy = $this->with_api_version($provider->retry_policy, $version);
+        $this->ci->Provider_model->update_provider($provider->id, array(
+            'retry_policy' => $policy,
+            'updated_at'   => gmdate('Y-m-d H:i:s'),
+        ));
+        try {
+            $this->ci->load->model('Audit_log_model');
+            $this->ci->Audit_log_model->record(
+                (isset($this->ci->authservice) && $this->ci->authservice) ? $this->ci->authservice->id() : null,
+                'provider.api_version_pinned', 'providers', (string)($provider->public_id ?? $provider->id),
+                array('api_version' => $this->current_api_version($provider)),
+                array('api_version' => ($version === '' ? 'api' : $version), 'rejections' => $tried),
+                $this->ci->input->ip_address(), $this->ci->input->user_agent(),
+                method_exists($this->ci, 'request_id') ? $this->ci->request_id() : null
+            );
+        } catch (Throwable $e) {
+            log_message('error', 'Could not audit an API-version pin: '.$e->getMessage());
+        }
+    }
+
+    /** The base URL an adapter is really talking to, for the operator's screen. */
+    private function adapter_endpoint($adapter, $provider = null) {
+        if ($adapter && method_exists($adapter, 'base_url')) {
+            try { return (string)$adapter->base_url(); } catch (Throwable $e) {}
+        }
+        if ($provider) {
+            $type = strtoupper((string)($provider->api_type ?? ''));
+            if ($type === 'STANDARDVTU_NG') {
+                $version = $this->current_api_version($provider);
+                return 'https://standardvtu.com.ng/api'.($version === '' ? '' : '/'.$version);
+            }
+            return (string)($provider->api_url ?? '');
+        }
+        return null;
     }
 
     /**
@@ -1295,9 +1475,12 @@ class ProviderSyncService {
      */
     private function credential_payload(array $input) {
         $type = strtoupper($input['api_type'] ?? '');
+        // Store the secret, not the paste: an operator who copies the vendor's
+        // `Authorization: Token …` line must not have that stored as the key.
+        if (!class_exists('ProviderKey')) require_once __DIR__.'/ProviderKey.php';
         if ($type === 'VTPASS') {
             return json_encode(array(
-                'api_key'    => trim((string)$input['api_key']),
+                'api_key'    => ProviderKey::normalise($input['api_key'] ?? ''),
                 'public_key' => trim((string)($input['public_key'] ?? '')),
                 'secret_key' => trim((string)($input['secret_key'] ?? '')),
             ));
@@ -1308,7 +1491,7 @@ class ProviderSyncService {
         // halves out of step.
         if ($type === 'DOJAH') {
             return json_encode(array(
-                'api_key' => trim((string)$input['api_key']),
+                'api_key' => ProviderKey::normalise($input['api_key'] ?? ''),
                 'app_id'  => trim((string)($input['app_id'] ?? '')),
             ));
         }
@@ -1319,18 +1502,18 @@ class ProviderSyncService {
         // form working for every vendor — see validate().
         if ($type === 'PRESTMIT') {
             return json_encode(array(
-                'api_key' => trim((string)$input['api_key']),
-                'api_secret' => trim((string)($input['prestmit_api_secret'] ?? '')),
+                'api_key' => ProviderKey::normalise($input['api_key'] ?? ''),
+                'api_secret' => ProviderKey::normalise($input['prestmit_api_secret'] ?? ''),
                 'account_pin' => trim((string)($input['prestmit_account_pin'] ?? '')),
             ));
         }
         if ($type === 'RELOADLY') {
             return json_encode(array(
-                'client_id'     => trim((string)$input['api_key']),
-                'client_secret' => trim((string)($input['client_secret'] ?? '')),
+                'client_id'     => ProviderKey::normalise($input['api_key'] ?? ''),
+                'client_secret' => ProviderKey::normalise($input['client_secret'] ?? ''),
             ));
         }
-        return (string)($input['api_key'] ?? '');
+        return ProviderKey::normalise($input['api_key'] ?? '');
     }
 
     /** The account's denomination must be chosen, never guessed from prices. */
