@@ -540,6 +540,109 @@ class BestdataAdapterTest extends TestCase
         $this->assertContains('EXAM_PIN', $types);
     }
 
+    /**
+     * The reported bug: "some service didn't come". The sync only ever asked
+     * for networks the panel already had a row for, so Bestdatanig's Smile data
+     * and NBAIS result-checker PINs were never requested — the price list was
+     * there all along and the sync still reported success.
+     */
+    public function testCatalogueNetworksNamesEveryGroupTheVendorPublishes() {
+        $http = $this->http();
+        $http->route('/api/network/', $this->resp(200, array(
+            'MTN_PLAN'  => array(array('id' => 12, 'plan' => '1GB', 'plan_amount' => '1000')),
+            'SMILE_PLAN' => array(array('id' => 61, 'plan' => '5GB', 'plan_amount' => '1500')),
+        )));
+        $http->route('/api/cable/', $this->resp(200, array(
+            'DSTVPLAN' => array(array('id' => 17, 'package' => 'Compact', 'plan_amount' => '9900')),
+        )));
+        $http->route('/api/epin/', $this->resp(200, array(
+            array('exam_name' => 'WAEC', 'amount' => '3500'),
+            array('exam_name' => 'NBAIS', 'amount' => '2500'),
+        )));
+        $adapter = $this->adapter($http);
+
+        $found = array();
+        foreach ($adapter->catalogue_networks() as $n) {
+            $found[$n['code']] = $n;
+        }
+
+        $this->assertArrayHasKey('MTN-DATA', $found);
+        $this->assertArrayHasKey('SMILE-DATA', $found, 'Smile data is published by the vendor');
+        $this->assertSame('DATA', $found['SMILE-DATA']['service_type']);
+        $this->assertSame('Smile Data', $found['SMILE-DATA']['name']);
+        $this->assertArrayHasKey('DSTV', $found);
+        $this->assertSame('CABLE', $found['DSTV']['service_type']);
+        $this->assertArrayHasKey('WAEC', $found);
+        $this->assertArrayHasKey('NBAIS', $found, 'NBAIS PINs are published by the vendor');
+        $this->assertSame('EXAM_PIN', $found['NBAIS']['service_type']);
+        $this->assertArrayNotHasKey('STARTIMES', $found, 'a group with no rows is not a service');
+        $this->assertArrayNotHasKey('JAMB', $found);
+
+        // Discovery reuses the same cached documents: one GET per price list.
+        $paths = array();
+        foreach ($http->calls as $call) $paths[] = $call['path'];
+        $this->assertSame(1, count(array_keys($paths, '/api/network/', true)));
+        $this->assertSame(1, count(array_keys($paths, '/api/cable/', true)));
+        $this->assertSame(1, count(array_keys($paths, '/api/epin/', true)));
+    }
+
+    /**
+     * Some deployments publish a group only in GET /api/user/ (the MSORG
+     * "Dataplans" map) while /api/network/ carries a renamed subset. Coverage
+     * must fall back the same way variations() does, or the service is missing
+     * again on those resellers.
+     */
+    public function testDiscoveryFallsBackToTheUserDocumentForAGroupThePlanListOmits() {
+        $http = $this->http();
+        $http->route('/api/network/', $this->resp(200, array(
+            'MTN_PLAN' => array(array('id' => 12, 'plan' => '1GB', 'plan_amount' => '1000')),
+        )));
+        $http->route('/api/user/', $this->resp(200, array(
+            'user' => array('Account_Balance' => '5000'),
+            'Dataplans' => array(
+                'SMILE_PLAN' => array(array('id' => 61, 'plan' => '5GB', 'plan_amount' => '1500')),
+            ),
+        )));
+        $adapter = $this->adapter($http);
+
+        $codes = array();
+        foreach ($adapter->catalogue_networks() as $n) $codes[] = $n['code'];
+        $this->assertContains('SMILE-DATA', $codes);
+        $this->assertContains('MTN-DATA', $codes);
+    }
+
+    public function testSyncImportsAServiceForANetworkThePanelNeverHad() {
+        $http = $this->http();
+        $http->route('/api/network/', $this->resp(200, array(
+            'MTN_PLAN'   => array(array('id' => 12, 'plan' => '1GB', 'plan_amount' => '1000')),
+            'SMILE_PLAN' => array(array('id' => 61, 'plan' => '5GB', 'plan_amount' => '1500')),
+        )));
+        $http->route('/api/epin/', $this->resp(200, array(
+            array('exam_name' => 'NBAIS', 'amount' => '2500'),
+        )));
+        $provider = $this->provider();
+        $ci = new BestdataFakeCI($http, $provider);
+        $this->assertNull($ci->Vtu_network_model->find_by_code('SMILE-DATA'));
+
+        $res = (new ProviderSyncService())->sync_services($provider);
+
+        $this->assertTrue($res['ok'], $res['error'] ?? 'sync failed');
+        $this->assertSame(2, $res['networks_created'], 'both missing networks are created');
+        $smile = $ci->Vtu_network_model->find_by_code('SMILE-DATA');
+        $this->assertNotNull($smile);
+        $this->assertSame(1, (int)$smile->is_active, 'a discovered network is usable at once');
+        $this->assertNotNull($ci->Vtu_network_model->find_by_code('NBAIS'));
+
+        $codes = array();
+        foreach ($ci->Vtu_product_model->rows as $row) {
+            $codes[] = $row['variation']['variation_code'];
+        }
+        sort($codes);
+        $this->assertSame(array('12', '61', 'NBAIS'), $codes,
+            'the Smile plan and the NBAIS PIN must now be imported');
+        $this->assertStringContainsString('Added 2 vendor networks', (string)$ci->Provider_model->syncs[0]['message']);
+    }
+
     public function testExamPinVariationsFallBackToUserDocumentWhenEpinIsOrderHistory()
     {
         // Stock MSORG/LegitData returns DRF paginated order history on
@@ -741,19 +844,59 @@ class BestdataProviderLog
 
 class BestdataNetworks
 {
-    public function active($service_type = null)
+    /** code => row, exactly the table shape Vtu_network_model returns. */
+    public $rows = array();
+    public $created = array();
+    private $next_id = 1;
+
+    public function __construct()
     {
         $codes = array(
-            'DATA' => array('MTN-DATA', 'GLO-DATA', 'AIRTEL-DATA', '9MOBILE-DATA'),
-            'CABLE' => array('DSTV', 'GOTV', 'STARTIMES'),
+            'DATA'     => array('MTN-DATA', 'GLO-DATA', 'AIRTEL-DATA', '9MOBILE-DATA'),
+            'CABLE'    => array('DSTV', 'GOTV', 'STARTIMES'),
             'EXAM_PIN' => array('WAEC', 'NECO', 'JAMB'),
         );
+        foreach ($codes as $type => $list) {
+            foreach ($list as $code) $this->rows[$code] = $this->row($code, $type);
+        }
+    }
+
+    private function row($code, $service_type)
+    {
+        return (object)array(
+            'id' => $this->next_id++, 'code' => $code,
+            'name' => $code, 'service_type' => $service_type, 'is_active' => 1,
+        );
+    }
+
+    public function active($service_type = null)
+    {
         $out = array();
-        $i = 1;
-        foreach (isset($codes[$service_type]) ? $codes[$service_type] : array() as $code) {
-            $out[] = (object)array('id' => $i++, 'code' => $code);
+        foreach ($this->rows as $row) {
+            if ((int)$row->is_active !== 1) continue;
+            if ($service_type !== null && $row->service_type !== $service_type) continue;
+            $out[] = $row;
         }
         return $out;
+    }
+
+    public function find_by_code($code)
+    {
+        return isset($this->rows[$code]) ? $this->rows[$code] : null;
+    }
+
+    /** The real model's ensure(): create a missing network as active. */
+    public function ensure($code, $name, $service_type, $sorting = 0)
+    {
+        $code = strtoupper((string)$code);
+        if (isset($this->rows[$code])) return array($this->rows[$code], false);
+        $row = (object)array(
+            'id' => $this->next_id++, 'code' => $code,
+            'name' => $name, 'service_type' => $service_type, 'is_active' => 1,
+        );
+        $this->rows[$code] = $row;
+        $this->created[] = $code;
+        return array($row, true);
     }
 }
 

@@ -205,6 +205,9 @@ class Core_seeder extends Seeder {
             array('GLO-DATA',    'Glo Data',    'DATA',        null),
             array('AIRTEL-DATA', 'Airtel Data', 'DATA',        null),
             array('9MOBILE-DATA','9mobile Data','DATA',        null),
+            // Smile sells its own data bundles; vendors that carry it (Bestdatanig
+            // publishes SMILE_PLAN) had nowhere to import them before this row.
+            array('SMILE-DATA',  'Smile Data',  'DATA',        null),
             array('DSTV',      'DSTV',              'CABLE',       null),
             array('GOTV',      'GOtv',              'CABLE',       null),
             array('STARTIMES', 'StarTimes',         'CABLE',       null),
@@ -215,6 +218,9 @@ class Core_seeder extends Seeder {
             array('WAEC',      'WAEC',              'EXAM_PIN',    null),
             array('NECO',      'NECO',              'EXAM_PIN',    null),
             array('JAMB',      'JAMB',              'EXAM_PIN',    null),
+            // Bestdatanig publishes NBAIS result-checker PINs next to WAEC/NECO;
+            // with no network row the sync had nothing to import them into.
+            array('NBAIS',     'NBAIS',             'EXAM_PIN',    null),
         );
     }
 
@@ -283,7 +289,7 @@ class Core_seeder extends Seeder {
                 'name'            => $n[1],
                 'service_type'    => $n[2],
                 'msisdn_prefixes' => $n[3],
-                'is_active'       => 0,
+                'is_active'       => in_array($n[0], self::vendor_catalogue_networks(), TRUE) ? 1 : 0,
                 'sorting'         => $sort++,
             ));
         }
@@ -311,6 +317,21 @@ class Core_seeder extends Seeder {
     }
 
     /**
+     * Extended networks a fixed-price vendor actually publishes, so they are
+     * switched on instead of seeded off.
+     *
+     * A provider sync only asks for the price list of a network that is on:
+     * NABTEB result-checker PINs are on Bestdatanig's price list, and with the
+     * network seeded off those PINs could never arrive. Its products are still
+     * seeded inactive and priced at cost, so nothing is sellable until an
+     * operator reviews it. Everything else in the extended list stays off
+     * until someone confirms the vendor that carries it.
+     */
+    public static function vendor_catalogue_networks() {
+        return array('NABTEB');
+    }
+
+    /**
      * Additional VTU networks for StandardVTU's extended services and
      * missing discos/exam body (IBEDC, KEDCO, NABTEB). Seeded inactive.
      */
@@ -319,6 +340,9 @@ class Core_seeder extends Seeder {
             // Missing existing-type networks
             array('IBEDC',        'Ibadan Electric',       'ELECTRICITY',  null),
             array('KEDCO',        'Kano Electric',         'ELECTRICITY',  null),
+            array('JED',          'Jos Electric',          'ELECTRICITY',  null),
+            array('BEDC',         'Benin Electric',        'ELECTRICITY',  null),
+            array('KAEDCO',       'Kaduna Electric',       'ELECTRICITY',  null),
             array('NABTEB',       'NABTEB',                'EXAM_PIN',     null),
             // Recharge card PINs
             array('MTN-RPIN',     'MTN Recharge PIN',      'RECHARGE_PIN', null),
@@ -360,6 +384,15 @@ class Core_seeder extends Seeder {
                   'min_amount' => '500.00000000', 'max_amount' => '100000.00000000'),
             array('network' => 'KEDCO', 'service_type' => 'ELECTRICITY', 'code' => 'KEDCO-ELECTRICITY',
                   'name' => 'Kano Electric Units', 'discount_percent' => '1.0000',
+                  'min_amount' => '500.00000000', 'max_amount' => '100000.00000000'),
+            array('network' => 'JED', 'service_type' => 'ELECTRICITY', 'code' => 'JED-ELECTRICITY',
+                  'name' => 'Jos Electric Units', 'discount_percent' => '1.0000',
+                  'min_amount' => '500.00000000', 'max_amount' => '100000.00000000'),
+            array('network' => 'BEDC', 'service_type' => 'ELECTRICITY', 'code' => 'BEDC-ELECTRICITY',
+                  'name' => 'Benin Electric Units', 'discount_percent' => '1.0000',
+                  'min_amount' => '500.00000000', 'max_amount' => '100000.00000000'),
+            array('network' => 'KAEDCO', 'service_type' => 'ELECTRICITY', 'code' => 'KAEDCO-ELECTRICITY',
+                  'name' => 'Kaduna Electric Units', 'discount_percent' => '1.0000',
                   'min_amount' => '500.00000000', 'max_amount' => '100000.00000000'),
             array('network' => 'NABTEB', 'service_type' => 'EXAM_PIN', 'code' => 'NABTEB-PIN',
                   'provider_code' => 'nabteb', 'name' => 'NABTEB Result Checker PIN',

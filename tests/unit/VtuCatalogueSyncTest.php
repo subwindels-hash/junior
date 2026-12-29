@@ -441,6 +441,95 @@ class VtuCatalogueSyncTest extends TestCase
         $this->assertSame(4, $second['total']);
     }
 
+    /**
+     * The operator's report: "some service didn't come".
+     *
+     * The sync only walked networks that already had a row and were switched
+     * on, so Bestdatanig's Smile data and NBAIS PINs were never requested even
+     * though the vendor publishes both. Discovery creates the missing network
+     * rows and imports their products in the same pass.
+     */
+    public function testSyncImportsNetworksTheCatalogueDidNotCarryYet()
+    {
+        $http = new VtuCatalogueSyncRoutedHttp(array(
+            '/api/network/' => array(
+                'MTN_PLAN'   => array(array('id' => 12, 'plan' => '1GB', 'plan_amount' => '700')),
+                'SMILE_PLAN' => array(array('id' => 61, 'plan' => '5GB', 'plan_amount' => '1500')),
+            ),
+            '/api/cable/'   => array('DSTVPLAN' => array()),
+            '/api/epin/'    => array(
+                array('exam_name' => 'WAEC', 'amount' => '3500'),
+                array('exam_name' => 'NBAIS', 'amount' => '2500'),
+            ),
+        ));
+        list($app, $svc, $provider, $net_ids) = $this->real_bestdata_sync_app($http);
+
+        $this->assertNull($app->db->where('code', 'SMILE-DATA')->get('vtu_networks')->row());
+        $res = $svc->sync_services($provider);
+
+        $this->assertTrue($res['ok'], json_encode($res));
+        $this->assertSame(2, $res['networks_created'], 'Smile data and NBAIS were missing');
+
+        $smile = $app->db->where('code', 'SMILE-DATA')->get('vtu_networks')->row();
+        $this->assertNotNull($smile, 'the missing network row must be created');
+        $this->assertSame(1, (int)$smile->is_active, 'a discovered network is on at once');
+        $this->assertSame('DATA', $smile->service_type);
+        $this->assertSame('Smile Data', $smile->name);
+        $this->assertNotNull($app->db->where('code', 'NBAIS')->get('vtu_networks')->row());
+
+        $plan = $app->Vtu_product_model->find_by_code((int)$smile->id, 'DATA', '61');
+        $this->assertNotNull($plan, 'the Smile price list must be mirrored into the catalogue');
+        $this->assertSame(0, (int)$plan->is_active, 'imported products still arrive inactive');
+        $this->assertSame('1500.00000000', $plan->provider_cost);
+
+        $nbais = $app->db->where('code', 'NBAIS')->get('vtu_networks')->row();
+        $pin = $app->Vtu_product_model->find_by_code((int)$nbais->id, 'EXAM_PIN', 'NBAIS');
+        $this->assertNotNull($pin);
+        $this->assertSame('2500.00000000', $pin->price);
+
+        // A second sync finds the rows it created: no duplicate networks, no
+        // re-inserts, and nothing left to report as newly created.
+        $again = $svc->sync_services($provider);
+        $this->assertTrue($again['ok'], json_encode($again));
+        $this->assertSame(0, $again['networks_created']);
+        $smile_rows = $app->db->where('code', 'SMILE-DATA')->get('vtu_networks')->result();
+        $this->assertCount(1, $smile_rows, 'the network must never be created twice');
+    }
+
+    /**
+     * A network the operator switched off stays off — the sync imports its
+     * services (so nothing is silently missing from the catalogue) but tells
+     * the operator why customers still cannot see them.
+     */
+    public function testServicesForASwitchedOffNetworkAreImportedAndReported()
+    {
+        $http = new VtuCatalogueSyncRoutedHttp(array(
+            '/api/network/' => array('MTN_PLAN' => array()),
+            '/api/cable/'   => array('DSTVPLAN' => array()),
+            '/api/epin/'    => array(
+                array('exam_name' => 'NECO', 'amount' => '2000'),
+            ),
+        ));
+        list($app, $svc, $provider, $net_ids) = $this->real_bestdata_sync_app($http);
+
+        $app->db->where('id', $net_ids['NECO'])->update('vtu_networks', array('is_active' => 0));
+
+        $res = $svc->sync_services($provider);
+        $this->assertTrue($res['ok'], json_encode($res));
+        $this->assertSame(0, $res['networks_created']);
+        $this->assertContains('NECO', $res['networks_off']);
+
+        $neco = $app->Vtu_product_model->find_by_code($net_ids['NECO'], 'EXAM_PIN', 'NECO');
+        $this->assertNotNull($neco, 'the PIN price list is still mirrored');
+        $this->assertSame(0, (int)$neco->is_active);
+
+        $network = $app->db->where('id', $net_ids['NECO'])->get('vtu_networks')->row();
+        $this->assertSame(0, (int)$network->is_active, 'an operator decision is never overridden');
+
+        $logs = $app->Provider_model->recent_sync_logs($provider->id, 1);
+        $this->assertStringContainsString('switched off', (string)$logs[0]->message);
+    }
+
     public function testUnreviewedInactiveRowsTrackCostChangesOnResync()
     {
         $http = new VtuCatalogueSyncRoutedHttp(array(
@@ -652,7 +741,7 @@ class VtuCatalogueSyncNetworks
         $out = array();
         $i = 1;
         foreach (isset($codes[$service_type]) ? $codes[$service_type] : array() as $code) {
-            $out[] = (object)array('id' => $i++, 'code' => $code);
+            $out[] = (object)array('id' => $i++, 'code' => $code, 'is_active' => 1);
         }
         return $out;
     }

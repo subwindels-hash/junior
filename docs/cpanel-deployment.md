@@ -56,6 +56,8 @@ updates use the included release-specific upgrade files described below.
      (adds inactive StandardVTU extended VTU catalogue rows; no schema DDL and no money moves)
    - 066 → `database/upgrade-067-provider-services-cascade.sql` → 067
      (cleans up orphaned vendor-synced rows across SMM services, VTU, virtual numbers, identity checks, and gift cards; deactivates ones with history; switches provider_id FKs to ON DELETE CASCADE)
+   - 067 → `database/upgrade-068-bestdata-catalogue-coverage.sql` → 068
+     (adds the bestdatanig catalogue networks that had no row here — Smile data, NBAIS — and switches on NABTEB so its PINs can sync; every added product stays inactive)
 
    Read each file's result and confirm the resulting migration version before
    proceeding; an out-of-sequence script deliberately does nothing. Older

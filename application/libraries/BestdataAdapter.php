@@ -82,6 +82,25 @@ class BestdataAdapter implements VtuProviderInterface {
         'STARTIMES' => 'STARTIME', 'STARTIME' => 'STARTIME',
     );
 
+    /**
+     * The cable networks we can mirror, one entry per network: our code ->
+     * the vendor's package-list key. `$cable_groups` keeps the STARTIME
+     * alias for purchases; a catalogue walk must not visit it twice.
+     */
+    private static $cable_networks = array(
+        'DSTV' => 'DSTVPLAN', 'GOTV' => 'GOTVPLAN', 'STARTIMES' => 'STARTIME',
+    );
+
+    /** Display names for the networks this adapter maps (vtu_networks.name). */
+    private static $network_labels = array(
+        'MTN' => 'MTN', 'GLO' => 'Glo', 'AIRTEL' => 'Airtel',
+        '9MOBILE' => '9mobile', 'SMILE' => 'Smile',
+    );
+
+    private static $cable_labels = array(
+        'DSTV' => 'DSTV', 'GOTV' => 'GOtv', 'STARTIMES' => 'StarTimes',
+    );
+
     /** Our exam-body codes -> the vendor's exam_name values (sent back on purchase). */
     private static $exam_groups = array(
         'WAEC' => 'WAEC', 'NECO' => 'NECO', 'JAMB' => 'JAMB',
@@ -103,7 +122,8 @@ class BestdataAdapter implements VtuProviderInterface {
         'IKEDC' => 'Ikeja Electric', 'EKEDC' => 'Eko Electric',
         'AEDC' => 'Abuja Electric', 'PHED' => 'Port Harcourt Electric',
         'IBEDC' => 'Ibadan Electric', 'KEDCO' => 'Kano Electric',
-        'JED' => 'Jos Electric', 'KAEDCO' => 'Kaduna Electric',
+        'JED' => 'Jos Electric', 'BEDC' => 'Benin Electric',
+        'KAEDCO' => 'Kaduna Electric',
     );
 
     private static $default_paths = array(
@@ -410,6 +430,59 @@ class BestdataAdapter implements VtuProviderInterface {
     public static function catalogue_types() { return self::$catalogue_types; }
 
     /**
+     * The fixed-price networks this vendor is publishing right now.
+     *
+     * A sync can only mirror a price list into a network that already exists
+     * in `vtu_networks`, and `Vtu_network_model::active()` only returns the
+     * networks an operator switched on. So every service this vendor sells for
+     * a network we do not stock — Smile data, NBAIS or NABTEB result-checker
+     * PINs — was never asked for its plan list: "Sync services" reported
+     * success while those services silently never arrived.
+     *
+     * This reads the same cached documents `variations()` uses and names each
+     * group that actually carries rows, so ProviderSyncService can create the
+     * missing network row and import its products in the same pass. A group
+     * the vendor publishes with no rows is not a service, so it is omitted.
+     *
+     * @return array list of array('code' => our code, 'name' => label, 'service_type' => type)
+     */
+    public function catalogue_networks() {
+        $out = array();
+
+        foreach (self::$data_groups as $base => $key) {
+            $rows = $this->group_rows(array('kind' => 'DATA', 'key' => $key, 'base' => $base));
+            if (!is_array($rows) || $rows === array()) continue;
+            $out[] = array(
+                'code'         => $base.'-DATA',
+                'name'         => $this->network_label($base).' Data',
+                'service_type' => 'DATA',
+            );
+        }
+
+        foreach (self::$cable_networks as $code => $key) {
+            $rows = $this->group_rows(array('kind' => 'CABLE', 'key' => $key));
+            if (!is_array($rows) || $rows === array()) continue;
+            $out[] = array(
+                'code'         => $code,
+                'name'         => $this->cable_label($code),
+                'service_type' => 'CABLE',
+            );
+        }
+
+        foreach ($this->exam_candidates() as $exam) {
+            $rows = $this->group_rows(array('kind' => 'EXAM_PIN', 'key' => $exam));
+            if (!is_array($rows) || $rows === array()) continue;
+            $out[] = array(
+                'code'         => $exam,
+                'name'         => $exam,
+                'service_type' => 'EXAM_PIN',
+            );
+        }
+
+        return $out;
+    }
+
+    /**
      * Mirror one network's fixed-price list into vtu_products.
      *
      * Primary price-list documents:
@@ -496,6 +569,54 @@ class BestdataAdapter implements VtuProviderInterface {
             'ok'    => false,
             'error' => 'No '.$group['key'].' price list in the provider response',
         );
+    }
+
+    /**
+     * One group's raw rows, or null when the provider has no such list.
+     *
+     * Same lookup order as resolve_price_rows() (primary document first, then
+     * GET /api/user/), but silent: catalogue discovery asks about groups the
+     * operator may not have asked for and only cares whether rows exist.
+     */
+    private function group_rows(array $group) {
+        $path = $group['kind'] === 'DATA' ? $this->paths['plans']
+              : ($group['kind'] === 'CABLE' ? $this->paths['cable'] : $this->paths['epin']);
+        $doc = $this->document($path);
+        if (!empty($doc['ok'])) {
+            $rows = $this->price_rows($doc['data'], $group);
+            if (is_array($rows)) return $rows;
+        }
+        if ($path !== $this->paths['user']) {
+            $user = $this->document($this->paths['user']);
+            if (!empty($user['ok'])) {
+                $rows = $this->price_rows($user['data'], $group);
+                if (is_array($rows)) return $rows;
+            }
+        }
+        return null;
+    }
+
+    /** Exam bodies this install can mirror: the built-in map plus overrides. */
+    private function exam_candidates() {
+        $out = array_keys(self::$exam_groups);
+        if (isset($this->cfg['exam_names']) && is_array($this->cfg['exam_names'])) {
+            foreach ($this->cfg['exam_names'] as $code => $vendor) {
+                if (!is_scalar($vendor)) continue;
+                $key = strtoupper(trim((string)$vendor));
+                if ($key !== '') $out[] = $key;
+            }
+        }
+        return array_values(array_unique($out));
+    }
+
+    private function network_label($code) {
+        $code = strtoupper((string)$code);
+        return isset(self::$network_labels[$code]) ? self::$network_labels[$code] : $code;
+    }
+
+    private function cable_label($code) {
+        $code = strtoupper((string)$code);
+        return isset(self::$cable_labels[$code]) ? self::$cable_labels[$code] : $code;
     }
 
     /**

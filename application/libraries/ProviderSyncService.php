@@ -468,9 +468,59 @@ class ProviderSyncService {
             }
         }
 
-        $inserted = 0; $updated = 0; $unchanged = 0; $paused = 0; $skipped = 0; $errors = array();
+        // Vendor-driven coverage. `active()` only returns networks an operator
+        // switched on, and a price list can only be mirrored into a network row
+        // that exists — so a service the vendor sells for a network we do not
+        // stock (Smile data, NBAIS/NABTEB result-checker PINs) was never asked
+        // for its plan list at all: the sync reported success while those
+        // services silently never arrived. Ask the adapter what it publishes
+        // today, create the missing rows and import them in this same pass.
+        $new_networks = array();
+        $off_networks = array();
+        $declared = array();
+        $errors = array();
+        if (is_callable(array($adapter, 'catalogue_networks'))) {
+            try {
+                $result = $adapter->catalogue_networks();
+                if (is_array($result)) $declared = $result;
+            } catch (Exception $e) {
+                $errors[] = 'Vendor network discovery failed: '.$e->getMessage();
+            }
+        }
+
+        $inserted = 0; $updated = 0; $unchanged = 0; $paused = 0; $skipped = 0;
         foreach ($types as $type) {
+            $networks = array();
             foreach ($this->ci->Vtu_network_model->active($type) as $network) {
+                $networks[(int)$network->id] = $network;
+            }
+            foreach ($declared as $row) {
+                if (!is_array($row)) continue;
+                $code = strtoupper(trim((string)($row['code'] ?? '')));
+                $decl_type = strtoupper(trim((string)($row['service_type'] ?? '')));
+                if ($code === '' || $decl_type !== strtoupper($type)) continue;
+                $name = isset($row['name']) && is_scalar($row['name']) ? trim((string)$row['name']) : $code;
+                try {
+                    if (is_callable(array($this->ci->Vtu_network_model, 'ensure'))) {
+                        $ensured = $this->ci->Vtu_network_model->ensure($code, $name, $type, 500);
+                    } elseif (is_callable(array($this->ci->Vtu_network_model, 'find_by_code'))) {
+                        $ensured = array($this->ci->Vtu_network_model->find_by_code($code), false);
+                    } else {
+                        $ensured = array(null, false);
+                    }
+                } catch (Exception $e) {
+                    // `code` is UNIQUE: a concurrent sync may have created the
+                    // row between our lookup and this insert. Its products are
+                    // imported by that run, so skipping here loses nothing.
+                    $errors[] = $code.': '.$e->getMessage();
+                    continue;
+                }
+                $net = is_array($ensured) ? $ensured[0] : null;
+                if (!$net) continue;
+                if (!empty($ensured[1])) $new_networks[$code] = $type;
+                $networks[(int)$net->id] = $net;
+            }
+            foreach ($networks as $network) {
                 try {
                     $res = $adapter->variations($network->code);
                 } catch (Exception $e) {
@@ -485,6 +535,12 @@ class ProviderSyncService {
                         $errors[] = $network->code.': '.$res['error'];
                     }
                     continue;
+                }
+                // A network the operator switched off is mirrored anyway, so
+                // nothing is quietly missing from Admin > Catalogue; only one
+                // that really produced services is worth reporting as hidden.
+                if (isset($network->is_active) && (int)$network->is_active !== 1) {
+                    $off_networks[$network->code] = $type;
                 }
                 foreach ($res['variations'] as $i => $v) {
                     if (!is_array($v)) { $skipped++; continue; }
@@ -514,6 +570,18 @@ class ProviderSyncService {
         }
 
         $notes = array();
+        if ($new_networks) {
+            $codes = array_keys($new_networks);
+            $notes[] = 'Added '.count($codes).' vendor network'.(count($codes) === 1 ? '' : 's')
+                .' that had no catalogue row ('.implode(', ', array_slice($codes, 0, 6))
+                .') — price and activate their services in Admin > Catalogue';
+        }
+        if ($off_networks) {
+            $codes = array_keys($off_networks);
+            $notes[] = count($codes).' vendor network'.(count($codes) === 1 ? ' is' : 's are')
+                .' switched off in Admin > Catalogue ('.implode(', ', array_slice($codes, 0, 6))
+                .'), so their imported services stay hidden from customers';
+        }
         if ($paused > 0) {
             $notes[] = 'Paused '.$paused.' active product'.($paused === 1 ? '' : 's').' whose vendor cost rose above selling price';
         }
@@ -528,14 +596,16 @@ class ProviderSyncService {
         );
 
         return array(
-            'ok'         => true,
-            'inserted'   => $inserted,
-            'updated'    => $updated,
-            'unchanged'  => $unchanged,
-            'paused'     => $paused,
-            'total'      => $seen_total,
-            'skipped'    => $skipped,
-            'latency_ms' => $latency,
+            'ok'              => true,
+            'inserted'        => $inserted,
+            'updated'         => $updated,
+            'unchanged'       => $unchanged,
+            'paused'          => $paused,
+            'total'           => $seen_total,
+            'skipped'         => $skipped,
+            'networks_created' => $new_networks ? count($new_networks) : 0,
+            'networks_off'    => array_keys($off_networks),
+            'latency_ms'      => $latency,
         );
     }
 
