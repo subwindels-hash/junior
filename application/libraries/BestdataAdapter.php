@@ -150,6 +150,8 @@ class BestdataAdapter implements VtuProviderInterface {
     private $network_ids;
     private $auth_schemes;
     private $documents = array();
+    /** code => group descriptor, built once from the price-list documents. */
+    private $published_cache = null;
 
     public function __construct($provider_row, $http = null) {
         $this->provider = $provider_row;
@@ -430,56 +432,373 @@ class BestdataAdapter implements VtuProviderInterface {
     public static function catalogue_types() { return self::$catalogue_types; }
 
     /**
-     * The fixed-price networks this vendor is publishing right now.
+     * Every fixed-price network this vendor is publishing right now.
      *
      * A sync can only mirror a price list into a network that already exists
      * in `vtu_networks`, and `Vtu_network_model::active()` only returns the
-     * networks an operator switched on. So every service this vendor sells for
-     * a network we do not stock — Smile data, NBAIS or NABTEB result-checker
-     * PINs — was never asked for its plan list: "Sync services" reported
-     * success while those services silently never arrived.
+     * networks an operator switched on. So a vendor service for a network we
+     * do not stock — Smile data, NBAIS/NABTEB result-checker PINs, a second
+     * data plan group — was never asked for its plan list: "Sync services"
+     * reported success while those services silently never arrived.
      *
-     * This reads the same cached documents `variations()` uses and names each
-     * group that actually carries rows, so ProviderSyncService can create the
-     * missing network row and import its products in the same pass. A group
-     * the vendor publishes with no rows is not a service, so it is omitted.
+     * Discovery is deliberately not a whitelist. `published_groups()` walks the
+     * real documents and derives a network code for every group that carries
+     * rows, so a group the vendor adds tomorrow (or names differently, e.g.
+     * `MTN_SME` next to `MTN_PLAN`, `SHOWMAXPLAN`, `WAEC_GCE`) is imported
+     * instead of dropped. A group with no rows is not a service and is
+     * omitted, so the sync never creates an empty network.
      *
      * @return array list of array('code' => our code, 'name' => label, 'service_type' => type)
      */
     public function catalogue_networks() {
         $out = array();
-
-        foreach (self::$data_groups as $base => $key) {
-            $rows = $this->group_rows(array('kind' => 'DATA', 'key' => $key, 'base' => $base));
-            if (!is_array($rows) || $rows === array()) continue;
-            $out[] = array(
-                'code'         => $base.'-DATA',
-                'name'         => $this->network_label($base).' Data',
-                'service_type' => 'DATA',
-            );
-        }
-
-        foreach (self::$cable_networks as $code => $key) {
-            $rows = $this->group_rows(array('kind' => 'CABLE', 'key' => $key));
+        foreach ($this->published_groups() as $code => $group) {
+            $rows = $this->group_rows($group);
             if (!is_array($rows) || $rows === array()) continue;
             $out[] = array(
                 'code'         => $code,
-                'name'         => $this->cable_label($code),
-                'service_type' => 'CABLE',
+                'name'         => $this->group_label($code, $group),
+                'service_type' => $group['kind'],
             );
         }
 
-        foreach ($this->exam_candidates() as $exam) {
-            $rows = $this->group_rows(array('kind' => 'EXAM_PIN', 'key' => $exam));
-            if (!is_array($rows) || $rows === array()) continue;
+        // Variable-amount services have no price list to mirror, but which
+        // discos the vendor can pay is still catalogue data: a disco with no
+        // network row here is a service the panel cannot sell, and the operator
+        // has no way to add one by hand. Each is reported with `variable` so the
+        // sync creates the network (and a placeholder, inactive product) rather
+        // than asking for variations it does not have.
+        foreach ($this->discos_published() as $code => $name) {
             $out[] = array(
-                'code'         => $exam,
-                'name'         => $exam,
-                'service_type' => 'EXAM_PIN',
+                'code'         => $code,
+                'name'         => $name,
+                'service_type' => 'ELECTRICITY',
+                'variable'     => true,
             );
         }
 
         return $out;
+    }
+
+    /** Distribution companies the vendor can pay, as our code => display name. */
+    private function discos_published() {
+        $doc = $this->document($this->paths['disco']);
+        if (empty($doc['ok']) || !is_array($doc['data'])) return array();
+        $rows = $doc['data']['disko'] ?? ($doc['data']['disco'] ?? null);
+        if (!is_array($rows)) {
+            // Some deployments answer the disco endpoint with a bare list.
+            $rows = isset($doc['data'][0]) ? $doc['data'] : null;
+        }
+        if (!is_array($rows)) return array();
+        $out = array();
+        foreach ($rows as $row) {
+            if (!is_array($row)) continue;
+            $name = isset($row['name']) && is_scalar($row['name']) ? trim((string)$row['name']) : '';
+            if ($name === '') continue;
+            $code = $this->disco_code_for_name($name);
+            if ($code === '' || isset($out[$code])) continue;
+            $out[$code] = substr($name, 0, 64);
+        }
+        return $out;
+    }
+
+    /** `Ikeja Electric` -> IKEDC (known alias), `Enugu …` -> ENUGU. */
+    private function disco_code_for_name($name) {
+        $upper = strtoupper((string)$name);
+        foreach (self::$disco_aliases as $code => $word) {
+            if ($word !== '' && strpos($upper, $word) !== false) return $code;
+        }
+        $words = preg_split('/[^A-Z]+/', $upper);
+        foreach ($words as $word) {
+            if (strlen($word) < 3) continue;
+            if (in_array($word, array('ELECTRIC', 'ELECTRICITY', 'DISTRIBUTION', 'COMPANY',
+                                      'POWER', 'LIMITED', 'PLC', 'NIGERIA'), true)) {
+                continue;
+            }
+            if (strlen($word) <= 12) return $word;
+            return substr($word, 0, 12);
+        }
+        return '';
+    }
+
+    /**
+     * Every price-list group this vendor publishes, keyed by our network code.
+     *
+     * Built once per adapter instance from the cached documents. Known groups
+     * keep their stable codes and labels; anything else is derived from the
+     * vendor's own key (`MTN_SME_PLAN` -> `MTN-DATA`, `SHOWMAXPLAN` ->
+     * `SHOWMAX`, `WAEC_GCE` -> `WAEC_GCE`). Groups that share a code keep every
+     * vendor key, so two plan buckets for one network are merged rather than
+     * one silently winning.
+     *
+     * @return array code => {kind, key, keys[], base?}
+     */
+    private function published_groups() {
+        if ($this->published_cache !== null) return $this->published_cache;
+
+        $groups = array();
+
+        // 1. Known mappings first: these carry the labels the panel already
+        //    uses, and survive a vendor renaming a group's key.
+        foreach (self::$data_groups as $base => $key) {
+            $groups[$base.'-DATA'] = array(
+                'kind' => 'DATA', 'key' => $key, 'keys' => array($key), 'base' => $base,
+            );
+        }
+        foreach (self::$cable_networks as $code => $key) {
+            $groups[$code] = array(
+                'kind' => 'CABLE', 'key' => $key, 'keys' => array($key),
+            );
+        }
+        foreach (self::$exam_groups as $code => $key) {
+            $groups[$code] = array(
+                'kind' => 'EXAM_PIN', 'key' => $key, 'keys' => array($key),
+            );
+        }
+        foreach ($this->exam_overrides() as $code => $key) {
+            $groups[$code] = array(
+                'kind' => 'EXAM_PIN', 'key' => $key, 'keys' => array($key),
+            );
+        }
+
+        // 2. Data plan groups, whatever they are called.
+        foreach ($this->plan_buckets('DATA') as $key => $bucket) {
+            $base = $this->data_base_from_key($key);
+            if ($base === '') continue;
+            $code = $base.'-DATA';
+            if (!isset($groups[$code])) {
+                $groups[$code] = array(
+                    'kind' => 'DATA', 'key' => $key, 'keys' => array($key), 'base' => $base,
+                );
+            } elseif (!in_array($key, $groups[$code]['keys'], true)) {
+                $groups[$code]['keys'][] = $key;
+            }
+        }
+
+        // 3. Cable package lists.
+        foreach ($this->plan_buckets('CABLE') as $key => $bucket) {
+            $code = $this->cable_code_from_key($key);
+            if ($code === '') continue;
+            if (!isset($groups[$code])) {
+                $groups[$code] = array(
+                    'kind' => 'CABLE', 'key' => $key, 'keys' => array($key),
+                );
+            } elseif (!in_array($key, $groups[$code]['keys'], true)) {
+                $groups[$code]['keys'][] = $key;
+            }
+        }
+
+        // 4. Result-checker bodies, including ones we have never mapped.
+        foreach ($this->exam_names_published() as $exam) {
+            if (!isset($groups[$exam])) {
+                $groups[$exam] = array(
+                    'kind' => 'EXAM_PIN', 'key' => $exam, 'keys' => array($exam),
+                );
+            }
+        }
+
+        return $this->published_cache = $groups;
+    }
+
+    /** The containers a price-list document may hide its groups in. */
+    private function group_containers(array $data, $kind) {
+        $wrappers = $kind === 'DATA'
+            ? array('Dataplans', 'dataplans', 'plans', 'data')
+            : array('Cableplan', 'cableplan', 'cables', 'data');
+        $out = array();
+        foreach ($wrappers as $wrap) {
+            if (isset($data[$wrap]) && is_array($data[$wrap])) $out[] = $data[$wrap];
+        }
+        $out[] = $data; // flat {MTN_PLAN: [...], ...}
+        return $out;
+    }
+
+    /** key => bucket for every group-shaped entry in the price-list documents. */
+    private function plan_buckets($kind) {
+        $paths = $kind === 'DATA'
+            ? array($this->paths['plans'], $this->paths['user'])
+            : array($this->paths['cable'], $this->paths['user']);
+        $out = array();
+        foreach (array_unique($paths) as $path) {
+            $doc = $this->document($path);
+            if (empty($doc['ok']) || !is_array($doc['data'])) continue;
+            foreach ($this->group_containers($doc['data'], $kind) as $container) {
+                foreach ($container as $key => $bucket) {
+                    if (!is_string($key) || trim($key) === '' || isset($out[$key])) continue;
+                    if ($this->reserved_group_key($key)) continue;
+                    $ok = $kind === 'DATA'
+                        ? $this->looks_like_plan_bucket($bucket)
+                        : $this->looks_like_cable_bucket($bucket);
+                    if ($ok) $out[$key] = $bucket;
+                }
+            }
+        }
+        return $out;
+    }
+
+    /** A vendor data group: a list of plan rows, or a map of plan-type lists. */
+    private function looks_like_plan_bucket($bucket) {
+        if (!is_array($bucket) || $bucket === array()) return false;
+        if ($this->is_list_array($bucket)) {
+            foreach ($bucket as $row) {
+                if (is_array($row) && $this->looks_like_plan_row($row)) return true;
+            }
+            return false;
+        }
+        // A single plan row, not a bucket.
+        if (isset($bucket['id']) || isset($bucket['plan'])) return false;
+        foreach (array('ALL', 'data_plans') as $wrap) {
+            if (isset($bucket[$wrap]) && is_array($bucket[$wrap])) return true;
+        }
+        foreach ($bucket as $sub) {
+            if (is_array($sub) && $this->is_list_array($sub) && $this->looks_like_plan_bucket($sub)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** One data-plan row: it names a plan, not a package or an order. */
+    private function looks_like_plan_row(array $row) {
+        foreach (array('plan', 'plan_name', 'dataplan_id', 'month_validate', 'plan_type', 'name') as $k) {
+            if (isset($row[$k]) && is_scalar($row[$k]) && trim((string)$row[$k]) !== '') return true;
+        }
+        return false;
+    }
+
+    /** Document metadata and wrap keys that can never be a network. */
+    private function reserved_group_key($key) {
+        $key = strtoupper(trim((string)$key));
+        $reserved = array(
+            'USER', 'DATA', 'DATAPLANS', 'PLANS', 'PLAN', 'CABLE', 'CABLEPLAN',
+            'CABLENAME', 'CABLES', 'EXAM', 'EXAMS', 'EPIN', 'RESULT_CHECKER',
+            'RESULTS', 'COUNT', 'NEXT', 'PREVIOUS', 'STATUS', 'MESSAGE', 'DETAIL',
+            'SUCCESS', 'ERROR', 'DISKO', 'DISCO', 'BALANCE', 'ACCOUNT_BALANCE',
+            'WALLET_BALANCE', 'BONUS_BALANCE', 'TOTAL_TRANSACTION', 'REFERRAL',
+        );
+        return in_array($key, $reserved, true);
+    }
+
+    /** A vendor cable group: a list of packages (id + package/plan name). */
+    private function looks_like_cable_bucket($bucket) {
+        if (!is_array($bucket) || $bucket === array()) return false;
+        if (isset($bucket['plans']) && is_array($bucket['plans'])) return true;
+        if (!$this->is_list_array($bucket)) return false;
+        foreach ($bucket as $row) {
+            if (!is_array($row)) continue;
+            if (isset($row['package']) || isset($row['plan']) || isset($row['plan_amount'])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * `MTN_PLAN` / `MTNPLAN` / `MTN_SME` / `MTN_GIFTING_PLAN` -> `MTN`.
+     * Returns '' for a key that is not a network name.
+     */
+    private function data_base_from_key($key) {
+        $k = strtoupper(trim((string)$key));
+        $k = preg_replace('/[^A-Z0-9._-]+/', '', $k);
+        $k = preg_replace('/[_-]?PLANS?$/', '', $k);
+        $k = preg_replace('/[_-]?(DATA)PLANS?$/', '', $k);
+        // A plan-type suffix is a bucket inside one network, not a network.
+        do {
+            $before = $k;
+            $k = preg_replace('/[_-]?(SME|GIFTING|GIFTED|CORPORATE|CORP|CG|DIRECT|SIMPLE|ALL|VTU|AWOOF|PROMO)$/', '', $k);
+        } while ($k !== $before);
+        $k = str_replace(array('-', '_', '.'), '', $k);
+        if ($k === 'ETISALAT') $k = '9MOBILE';
+        if (!preg_match('/^[A-Z0-9]{2,20}$/', $k)) return '';
+        return $k;
+    }
+
+    /** `DSTVPLAN` -> `DSTV`, `STARTIMEPLAN` -> `STARTIMES`, `SHOWMAXPLAN` -> `SHOWMAX`. */
+    private function cable_code_from_key($key) {
+        $k = strtoupper(trim((string)$key));
+        $k = preg_replace('/[^A-Z0-9._-]+/', '', $k);
+        $k = preg_replace('/[_-]?PLANS?$/', '', $k);
+        $k = str_replace(array('-', '_', '.'), '', $k);
+        if ($k === '' ) return '';
+        if ($k === 'STARTIME' || $k === 'STARTIMES') return 'STARTIMES';
+        if (!preg_match('/^[A-Z0-9]{2,20}$/', $k)) return '';
+        return $k;
+    }
+
+    /** Result-checker bodies named by the vendor's documents. */
+    private function exam_names_published() {
+        $names = array();
+        foreach (array($this->paths['epin'], $this->paths['user']) as $path) {
+            $doc = $this->document($path);
+            if (empty($doc['ok']) || !is_array($doc['data'])) continue;
+            foreach ($this->exam_names_in($doc['data']) as $name) $names[$name] = true;
+        }
+        return array_keys($names);
+    }
+
+    /** Exam names in one document, in either published shape. */
+    private function exam_names_in(array $data) {
+        $c = $data;
+        foreach (array('Exam', 'exam', 'exams', 'epin', 'result_checker') as $wrap) {
+            if (isset($data[$wrap]) && is_array($data[$wrap])) { $c = $data[$wrap]; break; }
+        }
+        if (isset($c['results']) && is_array($c['results'])) $c = $c['results'];
+        if (!is_array($c) || $c === array()) return array();
+
+        $names = array();
+        if ($this->is_list_array($c)) {
+            foreach ($c as $row) {
+                if (!is_array($row) || $this->is_order_history_row($row)) continue;
+                $name = strtoupper(trim((string)($row['exam_name'] ?? ($row['exam'] ?? ($row['code'] ?? '')))));
+                if ($name !== '') $names[$name] = true;
+            }
+            return array_keys($names);
+        }
+        foreach ($c as $k => $v) {
+            $uk = strtoupper(trim((string)$k));
+            if (!$this->looks_like_exam_key($uk) || !$this->looks_like_exam_value($v)) continue;
+            $names[$uk] = true;
+        }
+        return array_keys($names);
+    }
+
+    /** A key that can be an exam body rather than document metadata. */
+    private function looks_like_exam_key($key) {
+        $key = strtoupper(trim((string)$key));
+        if ($key === '' || strlen($key) > 24) return false;
+        if (!preg_match('/^[A-Z0-9][A-Z0-9 _-]{1,23}$/', $key)) return false;
+        $reserved = array('USER', 'EXAM', 'EXAMS', 'EPIN', 'DATA', 'DATA_PLANS',
+                          'DATAPLANS', 'RESULTS', 'COUNT', 'NEXT', 'PREVIOUS',
+                          'STATUS', 'MESSAGE', 'DETAIL', 'SUCCESS', 'ERROR',
+                          'CABLENAME', 'CABLEPLAN', 'DISKO', 'DISCO');
+        return !in_array($key, $reserved, true);
+    }
+
+    /** A value shaped like an exam price (scalar amount, {amount}, or rows). */
+    private function looks_like_exam_value($value) {
+        if (is_scalar($value)) return is_numeric($value);
+        if (!is_array($value) || $value === array()) return false;
+        foreach (array('amount', 'price', 'plan_amount', 'api_price') as $k) {
+            if (isset($value[$k]) && is_numeric($value[$k])) return true;
+        }
+        if ($this->is_list_array($value)) {
+            foreach ($value as $row) {
+                if (is_array($row) && !$this->is_order_history_row($row)
+                    && $this->looks_like_exam_value($row)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Display label for a discovered group. */
+    private function group_label($code, array $group) {
+        if ($group['kind'] === 'DATA') {
+            return $this->network_label(isset($group['base']) ? $group['base'] : $code).' Data';
+        }
+        if ($group['kind'] === 'CABLE') return $this->cable_label($code);
+        return $code;
     }
 
     /**
@@ -535,33 +854,13 @@ class BestdataAdapter implements VtuProviderInterface {
      * embeds Dataplans/Cableplan/Exam.
      */
     private function resolve_price_rows(array $group) {
+        $rows = $this->group_rows($group);
+        if (is_array($rows)) {
+            return array('ok' => true, 'rows' => $rows);
+        }
         $path = $group['kind'] === 'DATA' ? $this->paths['plans']
               : ($group['kind'] === 'CABLE' ? $this->paths['cable'] : $this->paths['epin']);
         $doc = $this->document($path);
-        if (!empty($doc['ok'])) {
-            $rows = $this->price_rows($doc['data'], $group);
-            if (is_array($rows)) {
-                return array('ok' => true, 'rows' => $rows);
-            }
-            if ($group['kind'] !== 'EXAM_PIN'
-                && $this->has_catalogue_kind($doc['data'], $group['kind'])) {
-                return array(
-                    'ok'    => false,
-                    'error' => 'No '.$group['key'].' price list in the provider response',
-                );
-            }
-        }
-
-        if ($path !== $this->paths['user']) {
-            $user = $this->document($this->paths['user']);
-            if (!empty($user['ok'])) {
-                $rows = $this->price_rows($user['data'], $group);
-                if (is_array($rows)) {
-                    return array('ok' => true, 'rows' => $rows);
-                }
-            }
-        }
-
         if (empty($doc['ok'])) {
             return array('ok' => false, 'error' => $doc['error']);
         }
@@ -574,11 +873,30 @@ class BestdataAdapter implements VtuProviderInterface {
     /**
      * One group's raw rows, or null when the provider has no such list.
      *
-     * Same lookup order as resolve_price_rows() (primary document first, then
-     * GET /api/user/), but silent: catalogue discovery asks about groups the
-     * operator may not have asked for and only cares whether rows exist.
+     * Primary document first, then GET /api/user/ (some deployments publish a
+     * group only there — the MSORG "Dataplans" map). A group may stand for
+     * several vendor keys (MTN_PLAN plus MTN_SME), so every key is asked and
+     * the answers are merged; `variations()` de-duplicates by variation code,
+     * so an alias that repeats a row costs nothing.
      */
     private function group_rows(array $group) {
+        $keys = (isset($group['keys']) && is_array($group['keys']) && $group['keys'])
+            ? $group['keys'] : array($group['key']);
+        $rows = null;
+        foreach ($keys as $key) {
+            $single = $group;
+            $single['key'] = $key;
+            unset($single['keys']);
+            $part = $this->group_rows_for_key($single);
+            if (is_array($part)) {
+                $rows = is_array($rows) ? array_merge($rows, $part) : $part;
+            }
+        }
+        return $rows;
+    }
+
+    /** One vendor key's rows, primary document first, then /api/user/. */
+    private function group_rows_for_key(array $group) {
         $path = $group['kind'] === 'DATA' ? $this->paths['plans']
               : ($group['kind'] === 'CABLE' ? $this->paths['cable'] : $this->paths['epin']);
         $doc = $this->document($path);
@@ -596,17 +914,18 @@ class BestdataAdapter implements VtuProviderInterface {
         return null;
     }
 
-    /** Exam bodies this install can mirror: the built-in map plus overrides. */
-    private function exam_candidates() {
-        $out = array_keys(self::$exam_groups);
-        if (isset($this->cfg['exam_names']) && is_array($this->cfg['exam_names'])) {
-            foreach ($this->cfg['exam_names'] as $code => $vendor) {
-                if (!is_scalar($vendor)) continue;
-                $key = strtoupper(trim((string)$vendor));
-                if ($key !== '') $out[] = $key;
-            }
+    /** Exam codes this install pinned in retry_policy.bestdata.exam_names. */
+    private function exam_overrides() {
+        $out = array();
+        if (!isset($this->cfg['exam_names']) || !is_array($this->cfg['exam_names'])) return $out;
+        foreach ($this->cfg['exam_names'] as $code => $vendor) {
+            if (!is_scalar($vendor)) continue;
+            $our = strtoupper(trim((string)$code));
+            $key = strtoupper(trim((string)$vendor));
+            if ($our === '' || $key === '') continue;
+            $out[$our] = $key;
         }
-        return array_values(array_unique($out));
+        return $out;
     }
 
     private function network_label($code) {
@@ -724,14 +1043,19 @@ class BestdataAdapter implements VtuProviderInterface {
 
         // Shape 2: associative map keyed by exam body — either UserAPIView's
         // {"WAEC":{"amount":3500},"NECO":{"amount":2000}} or {"WAEC":[...]}.
-        $hasKnownExam = false;
+        $looksLikeExamMap = true;
         $matched = null;
         foreach ($c as $k => $v) {
             $uk = strtoupper(trim((string)$k));
-            if (isset(self::$exam_groups[$uk])) $hasKnownExam = true;
+            if (!$this->looks_like_exam_key($uk) || !$this->looks_like_exam_value($v)) {
+                $looksLikeExamMap = false;
+            }
             if ($uk === $exam_key) $matched = $v;
         }
-        if (!$hasKnownExam) return null;
+        // A map keyed by exam bodies is an exam price map even when the body is
+        // one we have no static mapping for (WAEC_GCE, NBAIS, ...). Order
+        // history and account metadata fail looksLikeExamMap and stay null.
+        if (!$looksLikeExamMap && $matched === null) return null;
         if ($matched === null) return array();
         if (is_scalar($matched)) {
             return array(array('exam_name' => $exam_key, 'amount' => $matched));
@@ -746,25 +1070,6 @@ class BestdataAdapter implements VtuProviderInterface {
         }
         if ($this->is_order_history_row($matched)) return null;
         return array(array_merge(array('exam_name' => $exam_key), $matched));
-    }
-
-    /** True when $doc already contains at least one group of $kind. */
-    private function has_catalogue_kind($data, $kind) {
-        if (!is_array($data)) return false;
-        if ($kind === 'DATA') {
-            foreach (self::$data_groups as $base => $key) {
-                if ($this->data_price_rows($data, array('kind' => 'DATA', 'key' => $key, 'base' => $base)) !== null) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        if ($kind === 'CABLE') {
-            foreach (array_unique(array_values(self::$cable_groups)) as $key) {
-                if ($this->cable_price_rows($data, $key) !== null) return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -827,35 +1132,31 @@ class BestdataAdapter implements VtuProviderInterface {
         );
     }
 
-    /** Our network code -> {kind, key, base?}. Unknown codes are skipped by the sync. */
+    /** Our network code -> {kind, key, keys[], base?}. Null when unmapped. */
     private function catalogue_group($code) {
+        // Resolve from the documents first: that is what merges every vendor
+        // key feeding one network (MTN_PLAN + MTN_SME) and what knows the
+        // groups no static map ever listed.
+        $published = $this->published_groups();
+        if (isset($published[$code])) return $published[$code];
+
         $base = preg_replace('/-(DATA|AIRTIME)$/', '', $code);
-        if (isset(self::$data_groups[$base])) {
-            return array('kind' => 'DATA', 'key' => self::$data_groups[$base], 'base' => $base);
-        }
-        if (isset(self::$cable_groups[$code])) {
-            return array('kind' => 'CABLE', 'key' => self::$cable_groups[$code]);
-        }
         $exam_base = preg_replace('/[-_](PIN|PINS|RESULT|CHECKER)$/', '', $code);
-        if (isset($this->cfg['exam_names']) && is_array($this->cfg['exam_names'])) {
-            foreach (array($code, $exam_base) as $ek) {
-                if (isset($this->cfg['exam_names'][$ek]) && is_scalar($this->cfg['exam_names'][$ek])
-                    && trim((string)$this->cfg['exam_names'][$ek]) !== '') {
-                    return array('kind' => 'EXAM_PIN', 'key' => strtoupper(trim((string)$this->cfg['exam_names'][$ek])));
-                }
+        if (isset($published[$exam_base]) && $published[$exam_base]['kind'] === 'EXAM_PIN') {
+            return $published[$exam_base];
+        }
+        // STARTIME is the vendor's spelling of STARTIMES (purchases accept both).
+        if (isset(self::$cable_groups[$code])) {
+            $key = self::$cable_groups[$code];
+            foreach ($published as $candidate) {
+                if ($candidate['kind'] === 'CABLE' && $candidate['key'] === $key) return $candidate;
             }
-        }
-        if (isset(self::$exam_groups[$code])) {
-            return array('kind' => 'EXAM_PIN', 'key' => self::$exam_groups[$code]);
-        }
-        if (isset(self::$exam_groups[$exam_base])) {
-            return array('kind' => 'EXAM_PIN', 'key' => self::$exam_groups[$exam_base]);
         }
         // A numeric network id is a valid vendor id: translate it back to a name.
         if (ctype_digit($base)) {
             $name = array_search((int)$base, self::$default_network_ids, true);
-            if ($name !== false && isset(self::$data_groups[$name])) {
-                return array('kind' => 'DATA', 'key' => self::$data_groups[$name], 'base' => $name);
+            if ($name !== false && isset($published[$name.'-DATA'])) {
+                return $published[$name.'-DATA'];
             }
         }
         return null;

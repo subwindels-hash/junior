@@ -188,11 +188,59 @@ The fix is vendor-driven coverage rather than a longer hard-coded list:
 After deploying, press **Sync services** once: the missing services arrive in
 Admin → Catalogue, unpriced and inactive. Price them, then activate.
 
+### Second round — the allow-list itself was the remaining hole
+
+The first fix still asked a fixed list of questions. `catalogue_networks()`
+derived its groups from the adapter's own `$data_groups` / `$cable_groups` /
+`$exam_groups` maps, so any group key the vendor published that the maps did
+not name was still invisible: the operator reported "so many are still missing
+from the new and old service". Both the old gaps (a static map that drifted
+from the vendor's real keys) and the new ones (a key added after the map was
+written) have the same cause, so the discovery was made generic:
+
+* `BestdataAdapter::published_groups()` walks every group-shaped value in
+  `GET /api/network/`, `/api/cable/`, `/api/epin/` (falling back to the
+  `"Exam"` map in `/api/user/`), and every key that carries rows becomes a
+  network. The static maps no longer decide *what exists*; they only seed
+  stable codes and labels for the keys they do know.
+* Codes are derived from the vendor key when nothing names it:
+  `MTN_SME` / `MTN_PLAN` → `MTN-DATA`, `SPECTRANET-PLAN` → `SPECTRANET-DATA`,
+  `SHOWMAXPLAN` → `SHOWMAX`, `WAEC_GCE` → `WAEC_GCE`. Several vendor keys for
+  the same network merge into one code (`keys[]`), so a plan split across
+  `MTN_PLAN` and `MTN_SME` imports as a single MTN network with both lists.
+* Unmapped cable operators (`SHOWMAX`, `SPECTRANET`, `STARTIMES` alias
+  `STARTIME`) and unmapped exam bodies (`WAEC_GCE`, `NECO_2`, …) arrive with a
+  prettified label and the variant code the vendor uses, because that is what
+  `POST /api/cable/` and `POST /api/epin/` take back.
+* Response envelopes are never mistaken for networks: `message`, `cablename`,
+  `user`, `status`, `id`, … are reserved (`reserved_group_key()`), and a bucket
+  only counts as a plan list when its rows look like plans.
+* **Electricity** was the one service with no price list at all. The adapter now
+  reads `GET /api/disko/` and reports every disco as a `variable` network
+  (`ELECTRICITY`, no fixed price); the sync creates the network and one
+  unpriced, inactive variable-amount row via `Vtu_product_model::ensure_variable()`
+  so the disco is real in the panel and can be priced by hand. A disco the
+  panel already knows keeps its code (`IKEDC`, `EKEDC`, …); a new one takes the
+  vendor's name.
+* New lever: **Admin → Catalogue → Networks** (POST-only, `pricing.manage`,
+  audited) now switches a network on or off. `vtu_networks.is_active` gates the
+  whole tree, and before this there was no screen that could change it — so the
+  sync's "1 vendor network is switched off" note, and the discos seeded off
+  until an operator confirms the vendor, had no cure but hand-written SQL.
+
+What the vendor publishes without rows is still not invented: a group whose
+price list is empty is not created, and airtime, recharge PIN/bulk SMS
+(`/api/rechargepin/`, `/api/sms/`), betting and virtual cards stay
+hand-configured, exactly as before. The rule is now "if the vendor returns
+rows for it, it becomes a network"; nothing is skipped because our code did not
+know the name.
+
 ## 3. Verification
 
-* `node /tmp/phpcheck/php.mjs tools/phpunit_lite.php BestdataAdapterTest` —
-  scripted HTTP, no network and no real credentials.
-* Full WASM suite: `node /tmp/phpcheck/php.mjs tools/phpunit_lite.php`.
+* `node tools/devserver/php_run.mjs tools/phpunit_lite.php BestdataAdapterTest`
+  (and `VtuCatalogueSyncTest`, `CatalogueTest`) — scripted HTTP, no network and
+  no real credentials.
+* Full WASM suite: `node tools/devserver/php_run.mjs tools/phpunit_lite.php`.
 * `node tools/php_syntax_check.mjs application tools/phpunit_lite.php`,
   `npm run test:js`, `bash tools/validate_deployment_zip.sh application-deployment.zip`.
 * `application-deployment.zip` is refreshed with every changed/new
@@ -215,7 +263,8 @@ Admin → Catalogue, unpriced and inactive. Price them, then activate.
   if the vendor later publishes a dedicated API host, set
   `retry_policy.bestdata.base_url` and no code change is needed.
 * Coverage is limited to what the vendor publishes *with rows*: a group whose
-  price list is empty is not created as a network. Aura/`/api/rechargepin/`
+  price list is empty is not created as a network (a network with no products
+  would be an empty tab for customers). Aura/`/api/rechargepin/`
   and `/api/sms/` exist on the vendor but are variable-amount (or unlisted)
   services and stay hand-configured in Admin > Catalogue, like airtime and
   electricity.

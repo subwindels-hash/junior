@@ -587,6 +587,121 @@ class BestdataAdapterTest extends TestCase
     }
 
     /**
+     * The operator's follow-up: "so many are still missing". Hard-coded key
+     * maps dropped every group they did not already know — a second data bucket
+     * for one network (`MTN_SME` beside `MTN_PLAN`), a cable network nobody had
+     * mapped (`SHOWMAXPLAN`), an exam body beyond the five (`WAEC_GCE`).
+     * Coverage is derived from the documents, not from those maps.
+     */
+    public function testDiscoveryCoversGroupsNoStaticMapKnowsAbout() {
+        $http = $this->http();
+        $http->route('/api/network/', $this->resp(200, array(
+            'MTN_PLAN' => array(array('id' => 12, 'plan' => '1GB', 'plan_amount' => '1000')),
+            'MTN_SME'  => array(array('id' => 91, 'plan' => '500MB SME', 'plan_amount' => '300')),
+            'SPECTRANET_PLAN' => array(
+                array('id' => 71, 'plan' => 'Unlimited 30d', 'plan_amount' => '12000'),
+            ),
+            'message' => 'ok',
+        )));
+        $http->route('/api/cable/', $this->resp(200, array(
+            'cablename'      => array(array('id' => 4, 'name' => 'SHOWMAX')),
+            'SHOWMAXPLAN'    => array(array('id' => 88, 'package' => 'Showmax Mobile', 'plan_amount' => '2900')),
+            'DSTVPLAN'       => array(array('id' => 17, 'package' => 'Compact', 'plan_amount' => '9900')),
+        )));
+        $http->route('/api/epin/', $this->resp(200, array(
+            array('exam_name' => 'WAEC', 'amount' => '3500'),
+            array('exam_name' => 'WAEC_GCE', 'amount' => '3800'),
+        )));
+        $adapter = $this->adapter($http);
+
+        $found = array();
+        foreach ($adapter->catalogue_networks() as $n) $found[$n['code']] = $n;
+
+        // A second bucket for an existing network merges into it.
+        $this->assertArrayHasKey('MTN-DATA', $found);
+        $mtn = $adapter->variations('MTN-DATA');
+        $this->assertTrue($mtn['ok'], json_encode($mtn));
+        $this->assertSame(array('12', '91'), array_map(function ($v) { return $v['variation_code']; }, $mtn['variations']),
+            'MTN_PLAN and MTN_SME are one network, and neither may be dropped');
+
+        // A network nobody mapped is still a service.
+        $this->assertArrayHasKey('SPECTRANET-DATA', $found);
+        $spectranet = $adapter->variations('SPECTRANET-DATA');
+        $this->assertTrue($spectranet['ok'], json_encode($spectranet));
+        $this->assertSame('71', $spectranet['variations'][0]['variation_code']);
+
+        // Same for cable, and `cablename` must never become a network.
+        $this->assertArrayHasKey('SHOWMAX', $found);
+        $this->assertArrayNotHasKey('CABLENAME', $found);
+        $showmax = $adapter->variations('SHOWMAX');
+        $this->assertTrue($showmax['ok'], json_encode($showmax));
+        $this->assertSame('Showmax Mobile', $showmax['variations'][0]['name']);
+
+        // And an exam body beyond the static five.
+        $this->assertArrayHasKey('WAEC_GCE', $found);
+        $gce = $adapter->variations('WAEC_GCE');
+        $this->assertTrue($gce['ok'], json_encode($gce));
+        $this->assertSame('3800.00000000', $gce['variations'][0]['amount']);
+        $this->assertSame('WAEC_GCE', $gce['variations'][0]['variation_code'],
+            'the purchase endpoint takes exam_name, and the vendor calls this body WAEC_GCE');
+    }
+
+    /**
+     * Electricity has no price list, but which discos the vendor can pay is
+     * still catalogue data. A disco with no network row here is unsellable and
+     * an operator has no screen to add one, so discovery names them too.
+     */
+    public function testDiscoveryNamesTheDiscosTheVendorCanPay() {
+        $http = $this->http();
+        $http->route('/api/disco/', $this->resp(200, array(
+            'disko' => array(
+                array('id' => 6, 'name' => 'Ikeja Electric'),
+                array('id' => 9, 'name' => 'Enugu Electricity Distribution Company'),
+            ),
+        )));
+        $adapter = $this->adapter($http);
+
+        $by_code = array();
+        foreach ($adapter->catalogue_networks() as $n) $by_code[$n['code']] = $n;
+
+        $this->assertArrayHasKey('IKEDC', $by_code, 'a known disco keeps its panel code');
+        $this->assertSame('ELECTRICITY', $by_code['IKEDC']['service_type']);
+        $this->assertTrue($by_code['IKEDC']['variable'], 'electricity is variable-amount');
+        $this->assertArrayHasKey('ENUGU', $by_code, 'an unmapped disco is still reported');
+        $this->assertSame('Enugu Electricity Distribution Company', $by_code['ENUGU']['name']);
+    }
+
+    /** The disco endpoint is optional: no list, no electricity claims. */
+    public function testDiscoveryIsQuietWhenTheDiscoEndpointIsEmpty() {
+        $http = $this->http();
+        $http->route('/api/network/', $this->resp(200, array(
+            'MTN_PLAN' => array(array('id' => 12, 'plan' => '1GB', 'plan_amount' => '1000')),
+        )));
+        $adapter = $this->adapter($http);
+        foreach ($adapter->catalogue_networks() as $n) {
+            $this->assertNotSame('ELECTRICITY', $n['service_type']);
+        }
+    }
+
+    /** A discovered data network must be buyable without a config override. */
+    public function testADiscoveredNetworkBuysWithTheVendorsOwnNetworkId() {
+        $http = $this->http($this->resp(201, array('ident' => 'SP-1', 'Status' => 'successful')));
+        $http->route('/api/get/network/', $this->resp(200, array(
+            'MTN' => array('network_info' => array('id' => 1)),
+            'SPECTRANET' => array('network_info' => array('id' => 7)),
+        )));
+        $res = $this->adapter($http)->data(array(
+            'network_code' => 'SPECTRANET-DATA', 'msisdn' => '08030000000',
+            'variation_code' => '71', 'reference' => 'TX-SP',
+        ));
+        $this->assertTrue($res['ok'], $res['error'] ?? 'purchase failed');
+        $this->assertSame(array(
+            'network' => 7, 'mobile_number' => '08030000000',
+            'plan' => '71', 'Ported_number' => false,
+        ), json_decode($http->calls[count($http->calls) - 1]['body'], true));
+    }
+
+    /**
      * Some deployments publish a group only in GET /api/user/ (the MSORG
      * "Dataplans" map) while /api/network/ carries a renamed subset. Coverage
      * must fall back the same way variations() does, or the service is missing

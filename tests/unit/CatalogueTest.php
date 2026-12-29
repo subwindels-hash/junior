@@ -133,6 +133,53 @@ class CatalogueTest extends TestCase
      * A free sale would be worse than an error — VtuService returns NO_PRICE,
      * so the customer meets a broken product instead of a missing one.
      */
+    /**
+     * The other switch. A network row gates its whole tree — a switched-off
+     * network hides every product under it, however carefully priced — and no
+     * screen could change it: the sync reports vendor networks it imported into
+     * but found switched off, the seeds leave extended discos off until an
+     * operator confirms the vendor, and the only cure was hand-written SQL.
+     *
+     * End to end: price a row under a hidden network, switch the network on,
+     * and the same customer purchase starts working.
+     */
+    public function testSwitchingANetworkOnMakesItsPricedProductsReachable()
+    {
+        list($app, $user) = $this->app();
+        $app->library(array('TransactionEngine', 'VtuService'));
+
+        list($network,) = $app->Vtu_network_model->ensure('SPECTRANET-DATA', 'Spectranet Data', 'DATA');
+        $app->Vtu_network_model->set_active((int)$network->id, false);
+
+        $app->Vtu_product_model->create(array(
+            'network_id' => (int)$network->id, 'service_type' => 'DATA',
+            'code' => 'SPECTRANET-40GB', 'provider_code' => 'spectranet-40gb',
+            'name' => 'Spectranet 40GB', 'price' => '9500.00000000',
+            'provider_cost' => '9000.00000000', 'is_active' => 1, 'sorting' => 9,
+        ));
+
+        $codes = array();
+        foreach ($app->Vtu_network_model->active('DATA') as $n) $codes[] = $n->code;
+        $this->assertNotContains('SPECTRANET-DATA', $codes, 'a hidden network is not offered');
+
+        // Known to the admin grid, invisible to the customer.
+        $this->assertNotNull($app->Vtu_network_model->find_by_code('SPECTRANET-DATA'));
+        $refused = $app->vtuservice->data($user, array(
+            'network' => 'SPECTRANET-DATA', 'product' => 'SPECTRANET-40GB', 'msisdn' => '08031234567'));
+        $this->assertFalse($refused['ok']);
+
+        $this->assertTrue((bool)$app->Vtu_network_model->set_active((int)$network->id, true));
+
+        $codes = array();
+        foreach ($app->Vtu_network_model->active('DATA') as $n) $codes[] = $n->code;
+        $this->assertContains('SPECTRANET-DATA', $codes);
+
+        $after = $app->vtuservice->data($user, array(
+            'network' => 'SPECTRANET-DATA', 'product' => 'SPECTRANET-40GB', 'msisdn' => '08031234567'));
+        $this->assertTrue($after['ok'], $after['error'] ?? '');
+        $this->assertSame('9500.00000000', $after['transaction']->amount);
+    }
+
     public function testAProductCannotGoOnSaleWithoutAPrice()
     {
         list($app,) = $this->app();
@@ -769,6 +816,35 @@ class CatalogueTest extends TestCase
         // The whole row, before and after: "who dropped the price on Steam
         // cards" has to be answerable months later.
         $this->assertStringContainsString('get_object_vars', $src);
+    }
+
+    /**
+     * The network switch is a money mutation like any other: POST-only,
+     * `pricing.manage`, audited, and reachable from the grid it belongs to.
+     */
+    public function testTheNetworkSwitchIsPostOnlyPermissionedAndAudited()
+    {
+        $src = $this->controller();
+        $this->assertStringContainsString('function network_status(', $src);
+        $start = strpos($src, 'public function network_status(');
+        $body  = substr($src, $start, strpos($src, 'public function delete(', $start) - $start);
+        $this->assertStringContainsString("method(true) !== 'POST') show_404()", $body);
+        $this->assertStringContainsString("require_perm('pricing.manage')", $body);
+        $this->assertStringContainsString('Audit_log_model', $body);
+        $this->assertStringContainsString('set_active(', $body);
+        $this->assertStringNotContainsString("'price'", $body,
+            'switching a network must not touch any price');
+
+        $routes = file_get_contents(self::$root.'/application/config/routes.php');
+        $pos = strpos($routes, "\$route['admin/catalogue/(:any)/networks/(:num)/status']");
+        $this->assertNotFalse($pos, 'the network status route is missing');
+        $this->assertLessThan(strpos($routes, "\$route['admin/catalogue/(:any)/(:any)']"), $pos,
+            'the network route must precede the (:any)/(:any) detail route');
+
+        $view = file_get_contents(self::$root.'/application/views/admin/catalogue/index.php');
+        $this->assertStringContainsString('admin/catalogue/vtu/networks/', $view);
+        $this->assertStringContainsString('name="is_active"', $view);
+        $this->assertStringContainsString('$csrf()', $view);
     }
 
     public function testTheControllerHoldsNoPricingRules()

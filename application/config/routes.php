@@ -354,6 +354,7 @@ $route['admin/marketplace/checkout-intents/(:any)'] = 'admin/marketplace/checkou
 // Catalogue: pricing and shelf control for every product domain.
 // Action routes must precede the catch-all detail route below.
 $route['admin/catalogue'] = 'admin/catalogue/index';
+$route['admin/catalogue/(:any)/networks/(:num)/status'] = 'admin/catalogue/network_status/$1/$2';
 $route['admin/catalogue/(:any)/bulk-delete'] = 'admin/catalogue/bulk_delete/$1';
 $route['admin/catalogue/(:any)/create'] = 'admin/catalogue/create/$1';
 $route['admin/catalogue/(:any)/(:any)/update'] = 'admin/catalogue/update/$1/$2';
