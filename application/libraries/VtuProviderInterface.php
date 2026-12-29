@@ -35,6 +35,20 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  * so a third-party adapter written against the original eight purchase/lookup
  * methods still loads; the sync checks the capability at runtime.
  *
+ * Catalogue coverage (optional capability method). A price list can only be
+ * mirrored into a network that `vtu_networks` already carries, so an adapter
+ * that can name the networks its vendor is publishing right now lets the sync
+ * import services for networks no operator has added yet:
+ *
+ *     public function catalogue_networks();
+ *
+ * It returns a list of `{code, name, service_type}` — our codes, not the
+ * vendor's — for every group that currently carries rows. The sync creates
+ * missing network rows from that list (active, because the products imported
+ * into them still arrive inactive and at cost) and reports a network an
+ * operator has switched off instead of silently skipping it. BestdataAdapter
+ * implements it; adapters without it sync only the networks already listed.
+ *
  * Extended VTU services (optional capability methods). Adapters that support
  * additional vendor products implement any subset of:
  *

@@ -94,6 +94,12 @@ adapter only uses the documented, stable subset above.
 | `application/views/admin/providers/detail.php` | Inline warning when a provider still points at `app.bestdatanig.com.ng`. |
 | `tests/unit/BestdataAdapterTest.php` | Scripted-HTTP regression suite for the 404, auth, balance, catalogue and all five purchase payloads. |
 | `tests/unit/VtuCatalogueSyncTest.php` | The "every registered VTU adapter can list products" assertion now covers `BESTDATA`. |
+| `application/libraries/BestdataAdapter.php` (coverage fix) | `catalogue_networks()` names every price list the vendor is publishing right now (data groups, cable groups, exam bodies), so the sync can import services for networks the panel does not carry yet. |
+| `application/models/Vtu_network_model.php` | `ensure($code, $name, $service_type)`: find-or-create the `vtu_networks` row a vendor price list needs, active but with every imported product still inactive at cost. |
+| `application/libraries/ProviderSyncService.php` | `sync_vtu_catalogue()` walks the networks the adapter publishes in addition to the ones an operator switched on, creates the missing rows, and reports a network that is switched off instead of silently skipping its services. |
+| `application/seeds/Core_seeder.php` | SMILE-DATA and NBAIS networks (active), Jos/Benin/Kaduna discos (inactive, like IBEDC/KEDCO), and NABTEB switched on so its PINs can sync. |
+| `application/migrations/068_bestdata_catalogue_coverage.php`, `database/upgrade-068-bestdata-catalogue-coverage.sql` | Same rows for an existing install; data-only, no schema DDL, nothing moves money. |
+| `tests/unit/BestdataAdapterTest.php`, `tests/unit/VtuCatalogueSyncTest.php` | Coverage regression tests: discovery names the published groups, and a sync imports Smile data / NBAIS for networks that had no row. |
 
 `ProviderSyncService::family()`, `supported_types()` and the create form are
 all derived from the registry, so `BESTDATA` is automatically VTU, valid on
@@ -143,6 +149,45 @@ and `GET /api/disco/`, which is also how nonstandard database ids are handled;
 those documents are cached per adapter instance, so a catalogue sync makes
 one request per document rather than one per network.
 
+### Why some services never came, and what changed
+
+An operator synced this provider and reported that "some service didn't come".
+Two independent rules were hiding services:
+
+1. `ProviderSyncService::sync_vtu_catalogue()` only asked `variations()` about
+   networks returned by `Vtu_network_model::active()`, i.e. networks that
+   already had a row **and** were switched on. Bestdatanig publishes
+   `SMILE_PLAN` in `GET /api/network/` and NBAIS result-checker PINs in
+   `GET /api/epin/`, and the panel had no `SMILE-DATA` or `NBAIS` network at
+   all. NABTEB existed but was seeded inactive. Those price lists were never
+   requested, so the sync reported success with the services missing.
+2. A network that is never asked for produces no error anywhere: the sync
+   counted it as skipped only if the vendor answered badly, not if it was
+   never asked.
+
+The fix is vendor-driven coverage rather than a longer hard-coded list:
+
+* `BestdataAdapter::catalogue_networks()` reads the same cached price-list
+  documents `variations()` uses and returns every group that currently carries
+  rows, in our codes (`MTN-DATA`, `SMILE-DATA`, `DSTV`, `GOTV`, `STARTIMES`,
+  `WAEC`/`NECO`/`JAMB`/`NABTEB`/`NBAIS`). It is optional: adapters without it
+  behave exactly as before.
+* `Vtu_network_model::ensure()` creates a missing network row (active, so the
+  imported products are reachable). Products still arrive `is_active = 0` and
+  priced at vendor cost, so nothing is sellable until an operator reviews it.
+* The sync now imports a switched-off network's services too, keeps the
+  network off (an operator decision is never overridden) and says so in the
+  sync log and the admin flash message: *"1 vendor network is switched off in
+  Admin > Catalogue (NABTEB), so its imported services stay hidden from
+  customers"*.
+* Migration 068 (and its phpMyAdmin twin `upgrade-068-…sql`) adds the rows an
+  existing install is missing — Smile data, NBAIS — switches NABTEB on, and
+  adds the Jos / Benin / Kaduna discos inactive (electricity is
+  variable-amount and hand-priced, so they are added like IBEDC/KEDCO).
+
+After deploying, press **Sync services** once: the missing services arrive in
+Admin → Catalogue, unpriced and inactive. Price them, then activate.
+
 ## 3. Verification
 
 * `node /tmp/phpcheck/php.mjs tools/phpunit_lite.php BestdataAdapterTest` —
@@ -169,6 +214,11 @@ one request per document rather than one per network.
   adapter maps it (and `app.bestdatanig.com.ng`) to the live Django origin;
   if the vendor later publishes a dedicated API host, set
   `retry_policy.bestdata.base_url` and no code change is needed.
+* Coverage is limited to what the vendor publishes *with rows*: a group whose
+  price list is empty is not created as a network. Aura/`/api/rechargepin/`
+  and `/api/sms/` exist on the vendor but are variable-amount (or unlisted)
+  services and stay hand-configured in Admin > Catalogue, like airtime and
+  electricity.
 * `BESTDATA` declares `DATA`, `CABLE` and `EXAM_PIN` catalogue types. Exam-PIN
   prices are read from `GET /api/epin/` when it publishes a price list (flat
   `[{"exam_name","amount"}]` or grouped `{"WAEC":[...]}`), and automatically

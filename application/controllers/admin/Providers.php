@@ -207,6 +207,17 @@ class Providers extends Admin_Controller {
                     $msg .= ' '.$res['paused'].' active product'.($res['paused'] === 1 ? ' was' : 's were')
                         .' switched off because vendor cost rose above your selling price.';
                 }
+                if (!empty($res['networks_created'])) {
+                    $msg .= ' Added '.$res['networks_created'].' vendor network'
+                        .($res['networks_created'] === 1 ? '' : 's')
+                        .' that had no catalogue row — price and activate its services in Admin > Catalogue.';
+                }
+                if (!empty($res['networks_off'])) {
+                    $codes = array_slice((array)$res['networks_off'], 0, 6);
+                    $msg .= ' '.count((array)$res['networks_off']).' vendor network'
+                        .(count((array)$res['networks_off']) === 1 ? ' is' : 's are')
+                        .' switched off, so its services stay hidden: '.implode(', ', $codes).'.';
+                }
                 $this->session->set_flashdata('success', $msg);
             }
             if ($warnings) $this->session->set_flashdata('warning', implode(' ', $warnings));
